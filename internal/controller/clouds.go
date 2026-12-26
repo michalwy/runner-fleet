@@ -99,7 +99,7 @@ func (c *Controller) cloudsNow(now time.Time) (all []status.Cloud) {
 	_, ready := c.ready(now)
 	for _, name := range slices.Sorted(maps.Keys(c.reach)) {
 		r := c.reach[name]
-		one := status.Cloud{Name: name, Answered: r.answered, MaxVMs: c.settings.Policy.MaxVMsIn[name]}
+		one := status.Cloud{Name: name, Answered: r.answered, MaxVMs: c.settings.Policy.MaxVMsIn[name], Cost: c.spent[name]}
 		switch {
 		case r.silent(now):
 			one.Problem, one.Since = r.why(), r.asked

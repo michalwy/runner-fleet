@@ -248,10 +248,10 @@ func (f *fleet) status() status.Fleet {
 	return f.last.Status()
 }
 
-func (f *fleet) remember(shares []status.Share) {
+func (f *fleet) remember(shares []status.Share, prices ...status.VMPrice) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.last.Remember(nil, shares)
+	f.last.Remember(status.Past{Shares: shares, Prices: prices})
 }
 
 func (f *fleet) queue(n int, d time.Duration) {

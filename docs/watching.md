@@ -78,8 +78,38 @@ status:
 - The controller asks at its start and every 10 minutes, with `GET /api/v1/query_range` only and without a password.
 - Nothing waits for Prometheus. While it does not answer, the log says so and the charts show what is in memory.
 - It should collect at least once a minute. What it did not collect stays a gap.
+- It also tells what the VMs before the start cost for an hour, for [the costs](#what-it-costs).
 - The history is only for the page. No decision depends on it. The limit of VM hours is counted from what the cloud says.
 - A [dry run](dry-run.md) does not read it.
+
+## What it costs
+
+If the price of any VM is known ([how](cost.md#where-the-prices-come-from)), the page shows what the VMs of the last 24 hours cost: in total and for each cloud, for each
+repository, for each job, and as a chart. Without prices nothing about costs is there. **It is an estimate and not the bill:** the time from the creation of a VM until it is gone,
+at its last known price, with `extra_price`. Traffic, storage, snapshots, taxes and discounts are not in it. No decision and no limit depends on it.
+
+| Name | What |
+|---|---|
+| Cost of a job | The price of its VM / slots x the time that the job ran. So it does not depend on whether the other slots were in use |
+| Cost of a repository | The sum of its jobs, those that run now included |
+| Empty slots | The other slots of a VM while it had a job at least |
+| VMs without a job | A whole VM while it started, waited for a job or was deleted |
+| Unused | Empty slots and VMs without a job, as a part of the cost. `wait_for_slot`, a soft limit, `idle_timeout` and the number of slots change it |
+
+- **What is not known is named.** VMs without a known price are not in the cost, and the page says how many VM hours that are. Jobs that GitHub has not told yet make the
+  unused part too large, and the page says so too.
+- **After a restart** the clouds say when there were VMs, and GitHub which jobs ran on them. Only the prices of VMs that are gone have to come from
+  [Prometheus](#the-last-24-hours). Without it their hours are among those of unknown price for a day.
+- Prices are only read for profiles with `choose_by`. For others, `price` of each entry of `vms` counts.
+
+For longer times use the counters in Prometheus. This is the cost of the last 30 days, and the unused part of it:
+
+```promql
+sum(increase(runner_fleet_cost_usd_total[30d]))
+1 - sum(increase(runner_fleet_jobs_cost_usd_total[30d])) / sum(increase(runner_fleet_cost_usd_total[30d]))
+```
+
+The counters lack the time in which no controller ran.
 
 ## The page during an update
 
@@ -114,6 +144,10 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_variant_active` | `profile`, `variant` | 1 if new VMs are of this [variant](variants.md) |
 | `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours. VMs that were deleted before the start are in it only if [Prometheus is read](#the-last-24-hours) |
 | `runner_fleet_price_usd_per_hour` | `cloud`, `type`, `zone`, `spot` | What a kind of VM costs, with `extra_price`, as far as it is known: [by cost](cost.md) |
+| `runner_fleet_vm_price_usd_per_hour` | `vm`, `cloud`, `slots` | What a VM that exists costs now, if that is known. The series ends with the VM |
+| `runner_fleet_cost_usd_total` | `cloud` | [Estimated cost](#what-it-costs) of the VMs, in USD |
+| `runner_fleet_jobs_cost_usd_total` | `repository`, `profile` | The part of it for slots with a job |
+| `runner_fleet_vm_hours_unpriced` | | VM hours of the last 24 hours whose price is not known, so they are not in the cost |
 | `runner_fleet_slots` | `profile`, `state` | Slots of the VMs that are ready: `busy` or `free` |
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
 | `runner_fleet_cloud_answered_timestamp_seconds` | `cloud`, only with two clouds | When the cloud last listed the VMs, 0 if it has not since the start. It is asked every 30 seconds, and every 10 while a VM is being deleted |

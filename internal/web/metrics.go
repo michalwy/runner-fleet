@@ -103,6 +103,22 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 			}
 		}
 	}
+	b.metric("runner_fleet_vm_price_usd_per_hour", "gauge", "What a VM that exists costs in an hour, if that is known.")
+	for _, v := range f.VMs {
+		if v.PriceNow > 0 {
+			b.value(v.PriceNow, "vm", v.Name, "cloud", v.Cloud, "slots", strconv.Itoa(v.Slots))
+		}
+	}
+	b.metric("runner_fleet_cost_usd_total", "counter", "Estimated cost of the VMs whose price is known.")
+	for _, c := range f.Clouds {
+		b.value(c.Cost, "cloud", c.Name)
+	}
+	b.metric("runner_fleet_jobs_cost_usd_total", "counter", "The part of it for slots with a job.")
+	for _, q := range f.Queues {
+		b.value(q.Totals.Cost, "repository", q.Repository, "profile", q.Profile)
+	}
+	b.metric("runner_fleet_vm_hours_unpriced", "gauge", "VM hours of the last 24 hours whose price is not known.")
+	b.value(f.Costs.Sum().Unpriced)
 	b.metric("runner_fleet_vms_limit", "gauge", "The setting max_vms.")
 	b.value(float64(f.MaxVMs))
 	b.metric("runner_fleet_vm_hours", "gauge", "VM hours of the last 24 hours, as far as they are known.")

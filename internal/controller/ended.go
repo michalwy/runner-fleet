@@ -116,12 +116,6 @@ func (c *Controller) addEnded(f *status.Fleet) {
 		_, givenUp := c.givenUp[j.Runner]
 		j.Lost, j.Repeated, j.GivenUp = lost, lost && (repeated || j.Repeated), givenUp
 	}
-	for i := range f.Queues {
-		q := &f.Queues[i]
-		q.Day = status.CountJobs(slices.DeleteFunc(slices.Clone(f.Ended), func(j status.Job) bool {
-			return j.Repository != q.Repository || j.Profile != q.Profile
-		}))
-	}
 	for _, r := range c.repos {
 		from, problem := r.from, r.problem
 		if !r.asked {
@@ -133,5 +127,15 @@ func (c *Controller) addEnded(f *status.Fleet) {
 		if !r.public && from.After(f.EndedFrom) {
 			f.EndedFrom, f.EndedProblem = from, problem
 		}
+	}
+}
+
+// countEnded counts them for each queue.
+func countEnded(f *status.Fleet) {
+	for i := range f.Queues {
+		q := &f.Queues[i]
+		q.Day = status.CountJobs(slices.DeleteFunc(slices.Clone(f.Ended), func(j status.Job) bool {
+			return j.Repository != q.Repository || j.Profile != q.Profile
+		}))
 	}
 }

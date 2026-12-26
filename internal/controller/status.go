@@ -20,10 +20,13 @@ var states = map[policy.Phase]string{
 func (c *Controller) Status() status.Fleet {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.account(time.Now())
 	f := c.status(time.Now())
 	f.History, f.Starts, f.LongestWait = c.history.Points(), c.history.Starts(), c.history.LongestWait(f.Now)
 	c.addEnded(&f)
 	c.addCurrent(&f)
+	c.addCosts(&f)
+	countEnded(&f)
 	return f
 }
 
@@ -35,11 +38,17 @@ func (c *Controller) runURL(repository string, run int64) string {
 }
 
 // Remember adds what somebody else knows about the last 24 hours, such as the controller before this one.
-func (c *Controller) Remember(points []status.Point, shares []status.Share) {
+func (c *Controller) Remember(p status.Past) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.shares = shares
-	c.history.Add(time.Now(), points)
+	c.shares = p.Shares
+	now := time.Now()
+	for _, one := range p.Prices {
+		if c.paid[one.VM].USD == 0 {
+			c.paid[one.VM] = paid{one, now}
+		}
+	}
+	c.history.Add(now, p.Points)
 }
 
 // status does it without the history. The lock must be held.
@@ -63,7 +72,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		v := c.vms[name]
 		one := status.VM{
 			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Drained: drained[name],
-			Created: v.created, IdleSince: v.idleSince, Slots: v.slots, Price: v.price, JobTime: v.jobTime, Choice: v.choice, ChosenBy: v.chosenBy,
+			Created: v.created, IdleSince: v.idleSince, Slots: v.slots, Price: v.price, PriceNow: c.paid[name].USD, JobTime: v.jobTime, Choice: v.choice, ChosenBy: v.chosenBy,
 		}
 		if v.phase == policy.Deleting || v.phase == policy.Broken {
 			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()

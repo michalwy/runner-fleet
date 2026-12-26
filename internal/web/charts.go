@@ -48,7 +48,7 @@ type box struct {
 
 type series struct {
 	name, class string
-	of          func(status.Point) float64
+	of          func(row) float64
 }
 
 // period is how far the charts go back. A longer one has wider steps, so the page stays small.
@@ -87,8 +87,9 @@ func (period) All() []period { return periods }
 // row is what happened within one step of a period.
 type row struct {
 	status.Point
-	Seen        bool // the point is known; without it there is only what GitHub knows about jobs
-	Started     int  // jobs that got a runner
+	Seen        bool             // the point is known; without it there is only what GitHub knows about jobs
+	Cost        status.CostPoint // without a length nothing is known
+	Started     int              // jobs that got a runner
 	LongestWait time.Duration
 }
 
@@ -115,6 +116,11 @@ func rows(f status.Fleet, p period) []row {
 		r.Started++
 		r.LongestWait = max(r.LongestWait, s.Waited)
 	}
+	if f.Costs.Sum().Hours > 0 {
+		for _, c := range f.Costs.Points {
+			at(c.Start).Cost.Join(c)
+		}
+	}
 	var all []row
 	for _, start := range slices.SortedFunc(maps.Keys(byStart), time.Time.Compare) {
 		all = append(all, *byStart[start])
@@ -122,20 +128,30 @@ func rows(f status.Fleet, p period) []row {
 	return all
 }
 
+// Rate is what the VMs cost for an hour at the speed of this step.
+func (r row) Rate() float64 { return r.Cost.USD / max(r.Cost.Length.Hours(), 1e-9) }
+
+// Unused is the part of Rate for slots without a job.
+func (r row) Unused() float64 { return r.Cost.Unused / max(r.Cost.Length.Hours(), 1e-9) }
+
 // charts draws the history of a fleet.
 func charts(f status.Fleet, p period) []chart {
 	number := func(v float64) string { return fmt.Sprintf("%g", math.Round(v*10)/10) }
 	d := drawing{rows(f, p), f.Now, p}
-	vms := series{"VMs", "first", func(p status.Point) float64 { return float64(p.VMs) }}
-	running := series{"Running", "first", func(p status.Point) float64 { return float64(p.Running) }}
-	waiting := series{"Waiting", "second", func(p status.Point) float64 { return float64(p.Waiting) }}
-	hours := series{"VM hours", "first", func(p status.Point) float64 { return p.VMHours }}
-	return []chart{
+	vms := series{"VMs", "first", func(r row) float64 { return float64(r.VMs) }}
+	running := series{"Running", "first", func(r row) float64 { return float64(r.Running) }}
+	waiting := series{"Waiting", "second", func(r row) float64 { return float64(r.Waiting) }}
+	hours := series{"VM hours", "first", func(r row) float64 { return r.VMHours }}
+	all := []chart{
 		d.lines("VMs", number, limit{"max_vms", float64(f.MaxVMs)}, vms),
 		d.lines("Jobs", number, limit{}, running, waiting),
 		d.waits("Longest wait for a runner"),
 		d.lines("VM hours, rolling 24 hours", number, limit{"max_vm_hours_per_day", f.MaxVMHours}, hours),
 	}
+	if f.Costs.Sum().Hours > 0 {
+		all = append(all, d.costs("Cost, USD per hour"))
+	}
+	return all
 }
 
 type limit struct {
@@ -161,43 +177,64 @@ func y(value, highest float64) float64 {
 // lines draws one line for each of the series. A single one is filled.
 func (d drawing) lines(title string, write func(float64) string, l limit, all ...series) chart {
 	seen := slices.DeleteFunc(slices.Clone(d.rows), func(r row) bool { return !r.Seen })
-	peaks := make([]float64, len(all))
-	peak := 0.0
-	for i, s := range all {
-		for _, r := range seen {
-			peaks[i] = max(peaks[i], s.of(r.Point))
-		}
-		peak = max(peak, peaks[i])
-	}
 	highest := l.value
-	if peak > l.value || l.value == 0 {
+	if peak := peak(seen, all...); peak > l.value || l.value == 0 {
 		highest = round(peak)
 	}
-	c := d.chart(title, highest, write)
+	c := d.draw(title, seen, highest, write, all...)
 	if half := highest / 2; half != math.Trunc(half) {
 		c.Ticks = slices.Delete(c.Ticks, 1, 2) // there is no half VM
 	}
 	if l.value > 0 {
 		c.Limit = &mark{Y: y(l.value, highest), Text: l.name + " " + write(l.value)}
 	}
-	for i, s := range all {
-		drawn := line{Class: s.class}
-		if len(all) > 1 {
-			drawn.Name = s.name
+	return c
+}
+
+// costs draws what the VMs cost at each time, and the part for slots without a job.
+func (d drawing) costs(title string) chart {
+	seen := slices.DeleteFunc(slices.Clone(d.rows), func(r row) bool { return r.Cost.Length == 0 })
+	all := []series{{"VMs", "first", row.Rate}, {"Unused", "second", row.Unused}}
+	const cent = 0.01 // the lowest end of the axis
+	highest := round(peak(seen, all...)/cent) * cent
+	write := func(v float64) string { return fmt.Sprintf("%g", math.Round(v*1000)/1000) }
+	c := d.draw(title, seen, highest, write, all...)
+	c.Spots = d.spots(seen, func(r row) string {
+		text := fmt.Sprintf("VMs: $%.3f/h\nof it for slots without a job: $%.3f/h", r.Rate(), r.Unused())
+		if r.Cost.Unpriced {
+			text += "\nThere were more VMs, of unknown price"
 		}
+		return text
+	})
+	return c
+}
+
+func peak(rows []row, all ...series) (highest float64) {
+	for _, r := range rows {
+		for _, s := range all {
+			highest = max(highest, s.of(r))
+		}
+	}
+	return highest
+}
+
+func (d drawing) draw(title string, seen []row, highest float64, write func(float64) string, all ...series) chart {
+	c := d.chart(title, highest, write)
+	for _, s := range all {
+		drawn := line{Class: s.class}
 		drawn.Path, drawn.Area = d.steps(seen, s, highest)
 		if len(all) > 1 {
-			drawn.Area = ""
+			drawn.Name, drawn.Area = s.name, ""
 		}
 		c.Lines = append(c.Lines, drawn)
 		if len(seen) > 0 {
-			c.Summary += fmt.Sprintf("%s: at most %s, at the end %s. ", s.name, write(peaks[i]), write(s.of(seen[len(seen)-1].Point)))
+			c.Summary += fmt.Sprintf("%s: at most %s, at the end %s. ", s.name, write(peak(seen, s)), write(s.of(seen[len(seen)-1])))
 		}
 	}
 	c.Spots = d.spots(seen, func(r row) string {
 		var texts []string
 		for _, s := range all {
-			texts = append(texts, s.name+": "+write(s.of(r.Point)))
+			texts = append(texts, s.name+": "+write(s.of(r)))
 		}
 		return strings.Join(texts, "\n")
 	})
@@ -208,7 +245,7 @@ func (d drawing) lines(title string, write func(float64) string, l limit, all ..
 func (d drawing) steps(seen []row, s series, highest float64) (path, area string) {
 	var line, fill strings.Builder
 	for i, r := range seen {
-		from, to, at := d.x(r.Start), d.x(r.Start.Add(d.Step)), y(s.of(r.Point), highest)
+		from, to, at := d.x(r.Start), d.x(r.Start.Add(d.Step)), y(s.of(r), highest)
 		if i > 0 && seen[i-1].Start.Add(d.Step).Equal(r.Start) {
 			fmt.Fprintf(&line, "V%g", at)
 		} else {

@@ -36,6 +36,7 @@ type Fleet struct {
 	Settings      []Setting `json:"changeable_settings,omitempty"`
 	// PriceProblems say of which clouds not all prices are known, or only old ones.
 	PriceProblems []PriceProblem `json:"price_problems,omitempty"`
+	Costs         Costs          `json:"estimated_cost_last_24h"`
 	Queues        []Queue        `json:"queues"`
 	Profiles      []Profile      `json:"profiles"`
 	VMs           []VM           `json:"vms"`
@@ -58,6 +59,7 @@ type Cloud struct {
 	Name     string    `json:"name"`
 	Answered time.Time `json:"answered,omitzero"` // the last list of its VMs; zero: none since the start
 	MaxVMs   int       `json:"max_vms,omitempty"` // 0: only that of the fleet counts
+	Cost     float64   `json:"cost_usd_since_start"`
 	// Problem is why it has not answered since then, if that is long ago.
 	Problem string    `json:"does_not_answer_because,omitempty"`
 	Since   time.Time `json:"does_not_answer_since,omitzero"`
@@ -112,6 +114,7 @@ type Queue struct {
 	Answered time.Time `json:"github_answered,omitzero"`
 	Totals   Totals    `json:"totals"`
 	Day      Count     `json:"last_24h"`
+	Cost     float64   `json:"estimated_cost_usd_last_24h,omitempty"` // of its jobs, those that run included
 }
 
 // AllWaiting counts the jobs that wait, whether GitHub has assigned them or not.
@@ -126,8 +129,9 @@ type Current struct {
 	Cloud      string        `json:"cloud,omitempty"` // of the runner
 	URL        string        `json:"url,omitempty"`   // of the workflow run
 	Queued     time.Time     `json:"queued,omitzero"`
-	Started    time.Time     `json:"started,omitzero"` // zero while it waits
-	Waited     time.Duration `json:"-"`                // until it started; 0 if it is not known
+	Started    time.Time     `json:"started,omitzero"`   // zero while it waits
+	Waited     time.Duration `json:"-"`                  // until it started; 0 if it is not known
+	Cost       float64       `json:"cost_usd,omitempty"` // so far
 }
 
 // Totals count since the start of the controller.
@@ -137,7 +141,8 @@ type Totals struct {
 	Repeated int            `json:"repeated"` // because they were lost
 	GivenUp  int            `json:"given_up"` // lost more often than max_retries
 	Waits    Waits          `json:"-"`
-	Runs     Waits          `json:"-"` // how long the jobs ran
+	Runs     Waits          `json:"-"`        // how long the jobs ran
+	Cost     float64        `json:"cost_usd"` // of the slots that the jobs had
 }
 
 // Finish counts one job.
@@ -284,9 +289,11 @@ type VM struct {
 	Slots     int       `json:"slots"`
 	// Price in USD for each hour, JobTime, and Choice, which says why this kind of VM was taken, are from when the VM was created. Another
 	// controller does not know them any more.
-	Price   float64 `json:"price_usd_per_hour,omitempty"`
-	JobTime float64 `json:"job_time,omitempty"`
-	Choice  string  `json:"chosen_because,omitempty"`
+	Price float64 `json:"price_usd_per_hour,omitempty"`
+	// PriceNow is the last one that is known.
+	PriceNow float64 `json:"price_now_usd_per_hour,omitempty"`
+	JobTime  float64 `json:"job_time,omitempty"`
+	Choice   string  `json:"chosen_because,omitempty"`
 	// ChosenBy is cost or time, or order if that should have counted but no price was known. It is empty if the variant only has an order.
 	ChosenBy string   `json:"chosen_by,omitempty"`
 	Runners  []Runner `json:"runners"`

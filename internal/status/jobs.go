@@ -28,6 +28,7 @@ type Job struct {
 	Ended      time.Time
 	Waited     time.Duration // for a runner; 0 if it is not known
 	Ran        time.Duration // the same
+	Cost       float64       // USD, its part of the VM; 0 if it is not known
 	Lost       bool          // with its VM. GitHub calls most of these failed
 	Repeated   bool          // because it was lost
 	GivenUp    bool          // lost more often than max_retries
@@ -86,12 +87,13 @@ type Count struct {
 	// The averages are in seconds, and 0 if nothing is known.
 	Waited float64 `json:"average_wait_seconds"`
 	Ran    float64 `json:"average_run_seconds"`
+	Cost   float64 `json:"average_cost_usd,omitempty"` // of the jobs whose cost is known
 }
 
 // CountJobs counts.
 func CountJobs(jobs []Job) Count {
 	c := Count{Finished: map[string]int{}}
-	waited, ran := 0, 0
+	waited, ran, paid := 0, 0, 0
 	for _, j := range jobs {
 		c.Finished[j.Result]++
 		c.Lost += one(j.Lost)
@@ -99,8 +101,10 @@ func CountJobs(jobs []Job) Count {
 		c.GivenUp += one(j.GivenUp)
 		c.Waited, waited = c.Waited+j.Waited.Seconds(), waited+one(j.Waited > 0)
 		c.Ran, ran = c.Ran+j.Ran.Seconds(), ran+one(j.Ran > 0)
+		c.Cost, paid = c.Cost+j.Cost, paid+one(j.Cost > 0)
 	}
 	c.Waited, c.Ran = c.Waited/float64(max(1, waited)), c.Ran/float64(max(1, ran))
+	c.Cost /= float64(max(1, paid))
 	return c
 }
 

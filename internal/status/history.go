@@ -38,6 +38,13 @@ type Share struct {
 	VMs              float64
 }
 
+// Past is what somebody else remembers of the last 24 hours.
+type Past struct {
+	Points []Point
+	Shares []Share
+	Prices []VMPrice // of the VMs, also those that are gone
+}
+
 // Start is a job that got a runner.
 type Start struct {
 	At     time.Time

@@ -81,6 +81,11 @@ th.n:last-child, td.n:last-child { padding-right: 0; }
 .repositories th[colspan] span { display: block; border-bottom: 1px solid var(--line); }
 .repositories th:not([colspan]), .repositories tbody td { padding-right: 0; padding-left: 12px; }
 .repositories tr > :first-child { padding-left: 0; }
+.costs { table-layout: fixed; min-width: 760px; }
+.costs th:first-child { width: 22%; }
+.costs th, .costs td { padding-right: 0; padding-left: 12px; }
+.costs tr > :first-child { padding-left: 0; }
+.sum td { font-weight: 600; }
 .vms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 12px; }
 article { min-width: 0; padding: 10px 12px; border-radius: 6px; background: var(--page); font-size: 14px; }
 article h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 14px; }
@@ -148,6 +153,7 @@ nav a { min-width: 44px; padding: 3px 12px; border-radius: 6px; color: var(--qui
 nav a:hover { color: var(--ink); }
 nav a[aria-current] { background: var(--action); color: #ffffff; }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 32px; margin-bottom: 12px; }
+.charts:has(> :nth-child(5)) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 figure { margin: 0; min-width: 0; }
 figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
 figcaption h3 { margin: 0; }

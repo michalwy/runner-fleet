@@ -48,20 +48,23 @@ var questions = []question{
 // shares is how many VMs of each variant there were on average in a step.
 const shares = "avg_over_time(max by (profile, variant) (sum by (instance, profile, variant) (runner_fleet_vms{%s}))[1m:30s]) > 0"
 
+// prices is what each VM cost for an hour when it was last seen. It is asked once for the whole time.
+const prices = "max by (vm, slots) (last_over_time(runner_fleet_vm_price_usd_per_hour{%s}[24h]))"
+
 // askEvery is how often Follow asks.
 const askEvery = 10 * time.Minute
 
 func whole(v float64) int { return int(math.Round(v)) }
 
-// History returns the last 24 hours, without the step that goes on now: the numbers of the charts, and the VMs of each variant.
-func (s Server) History(ctx context.Context, now time.Time) ([]status.Point, []status.Share, error) {
+// History returns the last 24 hours, without the step that goes on now.
+func (s Server) History(ctx context.Context, now time.Time) (past status.Past, err error) {
 	end := now.UTC().Truncate(status.Step)
 	begin := end.Add(status.Step - status.Remembered)
 	points := map[time.Time]*status.Point{}
 	for _, q := range questions {
 		found, err := s.ask(ctx, fmt.Sprintf(q.query, s.Selector), begin, end)
 		if err != nil {
-			return nil, nil, err
+			return past, err
 		}
 		for _, one := range found { // at most
 			for at, v := range one.values {
@@ -73,21 +76,28 @@ func (s Server) History(ctx context.Context, now time.Time) ([]status.Point, []s
 			}
 		}
 	}
-	var all []status.Point
 	for _, start := range slices.SortedFunc(maps.Keys(points), time.Time.Compare) {
-		all = append(all, *points[start])
+		past.Points = append(past.Points, *points[start])
 	}
 	found, err := s.ask(ctx, fmt.Sprintf(shares, s.Selector), begin, end)
 	if err != nil {
-		return nil, nil, err
+		return past, err
 	}
-	var parts []status.Share
 	for _, one := range found {
 		for at, v := range one.values {
-			parts = append(parts, status.Share{Start: at.Add(-status.Step), Profile: one.labels["profile"], Variant: one.labels["variant"], VMs: v})
+			past.Shares = append(past.Shares, status.Share{Start: at.Add(-status.Step), Profile: one.labels["profile"], Variant: one.labels["variant"], VMs: v})
 		}
 	}
-	return all, parts, nil
+	if found, err = s.ask(ctx, fmt.Sprintf(prices, s.Selector), end, end); err != nil {
+		return past, err
+	}
+	for _, one := range found {
+		for _, v := range one.values {
+			slots, _ := strconv.Atoi(one.labels["slots"])
+			past.Prices = append(past.Prices, status.VMPrice{VM: one.labels["vm"], USD: v, Slots: slots})
+		}
+	}
+	return past, nil
 }
 
 type series struct {
@@ -146,11 +156,11 @@ func (s Server) ask(ctx context.Context, query string, start, end time.Time) ([]
 
 // Follow gives the history to add, now and every 10 minutes, until the context ends. While Prometheus does not answer it asks every
 // minute, and nobody waits for it. It reports the first of several failures, and nil when Prometheus answers again.
-func (s Server) Follow(ctx context.Context, add func([]status.Point, []status.Share), report func(error)) {
+func (s Server) Follow(ctx context.Context, add func(status.Past), report func(error)) {
 	for works := true; ; {
 		pause := askEvery
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
-		points, parts, err := s.History(call, time.Now())
+		past, err := s.History(call, time.Now())
 		cancel()
 		switch {
 		case ctx.Err() != nil:
@@ -165,7 +175,7 @@ func (s Server) Follow(ctx context.Context, add func([]status.Point, []status.Sh
 				report(nil)
 			}
 			works = true
-			add(points, parts)
+			add(past)
 		}
 		select {
 		case <-ctx.Done():
