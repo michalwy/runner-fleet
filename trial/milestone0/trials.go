@@ -106,6 +106,18 @@ func (t *trial) second(ctx context.Context) error {
 	return errors.Join(a.errs...)
 }
 
+// third repeats the polite stop, which the second run did not really try: the runner ignored the signal.
+func (t *trial) third(ctx context.Context) error {
+	if err := t.prepare(ctx); err != nil {
+		return err
+	}
+	a := &attempts{t: t}
+	if a.try(ctx, "vm", t.startVM) {
+		a.try(ctx, "interrupted", func(ctx context.Context) error { return t.trialSoonerKnown(ctx, "interrupted") })
+	}
+	return errors.Join(a.errs...)
+}
+
 // trialSoonerKnown loses the runner of a job in one way and measures how long GitHub takes to notice it.
 //   - interrupted: a polite stop, then the kill 25 seconds later; a Spot VM has 30 seconds of notice
 //   - removed-by-client, removed-by-rest: a kill, then the runner is removed from GitHub through one of the two APIs

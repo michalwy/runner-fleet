@@ -98,6 +98,9 @@ def announce_ready():
 
 def main():
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    # The startup script starts the agent in the background, where bash lets it ignore SIGINT. The runners would inherit
+    # that, and a polite stop would do nothing.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     os.makedirs(WORK, exist_ok=True)
     report()
     threading.Thread(target=announce_ready, daemon=True).start()

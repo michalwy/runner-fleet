@@ -19,6 +19,7 @@ import (
 
 const (
 	runLimit     = 75 * time.Minute
+	thirdLimit   = 20 * time.Minute // one question only
 	cleanupLimit = 6 * time.Minute
 )
 
@@ -30,8 +31,8 @@ func main() {
 }
 
 func start() error {
-	if len(os.Args) != 2 || !slices.Contains([]string{"first", "second", "cleanup"}, os.Args[1]) {
-		return errors.New("usage: milestone0 first|second|cleanup")
+	if len(os.Args) != 2 || !slices.Contains([]string{"first", "second", "third", "cleanup"}, os.Args[1]) {
+		return errors.New("usage: milestone0 first|second|third|cleanup")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -40,13 +41,13 @@ func start() error {
 		return err
 	}
 	if os.Args[1] != "cleanup" {
-		limited, cancel := context.WithTimeout(ctx, runLimit)
-		defer cancel()
-		if os.Args[1] == "first" {
-			err = t.first(limited)
-		} else {
-			err = t.second(limited)
+		limit := runLimit
+		if os.Args[1] == "third" {
+			limit = thirdLimit
 		}
+		limited, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		err = map[string]func(context.Context) error{"first": t.first, "second": t.second, "third": t.third}[os.Args[1]](limited)
 		if werr := os.WriteFile("results.json", t.rec.json(), 0o644); werr != nil {
 			err = errors.Join(err, werr)
 		}

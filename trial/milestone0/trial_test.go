@@ -108,9 +108,9 @@ func TestSecondRun(t *testing.T) {
 	if err := errors.Join(tr.second(ctx), tr.cleanup(ctx)); err != nil {
 		t.Fatal(err)
 	}
-	for _, way := range []string{"interrupted", "removed-by-client", "removed-by-rest"} {
+	for way, conclusion := range map[string]string{"interrupted": "cancelled", "removed-by-client": "failure", "removed-by-rest": "failure"} {
 		r, _ := tr.rec.results[way].(fields)
-		if r["conclusion"] != "failure" || r["repeat"] != "accepted" || r["repeated_conclusion"] != "success" {
+		if r["conclusion"] != conclusion || r["repeat"] != "accepted" || r["repeated_conclusion"] != "success" {
 			t.Errorf("%s: %v", way, r)
 		}
 	}
@@ -119,6 +119,22 @@ func TestSecondRun(t *testing.T) {
 	}
 	if r := tr.rec.results["reports"].(spread); r.Count != 3 || r.Min < 0 || r.Max > 1 {
 		t.Errorf("reports: %v", r)
+	}
+	if left := github.leftSets(); google.running() || google.created != 1 || len(left) > 0 {
+		t.Errorf("VM left: %v, created: %d, scale sets left: %v", google.running(), google.created, left)
+	}
+}
+
+func TestThirdRun(t *testing.T) {
+	tr, github, google, _ := testTrial(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := errors.Join(tr.third(ctx), tr.cleanup(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := tr.rec.results["interrupted"].(fields)
+	if r["conclusion"] != "cancelled" || r["repeated_conclusion"] != "success" {
+		t.Errorf("interrupted: %v", r)
 	}
 	if left := github.leftSets(); google.running() || google.created != 1 || len(left) > 0 {
 		t.Errorf("VM left: %v, created: %d, scale sets left: %v", google.running(), google.created, left)

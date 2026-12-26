@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: cleanup creates nothing, so it also tests the sign-in; first and second cost money
+        description: cleanup creates nothing, so it also tests the sign-in; the others cost money
         type: choice
-        options: [cleanup, first, second]
+        options: [cleanup, first, second, third]
 permissions:
   contents: read
   id-token: write

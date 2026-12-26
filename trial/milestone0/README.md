@@ -10,6 +10,7 @@ project for tests. It creates one small VM, so it runs **only by hand and only a
 |---|---|
 | `milestone0 first` | Tries the assumptions, prints one JSON line per event, writes `results.json`, removes what it created |
 | `milestone0 second` | Tries how GitHub can learn sooner that a job is lost |
+| `milestone0 third` | Repeats the polite stop of a runner, because in the second run the runner ignored the signal |
 | `milestone0 cleanup` | Removes the VM and the scale sets of an interrupted run; safe to repeat |
 
 `go test ./...` runs all of it against a pretended GitHub and a pretended Google, in seconds and without a network.

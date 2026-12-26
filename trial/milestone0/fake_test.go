@@ -196,8 +196,10 @@ func (r *fakeRun) done() bool {
 }
 
 func (r *fakeRun) conclusion() string {
-	if slices.ContainsFunc(r.jobs, func(j *fakeJob) bool { return j.conclusion == "failure" }) {
-		return "failure"
+	for _, c := range []string{"failure", "cancelled"} {
+		if slices.ContainsFunc(r.jobs, func(j *fakeJob) bool { return j.conclusion == c }) {
+			return c
+		}
 	}
 	return "success"
 }
@@ -529,7 +531,7 @@ func (c *fakeGoogle) boot() {
 			_ = os.WriteFile(agent, []byte(i.Value), 0o644)
 		}
 	}
-	c.agent = exec.Command("python3", agent)
+	c.agent = exec.Command("bash", "-c", `python3 "$0" & wait`, agent)
 	c.agent.Env = append(os.Environ(), "TRIAL_METADATA="+c.url+"/md", "TRIAL_RUNNER="+runner, "TRIAL_WORK="+c.dir+"/work",
 		"TRIAL_RELEASE="+c.dir+"/release", "TRIAL_USER=", "TRIAL_FAKE="+c.github, "NO_PROXY=*", "no_proxy=*")
 	c.agent.Stderr = os.Stderr
@@ -544,7 +546,7 @@ func (c *fakeGoogle) stop() {
 		return
 	}
 	if c.agent != nil {
-		_ = c.agent.Process.Kill()
+		_ = exec.Command("pkill", "-KILL", "-f", c.dir+"/agent.py").Run()
 		_ = c.agent.Wait()
 		_ = exec.Command("pkill", "-KILL", "-f", c.dir+"/work").Run()
 	}
