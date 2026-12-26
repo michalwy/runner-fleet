@@ -1,0 +1,252 @@
+// Package github is the only place that knows GitHub. The scale set client is a public preview, so nothing outside of this
+// package sees its types.
+package github
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"crypto/rsa"
+
+	"github.com/actions/scaleset"
+)
+
+// ErrBusy means that a runner has a job, so GitHub does not remove it.
+var ErrBusy = errors.New("the runner has a job")
+
+// runnerGroup is the default group, the only one that a repository of a personal account has.
+const runnerGroup = 1
+
+// App says who the controller is.
+type App struct {
+	ID  int64
+	Key []byte // PEM
+}
+
+// Repository is one repository with the rights of the App.
+type Repository struct {
+	name   string
+	rest   *rest
+	client *scaleset.Client
+	log    *slog.Logger
+}
+
+// Address says where GitHub is.
+type Address struct{ Web, API string }
+
+// Public is github.com.
+var Public = Address{"https://github.com", "https://api.github.com"}
+
+// Open finds the installation of the App for a repository (owner/name).
+func Open(ctx context.Context, at Address, app App, name string, client *http.Client, log *slog.Logger) (*Repository, error) {
+	key, err := parseKey(app.Key)
+	if err != nil {
+		return nil, err
+	}
+	id := strconv.FormatInt(app.ID, 10)
+	provider := &scaleset.SignerJWTProvider{ClientID: id, Signer: key}
+	r := &rest{base: at.API, repo: name, http: client, app: provider}
+	installation, err := r.findInstallation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
+		GitHubConfigURL: at.Web + "/" + name,
+		GitHubAppAuth:   scaleset.GitHubAppAuth{ClientID: id, InstallationID: installation, PrivateKey: string(app.Key)},
+		SystemInfo:      scaleset.SystemInfo{System: "runner-fleet", Subsystem: "controller"},
+	}, scaleset.WithHTTPClient(client))
+	if err != nil {
+		return nil, fmt.Errorf("scale set client: %w", err)
+	}
+	return &Repository{name: name, rest: r, client: c, log: log}, nil
+}
+
+// parseKey never says anything about the content of the key.
+func parseKey(b []byte) (*rsa.PrivateKey, error) {
+	bad := errors.New("the private key of the GitHub App is not a readable PEM key")
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return nil, bad
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+		if key, ok := key.(*rsa.PrivateKey); ok {
+			return key, nil
+		}
+	}
+	return nil, bad
+}
+
+// IsPrivate asks whether strangers can see the repository, and so run code on the VMs with a pull request.
+func (r *Repository) IsPrivate(ctx context.Context) (bool, error) {
+	var reply struct {
+		Private bool `json:"private"`
+	}
+	if err := r.rest.call(ctx, http.MethodGet, "", nil, &reply); err != nil {
+		return false, fmt.Errorf("repository %s: %w", r.name, err)
+	}
+	return reply.Private, nil
+}
+
+// ScaleSet is where the jobs of one profile arrive.
+type ScaleSet struct {
+	client *scaleset.Client
+	log    *slog.Logger
+	name   string
+	id     int
+
+	mu       sync.Mutex
+	capacity int
+	wake     context.CancelFunc // breaks off the long poll
+}
+
+// ScaleSet finds a scale set by its name, which is the label in runs-on, or creates it.
+func (r *Repository) ScaleSet(ctx context.Context, name string) (*ScaleSet, error) {
+	all, err := r.client.ListRunnerScaleSets(ctx, runnerGroup)
+	if err != nil {
+		return nil, fmt.Errorf("scale sets of %s: %w", r.name, err)
+	}
+	s := &ScaleSet{client: r.client, name: name, log: r.log}
+	for _, old := range all {
+		if old.Name == name {
+			s.id = old.ID
+			return s, nil
+		}
+	}
+	created, err := r.client.CreateRunnerScaleSet(ctx, &scaleset.RunnerScaleSet{
+		Name: name, RunnerGroupID: runnerGroup, RunnerSetting: scaleset.RunnerSetting{DisableUpdate: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create scale set %s of %s: %w", name, r.name, err)
+	}
+	s.id = created.ID
+	return s, nil
+}
+
+// NewRunner registers a runner that is good for one job.
+func (s *ScaleSet) NewRunner(ctx context.Context, name string) (id int64, config string, err error) {
+	jit, err := s.client.GenerateJitRunnerConfig(ctx, &scaleset.RunnerScaleSetJitRunnerSetting{Name: name}, s.id)
+	if err != nil {
+		return 0, "", fmt.Errorf("configuration of runner %s: %w", name, err)
+	}
+	if jit.Runner == nil || jit.EncodedJITConfig == "" {
+		return 0, "", fmt.Errorf("configuration of runner %s: GitHub's answer has none", name)
+	}
+	return int64(jit.Runner.ID), jit.EncodedJITConfig, nil
+}
+
+// RemoveRunner takes a runner away from GitHub, so that it gets no job any more. It fails with ErrBusy if it has one. That makes
+// it safe to delete a VM: GitHub gives jobs to runners at any moment, and only GitHub knows for certain.
+func (s *ScaleSet) RemoveRunner(ctx context.Context, id int64) error {
+	err := s.client.RemoveRunner(ctx, id)
+	switch {
+	case err == nil, errors.Is(err, scaleset.RunnerNotFoundError), errors.Is(err, scaleset.NotFoundError):
+		return nil
+	case errors.Is(err, scaleset.JobStillRunningError):
+		return ErrBusy
+	default:
+		return fmt.Errorf("remove runner %d: %w", id, err)
+	}
+}
+
+// Update is news from GitHub.
+type Update struct {
+	Wanted   int      // runners that the scale set needs, for waiting and running jobs together
+	Started  []string // names of runners that got their job
+	Finished []Finished
+}
+
+// Finished is a job that ended.
+type Finished struct{ Runner, Job, Result string }
+
+// SetCapacity changes how many jobs GitHub may assign. It arrives at once, not after the current long poll.
+func (s *ScaleSet) SetCapacity(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n == s.capacity {
+		return
+	}
+	s.capacity = n
+	if s.wake != nil {
+		s.wake()
+	}
+}
+
+// Listen hands over news until the context ends or something fails. GitHub allows one listener for each scale set, so a
+// second controller fails here and does nothing.
+func (s *ScaleSet) Listen(ctx context.Context, handle func(Update)) error {
+	session, err := s.client.MessageSessionClient(ctx, s.id, "runner-fleet")
+	if err != nil {
+		if errors.Is(err, scaleset.ConflictError) {
+			return fmt.Errorf("another controller listens to scale set %s, or GitHub has not noticed yet that it stopped: %w", s.name, err)
+		}
+		return fmt.Errorf("session of scale set %s: %w", s.name, err)
+	}
+	defer func() {
+		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := session.Close(closing); err != nil {
+			s.log.Warn("session not closed; GitHub refuses the next one for a while", "scale_set", s.name, "error", err)
+		}
+	}()
+	if first := session.Session().Statistics; first != nil {
+		handle(Update{Wanted: first.TotalAssignedJobs})
+	}
+	for last := 0; ; {
+		s.mu.Lock()
+		poll, cancel := context.WithCancel(ctx)
+		s.wake = cancel
+		capacity := s.capacity
+		s.mu.Unlock()
+		m, err := session.GetMessage(poll, last, capacity)
+		broken := poll.Err() != nil
+		cancel()
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil && broken, err == nil && m == nil:
+			continue // the capacity changed, or there was no news
+		case err != nil:
+			return fmt.Errorf("messages of scale set %s: %w", s.name, err)
+		}
+		last = m.MessageID
+		if err := s.take(ctx, session, m, handle); err != nil {
+			return fmt.Errorf("message of scale set %s: %w", s.name, err)
+		}
+	}
+}
+
+func (s *ScaleSet) take(ctx context.Context, session *scaleset.MessageSessionClient, m *scaleset.RunnerScaleSetMessage, handle func(Update)) error {
+	var offered []int64
+	for _, j := range m.JobAvailableMessages {
+		offered = append(offered, j.RunnerRequestID)
+	}
+	if len(offered) > 0 {
+		if _, err := session.AcquireJobs(ctx, offered); err != nil {
+			return fmt.Errorf("acquire: %w", err)
+		}
+	}
+	if m.Statistics != nil {
+		u := Update{Wanted: m.Statistics.TotalAssignedJobs}
+		for _, j := range m.JobStartedMessages {
+			u.Started = append(u.Started, j.RunnerName)
+		}
+		for _, j := range m.JobCompletedMessages {
+			if j.RunnerName != "" { // without one it was withdrawn or cancelled before it started
+				u.Finished = append(u.Finished, Finished{j.RunnerName, j.JobDisplayName, j.Result})
+			}
+		}
+		handle(u)
+	}
+	return session.DeleteMessage(context.WithoutCancel(ctx), m.MessageID)
+}
