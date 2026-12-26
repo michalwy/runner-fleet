@@ -114,3 +114,29 @@ func TestMigrateTogether(t *testing.T) {
 		}
 	}
 }
+
+// The database moves to another server, and the old one still answers, but takes no changes.
+func TestFailover(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	migrate(t, p)
+	one(t, p, 0)
+	if err := p.Demote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Save(t.Context(), []status.Job{{Runner: "a-b", Ended: now}}, nil); err == nil {
+		t.Fatal("the old server should refuse")
+	}
+	one(t, p, 0) // with a new connection
+
+	at, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strings.TrimSpace(string(at))+"&default_transaction_read_only=on"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := open(t, "example", file).Migrate(t.Context()); err == nil || !strings.Contains(err.Error(), "read only") {
+		t.Errorf("a server that only copies another one should not be used: %v", err)
+	}
+}

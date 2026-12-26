@@ -9,8 +9,12 @@ history:
   keep_days: 365 # default
 ```
 
-The file has one line with the address: `postgresql://user:password@host:5432/database`, with `?sslmode=require` or whatever your server needs. It
-is read again for each new connection, so the password can change.
+The file has one line with the address: `postgresql://user:password@host:5432/database`. It is read again for each new connection, so the password can change.
+
+**Encryption:** without anything else the controller uses TLS if the server offers it, and does not check the certificate. `?sslmode=require` at the end refuses a connection without TLS.
+`?sslmode=verify-full&sslrootcert=/path/ca.crt` checks the certificate too.
+
+**A cluster of several servers:** the address has to lead to the main one. The controller refuses a server that only copies another one, and connects again when the main one moves.
 
 **What the database needs:** PostgreSQL 14 or newer and a user that may create tables. The controller creates them itself, in the first schema of the user's
 `search_path`. It uses at most 4 connections. A job needs about half a kilobyte, so 500 jobs a day are roughly 90 MB in a year. Several fleets can

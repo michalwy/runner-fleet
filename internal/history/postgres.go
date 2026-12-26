@@ -36,6 +36,9 @@ func OpenPostgres(ctx context.Context, fleet, urlFile string) (*Postgres, error)
 			// The reason could repeat a part of the address, which has the password.
 			return nil, fmt.Errorf("%s: need an address like postgresql://user:password@host:5432/database", urlFile)
 		}
+		if c.ConnConfig.ValidateConnect == nil { // another choice in the address wins
+			c.ConnConfig.ValidateConnect = pgconn.ValidateConnectTargetSessionAttrsReadWrite // not a server that only copies another one
+		}
 		return c, nil
 	}
 	c, err := read()
@@ -62,6 +65,14 @@ func OpenPostgres(ctx context.Context, fleet, urlFile string) (*Postgres, error)
 
 // Close ends all connections.
 func (p *Postgres) Close() { p.pool.Close() }
+
+// written passes on how a change went. After a failure all connections are new: the one before may lead to a server that is not the main one any more.
+func (p *Postgres) written(err error) error {
+	if err != nil {
+		p.pool.Reset()
+	}
+	return err
+}
 
 // orNull is for what is not known.
 func orNull[T comparable](v T) any {
@@ -99,16 +110,16 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 	if all.Len() == 0 {
 		return nil
 	}
-	return p.pool.SendBatch(ctx, &all).Close() // all or nothing
+	return p.written(p.pool.SendBatch(ctx, &all).Close()) // all or nothing
 }
 
 // Forget is part of Store.
 func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 	if _, err := p.pool.Exec(ctx, "DELETE FROM jobs WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {
-		return err
+		return p.written(err)
 	}
 	_, err := p.pool.Exec(ctx, "DELETE FROM vms WHERE fleet = $1 AND seen < $2", p.fleet, before)
-	return err
+	return p.written(err)
 }
 
 // The jobs of a query. A job costs what its VM costs while it runs, divided by the slots of the VM: docs/watching.md, "What it costs".
