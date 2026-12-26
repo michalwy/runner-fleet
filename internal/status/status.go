@@ -42,7 +42,9 @@ type Queue struct {
 // Totals count since the start of the controller.
 type Totals struct {
 	Finished map[string]int `json:"finished"` // by result
-	Lost     int            `json:"lost"`
+	Lost     int            `json:"lost"`     // with their VM
+	Repeated int            `json:"repeated"` // because they were lost
+	GivenUp  int            `json:"given_up"` // lost more often than max_retries
 	Waits    Waits          `json:"-"`
 }
 

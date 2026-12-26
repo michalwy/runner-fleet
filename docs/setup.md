@@ -40,6 +40,7 @@ If your jobs need more than GitHub's plain runner image, add it to `images/job/D
 Create a GitHub App without a webhook and install it **only for the repositories of the fleet**. Repository permissions:
 
 - *Administration: read and write*, to register runners. It is a powerful permission, so keep the key away from the job VMs.
+- *Actions: read and write*, to repeat lost jobs. Without it everything else works, and the log says which runs have lost jobs.
 - *Metadata: read*.
 
 Save a private key as a file for the controller.
@@ -115,6 +116,8 @@ minutes, but **its disk stays and costs money** until a controller or you delete
 
 ## What is missing
 
-- Jobs that are lost with a Spot VM are not repeated yet. Repeat them by hand, or set `spot: false`.
+- A job that is lost with a Spot VM starts again from its beginning, when its workflow run has ended (up to `max_retries` times). If the
+  controller restarts in between, repeat the job by hand. Jobs that must not be interrupted halfway, for example because they
+  publish something, belong in a profile with `spot: false`.
 - Jobs of one VM share its kernel. Use the fleet only for code that you trust
   ([design, section 7](design.md#7-security)).

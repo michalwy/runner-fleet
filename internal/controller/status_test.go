@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -27,13 +28,15 @@ func TestStatus(t *testing.T) {
 		if q := s.Queues[0]; q.Waiting != 0 || q.Running != 3 || time.Since(q.Answered) > time.Minute || time.Since(s.CloudAnswered) > time.Minute {
 			t.Errorf("while the jobs run: %+v", q)
 		}
+		const run = "https://github.com/example/app/actions/runs/"
+		runs := []string{run + "1", run + "2", run + "3"}
 		jobs := map[string]bool{}
 		for _, v := range s.VMs {
 			if v.State != status.Ready || v.Type != "n4d-standard-4" || !v.Spot || !v.IdleSince.IsZero() {
 				t.Errorf("while the jobs run: %+v", v)
 			}
 			for _, r := range v.Runners {
-				jobs[r.Job] = r.Busy && r.URL == "https://github.com/example/app/actions/runs/1"
+				jobs[r.Job] = r.Busy && slices.Contains(runs, r.URL)
 			}
 		}
 		if len(jobs) != 3 || !jobs["job-0"] || !jobs["job-1"] || !jobs["job-2"] {
@@ -54,7 +57,7 @@ func TestStatus(t *testing.T) {
 		}
 		f.check(3, time.Hour)
 		s = f.status()
-		if q := s.Queues[0]; q.Totals.Finished["succeeded"]+q.Totals.Finished["failed"] != 3 || q.Missing != 0 || len(s.VMs) != 0 || s.VMHours == 0 {
+		if q := s.Queues[0]; q.Totals.Finished["succeeded"] != 3 || q.Totals.Repeated != q.Totals.Lost || q.Missing != 0 || len(s.VMs) != 0 || s.VMHours == 0 {
 			t.Errorf("at the end: %+v", s)
 		}
 	})

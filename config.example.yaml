@@ -24,6 +24,7 @@ profiles:                        # each has its own VMs, but the limits are for 
     # docker_memory: 4g          # keep the images and containers of each job in this part of job_memory; default: on the disk
     idle_timeout: 5m             # default 5m
     max_age: 12h                 # default 12h; an older VM gets no new job
+    max_retries: 3               # default 3; how often a job is repeated whose VM the cloud has taken back
     vms:                         # tried in this order
       - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
       - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }

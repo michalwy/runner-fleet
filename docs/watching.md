@@ -28,6 +28,8 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job |
 | `runner_fleet_jobs_finished_total` | `repository`, `profile`, `result` | Jobs that ended |
 | `runner_fleet_jobs_lost_total` | `repository`, `profile` | Jobs that ended because their VM was gone |
+| `runner_fleet_jobs_repeated_total` | `repository`, `profile` | Lost jobs that were started again |
+| `runner_fleet_jobs_given_up_total` | `repository`, `profile` | Jobs that were lost more often than `max_retries` allows |
 | `runner_fleet_paused` | `repository`, `profile` | 1 if nothing starts for a repository because it is public |
 | `runner_fleet_vms`, `runner_fleet_vms_limit` | `profile`, `state` | VMs: `starting`, `ready`, `broken`, `deleting`. The limit is `max_vms` and has no labels |
 | `runner_fleet_vm_hours`, `runner_fleet_vm_hours_limit` | | VM hours of the last 24 hours, and `max_vm_hours_per_day` |

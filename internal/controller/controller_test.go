@@ -49,11 +49,11 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 				"release": {Slots: 1, IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour},
 			}},
 			Profiles: map[string]controller.Profile{
-				"fleet": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
+				"fleet": {MaxRetries: 3, Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
 					{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
 					{Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
 				}},
-				"release": {Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
+				"release": {MaxRetries: 3, Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
 					{Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"},
 				}},
 			},
@@ -415,6 +415,7 @@ func randomStory(t *testing.T, seed uint64) {
 	f.badStart = func() bool { return chance(0.05) }
 
 	var vanished []string
+	steady := seed%4 < 2 // one controller all the time, so it must notice every loss
 	stop := f.start()
 	jobs := 0
 	for range 120 {
@@ -429,6 +430,9 @@ func randomStory(t *testing.T, seed uint64) {
 				f.world.GitHub.QueueIn(repo, fmt.Sprintf("job-%d-%d", jobs, i), label, time.Duration(10+number(900))*time.Second)
 			}
 		case 2:
+			if steady {
+				continue
+			}
 			_ = stop()
 			time.Sleep(time.Duration(number(200)) * time.Second)
 			stop = f.start()
@@ -449,12 +453,19 @@ func randomStory(t *testing.T, seed uint64) {
 	mu.Lock()
 	calm = true
 	mu.Unlock()
+	// A job is not repeated if its loss fell into a time without a controller, or if it was lost too often.
+	repeated := 0
 	for _, j := range f.check(jobs, 24*time.Hour) {
+		repeated += j.Attempts - 1
 		if j.Result == "succeeded" {
 			continue
 		}
 		if !slices.ContainsFunc(vanished, func(vm string) bool { return strings.HasPrefix(j.Runner, vm+"-") }) {
 			t.Errorf("%s was lost on %s, a VM that the cloud did not take", j.Name, j.Runner)
 		}
+		if steady && len(f.ends) == 0 && j.Attempts <= 3 {
+			t.Errorf("%s was lost on %s in attempt %d, and not repeated", j.Name, j.Runner, j.Attempts)
+		}
 	}
+	t.Logf("%d VMs taken, %d jobs repeated", len(vanished), repeated)
 }

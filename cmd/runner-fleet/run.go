@@ -79,7 +79,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 	settings := controller.Settings{Fleet: c.Fleet, GitHubURL: at.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}}
 	var zones []string
 	for name, p := range c.Profiles {
-		profile := controller.Profile{Limits: cloud.JobLimits{Memory: int64(p.JobMemory), DockerMemory: int64(p.DockerMemory)}}
+		profile := controller.Profile{MaxRetries: *p.MaxRetries, Limits: cloud.JobLimits{Memory: int64(p.JobMemory), DockerMemory: int64(p.DockerMemory)}}
 		for _, v := range p.VMs {
 			profile.Machines = append(profile.Machines, cloud.Machine{Type: v.Type, Zone: v.Zone, Spot: v.Spot, DiskType: v.DiskType})
 			zones = append(zones, v.Zone)

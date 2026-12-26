@@ -199,17 +199,24 @@ The policy stays a pure function: the choice is one more input, and with the tim
    test. The agent starts its runners so that they do not ignore the signal.
 2. Without a notice, or without time for it, the controller sees that the VM is gone, but **GitHub notices the loss only after
    almost 10 minutes**. Until then the job counts as running, and GitHub refuses to remove its runner. Nothing we tried is faster.
-   In both cases GitHub shows an ordinary failure, so the controller itself remembers which runners were lost, and asks GitHub
-   which job each of them had.
-3. The controller waits for the workflow run to finish, because GitHub refuses to repeat a job of a run that is still going, and
-   then asks for **that job** to be run again.
-4. **Several lost jobs of one run are repeated one after the other.** The first repetition starts a new attempt of the run, and in
-   it every job has a new id. The controller waits for the end of that attempt, looks the next job up by its name, and repeats it.
-   GitHub's "repeat all failed jobs" would do it in one step, but repeats real failures too, so it is used only when every
-   failed job of the run was lost.
-5. After two losses of the same job, the next VM of the profile is an ordinary one. After `max_retries` it gives up and says so.
+3. In both cases GitHub shows an ordinary failure. The controller calls it a loss if the VM of the runner is gone or has reported the
+   notice, or if that happens within about 35 seconds after the failure. GitHub's news can be faster than the report, so an idle
+   VM on which a job has failed is not deleted before a report that is younger than the failure.
+   A job that failed on a VM that stayed is a real failure and is **never** repeated.
+4. The controller waits for the workflow run to finish, because GitHub refuses to repeat a job of a run that is still going. It asks
+   once a minute, and sooner when a job of the run ends. A run that a person cancelled is left alone. The jobs of a run have the names
+   of their runners, so the controller finds the lost ones and asks for **these jobs** to be run again.
+5. **Next to a real failure, several lost jobs of one run are repeated one after the other.** The first repetition starts a new
+   attempt of the run, and in it every job has a new id. The controller waits for the end of that attempt and repeats the next one.
+   GitHub's "repeat all failed jobs" does it in one step, but repeats real failures too, so it is used only when every failed job
+   of the run was lost.
+6. After two losses of the same job, the next VM of the profile is an ordinary one, if the profile has any. After `max_retries` the
+   controller gives up and says so. The earlier attempts of the run tell how often a job was lost, so a restart does not forget it.
    GitHub allows 50 attempts of a run.
-6. A job that failed on a VM that stayed is a real failure and is **never** repeated.
+7. After 24 hours the controller stops waiting for the end of a run.
+
+A loss while no controller runs is not repeated, and neither is one that the controller had not yet repeated when it was restarted
+(section 12).
 
 Repeating a job also repeats the jobs that depend on it. That is right for tests and wrong for a job that publishes
 something halfway. Such jobs belong in a profile without Spot.
@@ -232,8 +239,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ## 5. Configuration
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
-their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: not yet `max_retries`, `variants`
-and `choices`. What it does not understand, it refuses. This is the goal:
+their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: not yet `variants` and
+`choices`. What it does not understand, it refuses. This is the goal:
 
 ```yaml
 fleet: example
@@ -501,8 +508,10 @@ real VMs. What a real fleet shows is fixed when it shows.
    would be easier for them.
 4. How does the controller still know which jobs were lost when it restarts before it repeated them? It has no database (section 4).
    The store for the chosen variant (section 5) could keep that too, but then everybody would need one.
-5. How does a person sign in to switch a variant? Proposal: a password from a file, like the other secrets, because it needs nothing
+5. Does "repeat all failed jobs" include the jobs of a matrix that GitHub cancelled because another one failed (`fail-fast`)? GitHub's
+   documentation does not say it, and we have not tried. If not, they stay cancelled, and a person has to repeat them.
+6. How does a person sign in to switch a variant? Proposal: a password from a file, like the other secrets, because it needs nothing
    else. The alternative is a proxy in front of the page that signs people in and passes the name on; then the controller must be
    sure that nobody reaches it around the proxy.
-6. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
+7. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
    releases often needs no variants at all.

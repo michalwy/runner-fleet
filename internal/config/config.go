@@ -61,6 +61,7 @@ type Profile struct {
 	DockerMemory Size     `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
 	IdleTimeout  Duration `yaml:"idle_timeout"`
 	MaxAge       Duration `yaml:"max_age"`
+	MaxRetries   *int     `yaml:"max_retries"` // 0: a lost job is not repeated
 	VMs          []VM     `yaml:"vms"`
 }
 
@@ -144,6 +145,10 @@ func (c *Config) setDefaults() {
 	for name, p := range c.Profiles {
 		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
 		setDefault(&p.MaxAge, Duration(12*time.Hour))
+		if p.MaxRetries == nil {
+			three := 3
+			p.MaxRetries = &three
+		}
 		for i := range p.VMs {
 			setDefault(&p.VMs[i].DiskType, "pd-balanced")
 		}
@@ -231,6 +236,7 @@ func (p Profile) check(k *checker, name string) {
 		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
 	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
 	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
+	k.that(*p.MaxRetries >= 0 && *p.MaxRetries <= 20, "%s.max_retries: need 0 to 20", at)
 	k.that(len(p.VMs) > 0, "%s.vms: need at least one", at)
 	for i, v := range p.VMs {
 		k.that(googleName.MatchString(v.Type), "%s.vms[%d].type: need a machine type", at, i)

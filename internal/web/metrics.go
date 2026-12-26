@@ -36,6 +36,14 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	for _, q := range f.Queues {
 		b.value(float64(q.Totals.Lost), "repository", q.Repository, "profile", q.Profile)
 	}
+	b.metric("runner_fleet_jobs_repeated_total", "counter", "Lost jobs that were started again.")
+	for _, q := range f.Queues {
+		b.value(float64(q.Totals.Repeated), "repository", q.Repository, "profile", q.Profile)
+	}
+	b.metric("runner_fleet_jobs_given_up_total", "counter", "Jobs that were lost more often than max_retries allows.")
+	for _, q := range f.Queues {
+		b.value(float64(q.Totals.GivenUp), "repository", q.Repository, "profile", q.Profile)
+	}
 	b.metric("runner_fleet_job_wait_seconds", "histogram", "Time from the queue at GitHub until a runner had the job.")
 	for _, q := range f.Queues {
 		b.histogram(q.Totals.Waits, "repository", q.Repository, "profile", q.Profile)
