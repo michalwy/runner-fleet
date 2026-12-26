@@ -21,4 +21,6 @@ Code, comments, documentation, commits, pull requests and issues are in English.
 - Tests use the pretended GitHub and the pretended cloud. **CI never creates a cloud resource.** Real VMs only by hand, and only
   after Michał said yes to the cost.
 - Pin versions, and check the newest release before adding one. Few dependencies.
+- Every merge to `main` publishes the controller image, and fleets may deploy it at once. It must work with the configuration and the VM
+  images that are in use. This is not a release.
 - Ask Michał before anything that costs money, needs a new permission, or publishes a release.

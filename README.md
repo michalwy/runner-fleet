@@ -4,7 +4,8 @@ Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several 
 Google Cloud, without Kubernetes.
 
 **New.** The first real jobs run on real VMs since December 2026, so there is little experience yet. Most of what can go wrong has
-only been tested against a pretended GitHub and a pretended Google Cloud. There is no release yet: you build it yourself.
+only been tested against a pretended GitHub and a pretended Google Cloud. There is no release yet: you take the
+image of a commit on `main`, or build it yourself ([setup](docs/setup.md#4-controller)).
 
 - **Pays off for many short jobs.** A VM takes several jobs at once and stays for the next ones, so not every job waits for a VM to start.
 - **Nothing runs when nothing waits.** An idle VM goes after some minutes. Whatever the demand is, there are never more VMs at once
