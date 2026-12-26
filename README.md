@@ -3,8 +3,8 @@
 Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several jobs per VM, scale to zero. For private repositories, on
 Google Cloud, without Kubernetes.
 
-**Not yet tried with real VMs.** It is complete enough to use and tested against a pretended GitHub and a pretended Google Cloud, but
-no real job has run on it. There is no release yet: you build it yourself.
+**New.** The first real jobs run on real VMs since December 2026, so there is little experience yet. Most of what can go wrong has
+only been tested against a pretended GitHub and a pretended Google Cloud. There is no release yet: you build it yourself.
 
 - **Pays off for many short jobs.** A VM takes several jobs at once and stays for the next ones, so not every job waits for a VM to start.
 - **Nothing runs when nothing waits.** An idle VM goes after some minutes. Whatever the demand is, there are never more VMs at once

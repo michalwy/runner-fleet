@@ -2,8 +2,10 @@ package controller_test
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -191,4 +193,31 @@ func TestLossAroundARestart(t *testing.T) {
 			})
 		})
 	}
+}
+
+// GitHub says that a job failed before the controller has taken over its VM after a restart, and then the VM is gone.
+func TestLossOnAVMNotKnownYet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var silent atomic.Bool
+		f := newFleet(t, func(r *http.Request) pretend.Trouble {
+			if silent.Load() && strings.HasSuffix(r.URL.Path, "/getGuestAttributes") {
+				return pretend.Refused
+			}
+			return pretend.None
+		})
+		stop := f.start()
+		j := f.world.GitHub.Queue("test", "fleet", 30*time.Minute)
+		time.Sleep(10 * time.Minute)
+		silent.Store(true)
+		_ = stop()
+		f.start()
+		time.Sleep(20 * time.Second)
+		f.machine(j).Preempt()
+		time.Sleep(time.Minute)
+		silent.Store(false)
+		f.succeeded(f.check(1, 3*time.Hour))
+		if j.Attempts != 2 {
+			t.Errorf("%d attempts, want 2", j.Attempts)
+		}
+	})
 }

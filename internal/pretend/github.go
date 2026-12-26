@@ -519,6 +519,11 @@ func (g *GitHub) Handler() http.Handler {
 	})
 	answer("POST "+sets, func(r *http.Request) (int, any) {
 		s := &set{id: g.id(), repo: name(r), name: read[scaleset.RunnerScaleSet](r).Name}
+		for _, old := range g.sets {
+			if old.repo == s.repo && old.name == s.name {
+				return 409, map[string]any{"typeName": "RunnerScaleSetExistsException", "message": "the name is taken"}
+			}
+		}
 		g.sets[s.id] = s
 		return 200, map[string]any{"id": s.id, "name": s.name}
 	})

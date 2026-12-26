@@ -24,6 +24,8 @@ const (
 	notice = 35 * time.Second
 	// reportTime is how long after a failure the report surely says if it was the end of the VM.
 	reportTime = 5 * time.Second
+	// unsureTime is how long after a failure on an unknown VM the cloud surely says if it took that VM back.
+	unsureTime = time.Minute
 	// ordinaryAfter is after how many losses a job deserves a VM that nobody takes back, and ordinaryFor how long that wish lasts.
 	ordinaryAfter = 2
 	ordinaryFor   = 30 * time.Minute
@@ -93,6 +95,12 @@ func (c *Controller) failed(q *queue, f github.Finished) {
 		c.jobLost(q, f.Job.Run, f.Runner)
 	case v != nil:
 		v.failures = append(v.failures, failure{f.Runner, f.Job.Run, q, time.Now()})
+	case strings.HasPrefix(name, c.settings.Fleet+"-"):
+		// After a restart it may take a while until its VM is taken over, and the VM may be gone before.
+		select {
+		case c.unsure <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -118,8 +126,23 @@ func (v *vm) doubt(now time.Time) time.Time {
 	return time.Time{}
 }
 
-// recover finds the jobs that were lost while no controller ran, or that an earlier one had not repeated yet.
+// recover finds the jobs that were lost while no controller ran, or that an earlier one had not repeated yet. It does so again when a
+// job failed on a VM that the controller does not know.
 func (c *Controller) recover(ctx context.Context) {
+	for {
+		c.recoverAll(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.unsure:
+		}
+		if !pause(ctx, unsureTime) {
+			return
+		}
+	}
+}
+
+func (c *Controller) recoverAll(ctx context.Context) {
 	since := time.Now().Add(-repeatFor)
 	var taken map[string]time.Time
 	todo := slices.Clone(c.repos)
@@ -218,7 +241,7 @@ func (c *Controller) recoverIn(ctx context.Context, repo *repository, at Source,
 func (c *Controller) repeatLost(ctx context.Context) {
 	c.mu.Lock()
 	now := time.Now()
-	for _, old := range []map[string]time.Time{c.lostVMs, c.lostRunners} {
+	for _, old := range []map[string]time.Time{c.lostVMs, c.lostRunners, c.givenUp} {
 		for name, since := range old {
 			if now.Sub(since) > repeatFor {
 				delete(old, name)
@@ -324,9 +347,12 @@ func (c *Controller) repeat(ctx context.Context, at Source, id runID, runners ma
 			return nil, err
 		}
 		if most := c.settings.MaxRetries[q.profile]; n > most {
-			log.Error("job given up", "job", j.Name, "losses", n, "max_retries", most)
 			c.mu.Lock()
-			q.totals.GivenUp++
+			if _, ok := c.givenUp[j.Runner]; !ok {
+				c.givenUp[j.Runner] = time.Now()
+				q.totals.GivenUp++
+				log.Error("job given up", "job", j.Name, "losses", n, "max_retries", most)
+			}
 			c.mu.Unlock()
 			others++
 			continue
