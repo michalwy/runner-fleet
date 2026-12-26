@@ -24,7 +24,7 @@ apt-get install --yes --allow-downgrades --no-install-recommends \
 
 package="$(mktemp -d)/sysbox.deb"
 curl -sSfL -o "$package" \
-  "https://downloads.nestybox.com/sysbox/releases/v$sysbox_version/sysbox-ce_$sysbox_version.linux_amd64.deb"
+  "https://github.com/nestybox/sysbox/releases/download/v$sysbox_version/sysbox-ce_$sysbox_version.linux_amd64.deb"
 echo "$sysbox_sha256  $package" | sha256sum --check
 chmod -R a+rX "$(dirname "$package")"
 apt-get install --yes "$package"

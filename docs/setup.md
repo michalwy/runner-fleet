@@ -1,6 +1,6 @@
 # Setting up a fleet
 
-**Not yet tried with real VMs.** Every part is tested, but until now only against a pretended GitHub and a pretended Google Cloud.
+**Not yet tried with real VMs.** Until now it has only run against a pretended GitHub and a pretended Google Cloud.
 Read [what is missing](#what-is-missing) first.
 
 You need a **private** repository, a Google Cloud project, and a place where one small container runs all the time. That place
