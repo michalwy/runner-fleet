@@ -19,7 +19,7 @@ type File struct{ Path string }
 func (f File) Load(context.Context) (Choices, error) {
 	b, err := os.ReadFile(f.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Choices{Profiles: map[string]Choice{}}, nil
+		return decode(nil, ""), nil
 	}
 	if err != nil {
 		return Choices{}, err
@@ -29,7 +29,7 @@ func (f File) Load(context.Context) (Choices, error) {
 		return Choices{}, fmt.Errorf("%s: %w", f.Path, err)
 	}
 	sum := sha256.Sum256(b)
-	return Choices{decode(texts), hex.EncodeToString(sum[:])}, nil
+	return decode(texts, hex.EncodeToString(sum[:])), nil
 }
 
 // Save is part of Store. The file is always complete: a new one takes the place of the old one.
@@ -41,7 +41,7 @@ func (f File) Save(ctx context.Context, c Choices) error {
 	if old.Revision != c.Revision {
 		return ErrConflict
 	}
-	b, err := json.MarshalIndent(encode(c.Profiles), "", "  ")
+	b, err := json.MarshalIndent(encode(c), "", "  ")
 	if err != nil {
 		return err
 	}

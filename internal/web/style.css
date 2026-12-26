@@ -103,11 +103,18 @@ article ul + p { margin-top: 4px; }
 .variant { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
 h2 + .variant { border-top: 0; padding-top: 0; }
 .variant input { margin: 4px 0 0; width: 18px; height: 18px; flex: none; }
-select, button, input[type="password"] {
+.setting { padding: 12px 0; border-top: 1px solid var(--line); }
+h2 + .setting { padding-top: 0; border-top: 0; }
+.setting:last-child { padding-bottom: 0; }
+.setting label { display: block; margin-bottom: 4px; font-weight: 600; }
+.setting p { margin: 4px 0 0; }
+select, button, input[type="password"], input[type="text"] {
   min-height: 40px; padding: 6px 12px; border: 1px solid var(--quiet); border-radius: 6px; background: var(--card); color: var(--ink); font: inherit;
 }
-input[type="password"] { width: 100%; max-width: 320px; }
+input[type="password"], input[type="text"] { width: 100%; max-width: 320px; }
+input[hidden] { display: none; }
 button { border-color: var(--action); background: var(--action); color: #ffffff; cursor: pointer; }
+button.other { margin-left: 8px; background: none; color: var(--fill); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 8px; }
 .title h2 { margin: 0; }
 nav { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }

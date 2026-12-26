@@ -83,6 +83,7 @@ type overview struct {
 	Log        []entry
 	Trouble    []entry
 	CanSwitch  bool
+	CanSet     bool
 	Prometheus bool
 	Period     period
 }
@@ -105,6 +106,17 @@ func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
 
 // Ago is how long ago something was, or how long it is until then.
 func (o overview) Ago(t time.Time) template.HTML { return stamp(t, o.Now) }
+
+// Changed lists the settings that are not as in the configuration, and those that were changed to something that does not count.
+func (o overview) Changed() []status.Setting {
+	var all []status.Setting
+	for _, s := range o.Settings {
+		if s.Changed() || s.Problem != "" {
+			all = append(all, s)
+		}
+	}
+	return all
+}
 
 // Short leaves out the owner of a repository if all have the same.
 func (o overview) Short(repository string) string {
@@ -235,7 +247,7 @@ func entries(lines []status.Line, now time.Time) []entry {
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	f := s.fleet()
 	o := overview{
-		Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), CanSwitch: s.Switch != nil, Prometheus: s.Prometheus, Period: periodOf(r),
+		Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), CanSwitch: s.Switch != nil, CanSet: s.Set != nil, Prometheus: s.Prometheus, Period: periodOf(r),
 	}
 	if len(o.Log) > shown {
 		for _, e := range o.Log[shown:] {

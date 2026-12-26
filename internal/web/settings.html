@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · {{.Fleet.Name}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Settings</h1><p><a href="./">Back to {{.Fleet.Name}}</a></p></header>
+<main>
+{{with .Failure}}<section role="alert"><p class="bad">▲ {{.}}</p></section>{{end}}
+<form method="post" action="settings">
+{{range .Groups}}
+<section>
+  <h2>{{.Title}}</h2>
+  {{range .Fields}}
+  <div class="setting">
+    <label for="{{.Name}}">{{.Title}}</label>
+    <input type="text" id="{{.Name}}" name="{{.Name}}" value="{{.Typed}}" autocomplete="off" spellcheck="false" aria-describedby="{{.Name}}.help">
+    <input type="hidden" name="was {{.Name}}" value="{{.Value}}">
+    <p class="quiet" id="{{.Name}}.help">{{.Help}}<br>
+      {{if .Changed}}<b>Changed.</b> The configuration says {{.Configuration}}.{{else}}As in the configuration: {{.Configuration}}.{{end}}
+      {{with .Problem}}<span class="bad">▲ What was saved does not count: {{.}}</span>{{end}}</p>
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{with .Lost}}<section><h2>Saved, but without effect</h2>
+  <ul>{{range .}}<li>{{.Name}}: {{.Problem}}</li>{{end}}</ul>
+  <p class="quiet">Going back to the configuration removes them.</p></section>{{end}}
+<section>
+  <h2>Password</h2>
+  <p class="quiet">Changes count at once, also for the VMs that exist, and stay after a restart. The hard limits are only in the configuration:
+    max_vms is {{.Fleet.MaxVMs}}, max_vm_hours_per_day is {{.Fleet.MaxVMHours}}.</p>
+  <input type="text" name="username" value="runner-fleet" autocomplete="username" hidden>
+  <p><input type="password" name="password" autocomplete="current-password" aria-label="Password" required></p>
+  <button name="do" value="save">Save</button>
+  {{if .AnyChanged}}<button name="do" value="reset" class="other">Everything as in the configuration</button>{{end}}
+</section>
+</form>
+</main>
+</body>
+</html>

@@ -29,6 +29,7 @@ on your VMs, and it refuses them.
 
 - [Watching it](docs/watching.md): status page, metrics for Prometheus, MCP server for AI assistants
 - [Variants](docs/variants.md): a cheap fleet and a fast one, and a switch between them
+- [Changing settings](docs/settings.md) while the fleet runs
 - [Simulator](docs/simulate.md): what other settings would have cost with your jobs of last month
 - [Design](docs/design.md): how it works and why, what was measured, and what is safe about it
 

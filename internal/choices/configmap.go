@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// ConfigMap keeps the choices in a ConfigMap of Kubernetes, with one key for each profile. So the controller can move to another
+// ConfigMap keeps the choices in a ConfigMap of Kubernetes, with one key for each profile and each changed setting. So the controller can move to another
 // machine. It needs three calls of the API, which is no reason for Kubernetes' large client.
 type ConfigMap struct {
 	Name      string
@@ -93,7 +93,7 @@ func (m *ConfigMap) Load(ctx context.Context) (Choices, error) {
 	if err != nil {
 		return Choices{}, err
 	}
-	return Choices{decode(o.data()), o.revision()}, nil
+	return decode(o.data(), o.revision()), nil
 }
 
 // Save is part of Store.
@@ -110,7 +110,7 @@ func (m *ConfigMap) Save(ctx context.Context, c Choices) error {
 		method, name = http.MethodPost, ""
 		o = object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": m.Name}}
 	}
-	o["data"] = encode(c.Profiles)
+	o["data"] = encode(c)
 	switch err = m.call(ctx, method, name, o, nil); {
 	case is(err, http.StatusConflict): // it carries the revision, so Kubernetes notices what happened since the get
 		return ErrConflict

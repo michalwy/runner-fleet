@@ -45,12 +45,13 @@ func TestStores(t *testing.T) {
 				"fleet":         {Variant: "fast", Until: time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC)},
 				"fleet-release": {Variant: "large"},
 			}
-			if err := s.Save(t.Context(), choices.Choices{Profiles: first, Revision: empty.Revision}); err != nil {
+			settings := map[string]string{"limits.size": "3", "profiles.fleet.idle_timeout": "2m"}
+			if err := s.Save(t.Context(), choices.Choices{Profiles: first, Settings: settings, Revision: empty.Revision}); err != nil {
 				t.Fatal(err)
 			}
 			saved := load()
-			if !maps.Equal(saved.Profiles, first) {
-				t.Errorf("saved %+v, loaded %+v", first, saved.Profiles)
+			if !maps.Equal(saved.Profiles, first) || !maps.Equal(saved.Settings, settings) {
+				t.Errorf("saved %+v and %v, loaded %+v", first, settings, saved)
 			}
 			if err := s.Save(t.Context(), empty); !errors.Is(err, choices.ErrConflict) {
 				t.Errorf("saving over a choice that was not seen: %v", err)
@@ -62,7 +63,7 @@ func TestStores(t *testing.T) {
 			if err := s.Save(t.Context(), saved); !errors.Is(err, choices.ErrConflict) {
 				t.Errorf("saving over a newer choice: %v", err)
 			}
-			if last := load(); !maps.Equal(last.Profiles, second) {
+			if last := load(); !maps.Equal(last.Profiles, second) || len(last.Settings) > 0 {
 				t.Errorf("at the end: %+v", last)
 			}
 		})
@@ -93,12 +94,12 @@ func TestConfigMapKeepsTheRest(t *testing.T) {
 // A person may write into the store too.
 func TestWrittenByHand(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "choices.json")
-	if err := os.WriteFile(path, []byte(`{"a": " fast\n", "b": "fast until tomorrow"}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"a": " fast\n", "b": "fast until tomorrow", "setting.profiles.a.idle_timeout": " 2m\n"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := choices.File{Path: path}.Load(t.Context())
 	want := map[string]choices.Choice{"a": {Variant: "fast"}, "b": {Variant: "fast until tomorrow"}}
-	if err != nil || !maps.Equal(c.Profiles, want) {
-		t.Errorf("%+v, %v", c.Profiles, err)
+	if err != nil || !maps.Equal(c.Profiles, want) || !maps.Equal(c.Settings, map[string]string{"profiles.a.idle_timeout": "2m"}) {
+		t.Errorf("%+v, %v", c, err)
 	}
 }

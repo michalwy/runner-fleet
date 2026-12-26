@@ -43,6 +43,7 @@ func (c *Controller) Remember(points []status.Point, shares []status.Share) {
 // status does it without the history. The lock must be held.
 func (c *Controller) status(now time.Time) status.Fleet {
 	s := c.settings
+	rules, wrong := c.rules()
 	known := c.state(now)
 	f := status.Fleet{
 		Name: s.Fleet, Now: now, Active: c.leads() && c.listed, CloudAnswered: c.cloudAnswered,
@@ -52,7 +53,8 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	}
 	var hours map[kind]float64
 	hours, f.NoVariant = c.hoursOf(now)
-	drained := policy.Drained(s.Policy, known)
+	f.Settings = changeable(s.Policy, rules, wrong)
+	drained := policy.Drained(rules, known)
 	busy := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
@@ -85,14 +87,32 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		f.Queues = append(f.Queues, q)
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
-		f.Profiles = append(f.Profiles, c.profile(name, known, hours))
+		f.Profiles = append(f.Profiles, c.profile(name, rules.Profiles[name], known, hours))
 	}
 	return f
 }
 
+// changeable compares the settings of the configuration with those that count.
+func changeable(file, now policy.Settings, wrong map[string]error) []status.Setting {
+	var all []status.Setting
+	values := now.Changeable()
+	for i, s := range file.Changeable() {
+		one := status.Setting{Name: s.Name, Value: values[i].Value, Configuration: s.Value}
+		if err := wrong[s.Name]; err != nil {
+			one.Problem = err.Error()
+			delete(wrong, s.Name)
+		}
+		all = append(all, one)
+	}
+	for _, name := range slices.Sorted(maps.Keys(wrong)) { // somebody else wrote it, or the configuration has changed
+		all = append(all, status.Setting{Name: name, Problem: wrong[name].Error()})
+	}
+	return all
+}
+
 // profile describes one. The lock must be held.
-func (c *Controller) profile(name string, known policy.State, hours map[kind]float64) status.Profile {
-	rules, choice, now := c.settings.Policy.Profiles[name], known.Choices[name], known.Now
+func (c *Controller) profile(name string, rules policy.Profile, known policy.State, hours map[kind]float64) status.Profile {
+	choice, now := known.Choices[name], known.Now
 	p := status.Profile{
 		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, WaitForSlot: rules.WaitForSlot, Active: rules.Active(choice, now), Default: rules.Default,
 	}

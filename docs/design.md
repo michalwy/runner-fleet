@@ -285,8 +285,8 @@ that. This is for the page, `/metrics` and `/mcp` only: the limit counts the tot
 ### Never forget a VM
 
 - Every VM carries the fleet's label. The cloud's list is the truth: the controller keeps no database, and rebuilds its
-  state from the cloud and from GitHub after a restart. The only thing it stores is the chosen variant (section 5), which is a
-  wish of a person and can be read nowhere else. The orders in the VM's metadata name its runners.
+  state from the cloud and from GitHub after a restart. The only things it stores are the chosen variant and changed settings (section 5),
+  which are wishes of a person and can be read nowhere else. The orders in the VM's metadata name its runners.
 - A VM whose creation failed for any reason but missing capacity may exist all the same. The controller deletes it, and counts it
   until it is missing in the cloud's list. The controller asks for that list every 30 seconds, and every 10 after an order to delete.
 - A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
@@ -372,6 +372,7 @@ type Store interface {
 
 type Choices struct {
     Profiles map[string]Choice // a profile that is missing uses its default variant
+    Settings map[string]string // a setting that is missing is as in the configuration
     Revision string            // of the store, for ErrConflict; without meaning for everybody else
 }
 
@@ -394,10 +395,22 @@ type Choice struct {
 A choice is one line of text, `fast` or `fast until 2026-12-01T18:00:00Z`, so a person can write it too. Choosing the default removes the
 line. The controller reads the store every minute.
 
-The ConfigMap is in the controller's own namespace and has one key per profile. It holds nothing secret. The controller needs `get`
+The ConfigMap is in the controller's own namespace and has one key per profile and changed setting. It holds nothing secret. The controller needs `get`
 and `update` for this one name. Kubernetes cannot limit `create` to a name, so there are two ways: allow `create` for ConfigMaps in the
 namespace, or create an empty one beforehand, which needs less permission. Whoever deploys it with a tool that restores what it
 deployed must exclude its `data`, or the tool undoes every switch.
+
+### Settings that change while the fleet runs
+
+The settings that weigh cost against waiting can be changed on the status page: `idle_timeout` and `wait_for_slot` of each profile
+([manual](settings.md)). They are kept in the same store, below `setting.` and their place in the configuration, such as
+`setting.profiles.fleet.idle_timeout: 2m`. No profile can have such a name, so stores of older versions stay valid, and an older version
+warns about these keys and leaves them alone.
+
+- **The configuration stays the default.** Only what differs is stored, so everything else follows the configuration.
+- **The hard limits cannot be changed there.** They bound the cost, whoever has the password.
+- The policy stays a pure function: before each decision, the changes are put over its settings, also by a pure function. It checks them,
+  and one that is wrong does not count.
 
 ## 6. Controller and VM without a connection
 
@@ -463,8 +476,8 @@ second provider. It also needs a name and an icon for the status page, which mar
 - **What stays:** one kernel for all jobs of a VM, and VMs are reused. A kernel exploit in one job can reach the jobs beside it and
   after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job. Jobs with
   production keys should run in such a profile or elsewhere.
-- **Switching a variant is the only thing that the status page can change.** The worst that somebody can do with it is to choose
-  another variant from the configuration, within the same limits. It is off until access to it is configured (section 8).
+- **The status page can change two things: the active variant, and the settings in section 5.** The worst that somebody can do with them is
+  to choose another variant from the configuration, to let VMs stay idle, or to let jobs wait, all within the same hard limits. It is off until access to it is configured (section 8).
 - **Public repositories are refused** at the start and checked again every hour. If one becomes public, its scale sets are paused, and the
   other repositories go on. A repository that is public from the start gets no scale set. If all are public, the controller ends.
 
@@ -497,11 +510,11 @@ second provider. It also needs a name and an icon for the status page, which mar
   too.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
   job. It cannot edit them.
-- **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
-  a password from a file; without both, the page is read-only. **The password is asked with each switch.** So there is no session that
+- **Switching a variant and changing settings** are the only actions on the status page that change something. They need `choices` in the configuration and
+  a password from a file; without both, the page is read-only. **The password is asked each time.** So there is no session that
   could be stolen or that ends with a restart, and nothing else to run. A proxy that signs people in can still stand in front. After a
-  wrong password nobody can switch for two seconds. Requests that another web page sends are refused. Every switch is a line in the
-  log, with the old and the new variant and the end.
+  wrong password nobody can do either for two seconds. Requests that another web page sends are refused. Every switch and every
+  change is a line in the log, with the old and the new value.
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything. It refuses what another web page sends through
   somebody's browser.
