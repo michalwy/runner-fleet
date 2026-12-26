@@ -168,6 +168,11 @@ type VM struct {
 	Runners   []Runner  `json:"runners"`
 	// Drained says why the VM gets no new job although it is ready.
 	Drained string `json:"drained_because,omitempty"`
+	// Reason and Since say why and since when the VM is broken or being deleted.
+	Reason string    `json:"reason,omitempty"`
+	Since  time.Time `json:"since,omitzero"`
+	// Ordered means that the cloud has the order to delete the VM. It goes from the list when the cloud does not show it any more.
+	Ordered bool `json:"deletion_ordered,omitempty"`
 }
 
 // Busy counts the runners with a job.

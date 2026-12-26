@@ -9,7 +9,8 @@ status:
 
 | Path | What |
 |---|---|
-| `/` | Page for people: what waits and why, charts of the last 24 hours, the VMs and what runs on them, the last decisions. It loads itself again every 10 seconds |
+| `/` | Page for people: what waits and why, the VMs and what runs on them, charts of the last 24 hours, the last decisions, warnings and errors. It loads itself again every 10 seconds |
+| `/log` | The last 200 decisions, warnings and errors |
 | `/history` | The numbers of the charts as a table |
 | `/metrics` | Metrics for Prometheus |
 | `/mcp` | MCP server for AI assistants (streamable HTTP) |
@@ -20,6 +21,9 @@ on an internal network, and never open it to the internet. All of it only reads,
 you allow it.
 
 Without `status` nothing listens. The log says the same as the page, one JSON line for each decision.
+
+A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
+stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
 
 ## The last 24 hours
 
@@ -62,7 +66,7 @@ status:
 | `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours |
 | `runner_fleet_slots` | `profile`, `state` | Slots of the VMs that are ready: `busy` or `free` |
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
-| `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds |
+| `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds, and every 10 while a VM is being deleted |
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 
 Counters begin at zero when the controller starts. After a restart the VM hours lack the VMs that were deleted before.
