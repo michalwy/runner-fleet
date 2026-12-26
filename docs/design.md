@@ -1,7 +1,7 @@
 # runner-fleet: design
 
-Status: **draft**. Milestone 1 is built, but has not run on a real VM. Milestones 2 and 3 are being built. Milestone 0 tried the
-assumptions with a real repository and a real VM; section 10 has the measurements. A point marked *to verify* is still an assumption.
+Status: **draft**. Milestone 1 is built and in real use since December 2026. Milestones 2 and 3 are being built. Section 10 has the
+measurements of the trial (milestone 0) and of the first real job. A point marked *to verify* is still an assumption.
 
 ## 1. What it is
 
@@ -354,8 +354,8 @@ metadata:
 What the trial showed, and what follows from it:
 
 - Both directions are fast: an order arrives in 1 to 2.5 seconds, a report can be read within about half a second. The limit
-  of calls is the real delay: with steady reading a report waits up to 6 seconds. The controller reads soon after an order and
-  rarely from a VM where nothing is expected.
+  of calls is the real delay: with steady reading a report waits up to 6 seconds. The controller reads as often as allowed after
+  an order and until a new runner has its job, and rarely from a VM where nothing is expected.
 - Google needs 3 to 6 seconds to finish a change of the metadata. Changes for one VM are therefore joined together.
 - A change replaces **all** metadata of the VM and needs the fingerprint of the last one. The controller always writes the
   complete orders, with a number that is never used twice, because a call that broke off may still have arrived.
@@ -495,6 +495,17 @@ One private repository of a personal account, one e2-medium in Belgium, scale se
 | A real failure in the same run | Was not repeated |
 | Deleting a VM with a running job | Took 86 seconds, because the agent did not stop its runner |
 
+### The first real job (milestone 1)
+
+One job on one new Spot VM, December 2026.
+
+| Question | Answer |
+|---|---|
+| A candidate without capacity | The next one was tried at once and worked |
+| VM ready, from the request | After 47 seconds, runner installed |
+| Controller knew that the job had started, from its order | After 37 seconds. The job itself began earlier: the controller read the report only every 30 seconds once the order was answered. Now it goes on reading every 7 seconds until the job has begun |
+| End | The job succeeded, and the VM was deleted after its idle time |
+
 ## 11. Milestones
 
 Each one ends with something that can be shown. Milestones 2 and 3 are built at the same time, and neither waits for experience with
@@ -502,7 +513,7 @@ real VMs. What a real fleet shows is fixed when it shows.
 
 0. **Try the assumptions.** *Done, December 2026.* A throwaway program and one VM: the scale set client with a repository of a
    personal account, how long GitHub waits for a runner, the delay of the mailbox, repeating one job. The results are in section 10.
-1. **Smallest useful version.** *Built, December 2026.* One repository, one profile, Google, Spot or not: scale up from zero, pack,
+1. **Smallest useful version.** *Built and in use, December 2026.* One repository, one profile, Google, Spot or not: scale up from zero, pack,
    reuse, delete, limits, restart, falling back to other candidates. Policy tests, simulator, isolation tests.
 2. **Several repositories and lost jobs.** Several repositories with sharing and priorities, several profiles, repeating lost jobs.
    *Done when* the tests with random trouble pass for a fleet of several repositories and every lost job gets its result.

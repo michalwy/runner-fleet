@@ -1,7 +1,7 @@
 # Setting up a fleet
 
-**Not yet tried with real VMs.** Until now it has only run against a pretended GitHub and a pretended Google Cloud.
-Read [what is missing](#what-is-missing) first.
+**New.** The first real jobs run on real VMs since December 2026; most of what can go wrong has only been tested against a pretended
+GitHub and a pretended Google Cloud. Read [what is missing](#what-is-missing) first.
 
 You need one or more **private** repositories, a Google Cloud project, and a place where one small container runs all the time. That place
 needs no open port.

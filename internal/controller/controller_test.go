@@ -239,6 +239,32 @@ func TestFromZeroAndBack(t *testing.T) {
 	})
 }
 
+// The status page and the log must not say for half a minute that a job waits when it runs.
+func TestStartIsSeenSoon(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.start()
+		time.Sleep(10 * time.Minute)
+		f.queue(4, 4*time.Minute)
+		for range 90 {
+			time.Sleep(time.Second)
+			began := 0
+			for _, j := range f.world.GitHub.Jobs() {
+				if !j.Started.IsZero() && time.Since(j.Started) > 8*time.Second {
+					began++
+				}
+			}
+			if seen := f.status().Queues[0].Running; seen < began {
+				t.Fatalf("%d jobs began more than 8 s ago, but only %d are seen", began, seen)
+			}
+		}
+		if seen := f.status().Queues[0].Running; seen != 4 {
+			t.Errorf("%d jobs are seen, want 4", seen)
+		}
+		f.check(4, 30*time.Minute)
+	})
+}
+
 func TestLimits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFleet(t, nil)

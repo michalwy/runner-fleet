@@ -21,6 +21,8 @@ const (
 	firstRead = 40 * time.Second
 	// signEvery shows the agent that somebody still knows about it.
 	signEvery = 10 * time.Minute
+	// startTime is how long the start of a job is expected from a new runner.
+	startTime = 3 * time.Minute
 	// answerTime is how long an agent may take to follow an order.
 	answerTime = 3 * time.Minute
 	// deleteAgain is when a deletion that has not worked is ordered once more.
@@ -251,13 +253,21 @@ func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error,
 	switch {
 	case v.phase == policy.Starting:
 		due = later(v.read.Add(readEvery), v.created.Add(firstRead))
-	case v.answered < v.sentSeq:
+	case v.answered < v.sentSeq, v.starts(now):
 		due = v.read.Add(readEvery)
 	}
 	if wait := due.Sub(now); wait > 0 {
 		return nil, min(wait, restEvery)
 	}
 	return func(ctx context.Context) error { return c.report(ctx, v) }, 0
+}
+
+// starts says whether a new runner is about to get its job. GitHub's own message about that may wait for the end of a long poll, so
+// the VM knows it first.
+func (v *vm) starts(now time.Time) bool {
+	return slices.ContainsFunc(v.runners, func(r *runner) bool {
+		return !r.busy && !r.stopping && now.Sub(r.Started) < startTime
+	})
 }
 
 // register makes a runner known to GitHub.
