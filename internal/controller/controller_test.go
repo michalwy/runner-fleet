@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -49,13 +50,13 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 				"release": {Slots: 1, IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour},
 			}},
 			Profiles: map[string]controller.Profile{
-				"fleet": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
+				"fleet": {"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
 					{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
 					{Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
-				}},
-				"release": {Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
+				}}},
+				"release": {"": {Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
 					{Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"},
-				}},
+				}}},
 			},
 		},
 	}
@@ -410,6 +411,15 @@ func randomStory(t *testing.T, seed uint64) {
 		f.serve("example/web", number(2), "release")
 		labels["example/api"], labels["example/web"] = []string{"fleet", "release"}, []string{"release"}
 	}
+	var active atomic.Pointer[string]
+	if seed%3 > 0 {
+		f.variants(func() (string, bool) {
+			if name := active.Load(); name != nil {
+				return *name, true
+			}
+			return "", false
+		})
+	}
 	f.world.Google.Full = func(string, string, bool) bool { return chance(0.2) }
 	f.noBoot = func() bool { return chance(0.1) }
 	f.badStart = func() bool { return chance(0.05) }
@@ -419,6 +429,11 @@ func randomStory(t *testing.T, seed uint64) {
 	jobs := 0
 	for range 120 {
 		time.Sleep(time.Duration(number(120)) * time.Second)
+		if seed%3 > 0 && number(6) == 0 {
+			name := []string{"cheap", "fast", "gone"}[number(3)]
+			active.Store(&name)
+			f.tell()
+		}
 		switch number(8) {
 		case 0, 1:
 			n := 1 + number(5)

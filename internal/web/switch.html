@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch {{.Profile.Name}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Switch {{.Profile.Name}}</h1><p><a href="./">Back to {{.Fleet}}</a></p></header>
+<main>
+{{with .Failure}}<section role="alert"><p class="bad">▲ {{.}}</p></section>{{end}}
+<form method="post" action="switch">
+<input type="hidden" name="profile" value="{{.Profile.Name}}">
+<section>
+  <h2>Variant</h2>
+  {{range .Profile.Variants}}
+  <label class="variant">
+    <input type="radio" name="variant" value="{{.Name}}" required{{if eq .Name $.Chosen}} checked{{end}}>
+    <span><b>{{.Name}}</b>{{if eq .Name $.Profile.Active}} · active now{{end}}{{if eq .Name $.Profile.Default}} · default{{end}}<br>
+    {{template "machines" .}}</span>
+  </label>
+  {{end}}
+</section>
+<section>
+  <h2>How long</h2>
+  <p><select name="hours" aria-label="How long">
+    {{range .Durations}}<option value="{{.Hours}}"{{if eq .Hours $.Hours}} selected{{end}}>{{.Text}}</option>{{end}}
+  </select></p>
+  <p class="quiet">It counts for new VMs. The VMs of the other variant finish their jobs, get no new ones, and go. Until then they count
+  for the limits, which stay the same.</p>
+</section>
+<section>
+  <h2>Password</h2>
+  <input type="text" name="username" value="runner-fleet" autocomplete="username" hidden>
+  <p><input type="password" name="password" autocomplete="current-password" aria-label="Password" required></p>
+  <button>Switch</button>
+</section>
+</form>
+</main>
+</body>
+</html>

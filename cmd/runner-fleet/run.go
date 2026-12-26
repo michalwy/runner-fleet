@@ -79,12 +79,15 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 	settings := controller.Settings{Fleet: c.Fleet, GitHubURL: at.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}}
 	var zones []string
 	for name, p := range c.Profiles {
-		profile := controller.Profile{Limits: cloud.JobLimits{Memory: int64(p.JobMemory), DockerMemory: int64(p.DockerMemory)}}
-		for _, v := range p.VMs {
-			profile.Machines = append(profile.Machines, cloud.Machine{Type: v.Type, Zone: v.Zone, Spot: v.Spot, DiskType: v.DiskType})
-			zones = append(zones, v.Zone)
+		settings.Profiles[name] = controller.Profile{}
+		for variant, v := range p.All() {
+			own := controller.Variant{Limits: cloud.JobLimits{Memory: int64(v.JobMemory), DockerMemory: int64(v.DockerMemory)}}
+			for _, m := range v.VMs {
+				own.Machines = append(own.Machines, cloud.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType})
+				zones = append(zones, m.Zone)
+			}
+			settings.Profiles[name][variant] = own
 		}
-		settings.Profiles[name] = profile
 	}
 	for _, r := range c.Repositories {
 		settings.Repositories = append(settings.Repositories, controller.Repository{
@@ -104,15 +107,33 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 	}, at.google, client, tokens)
 
 	log.Info("starting", "fleet", c.Fleet, "repositories", len(c.Repositories), "profiles", len(c.Profiles))
-	fleet := controller.New(settings, provider, log)
+	var fleet *controller.Controller
+	keeper, err := keep(c, func() { fleet.Tell() }, log)
+	if err != nil {
+		return err
+	}
+	if keeper != nil {
+		settings.Choices = chosen(keeper)
+	}
+	fleet = controller.New(settings, provider, log)
+	if keeper != nil {
+		defer beside(ctx, keeper.Run)()
+	}
 	if c.Status != nil {
-		stop, err := listen(ctx, c.Status.Listen, web.New(fleet.Status, lines, version()), log)
+		server := web.New(fleet.Status, lines, version())
+		if c.Status.PasswordFile != "" {
+			if server.Password, err = readPassword(c.Status.PasswordFile); err != nil {
+				return err
+			}
+			server.Switch = keeper.Switch
+		}
+		stop, err := listen(ctx, c.Status.Listen, server, log)
 		if err != nil {
 			return err
 		}
 		defer stop()
 	}
-	err := fleet.Run(ctx)
+	err = fleet.Run(ctx)
 	if errors.Is(err, github.ErrTaken) {
 		return fmt.Errorf("start again: %w", err)
 	}
@@ -130,15 +151,19 @@ func listen(ctx context.Context, address string, server *web.Server, log *slog.L
 		return nil, fmt.Errorf("status.listen: %w", err)
 	}
 	log.Info("status page", "address", l.Addr().String())
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	return beside(ctx, func(ctx context.Context) {
 		if err := server.Serve(ctx, l, log); err != nil {
 			log.Error("the status page has stopped", "error", err)
 		}
-	}()
-	return func() { cancel(); <-done }, nil
+	}), nil
+}
+
+// beside runs a function until the returned one is called.
+func beside(ctx context.Context, f func(context.Context)) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); f(ctx) }()
+	return func() { cancel(); <-done }
 }
 
 func version() string {

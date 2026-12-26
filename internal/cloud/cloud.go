@@ -45,6 +45,7 @@ type Machine struct {
 type Spec struct {
 	Name    string
 	Profile string
+	Variant string // of the profile, or nothing
 	Machine Machine
 	// MaxRunTime is when the cloud itself deletes the VM, whatever happened to the controller.
 	MaxRunTime time.Duration
@@ -55,6 +56,7 @@ type Spec struct {
 type VM struct {
 	Ref
 	Profile string
+	Variant string
 	Type    string // of the machine
 	Spot    bool
 	Created time.Time

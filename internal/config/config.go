@@ -26,7 +26,8 @@ type Config struct {
 	Limits       Limits             `yaml:"limits"`
 	Profiles     map[string]Profile `yaml:"profiles"`
 	Repositories []Repository       `yaml:"repositories"`
-	Status       *Status            `yaml:"status"` // nil: the controller listens nowhere
+	Choices      *Choices           `yaml:"choices"` // nil: every profile uses its default variant
+	Status       *Status            `yaml:"status"`  // nil: the controller listens nowhere
 }
 
 // GitHub names the GitHub App that the controller acts as.
@@ -54,14 +55,29 @@ type Limits struct {
 	MaxVMHoursPerDay float64 `yaml:"max_vm_hours_per_day"`
 }
 
-// Profile describes one kind of VM and how its jobs share it.
+// Profile describes one kind of runner.
 type Profile struct {
-	Slots        int      `yaml:"slots"`
-	JobMemory    Size     `yaml:"job_memory"`
-	DockerMemory Size     `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
-	IdleTimeout  Duration `yaml:"idle_timeout"`
-	MaxAge       Duration `yaml:"max_age"`
-	VMs          []VM     `yaml:"vms"`
+	Variant        `yaml:",inline"`   // of a profile without variants
+	IdleTimeout    Duration           `yaml:"idle_timeout"`
+	MaxAge         Duration           `yaml:"max_age"`
+	DefaultVariant string             `yaml:"default_variant"`
+	Variants       map[string]Variant `yaml:"variants"`
+}
+
+// Variant describes one kind of VM and how its jobs share it.
+type Variant struct {
+	Slots        int  `yaml:"slots"`
+	JobMemory    Size `yaml:"job_memory"`
+	DockerMemory Size `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
+	VMs          []VM `yaml:"vms"`
+}
+
+// All returns the variants by name. A profile without variants has one without a name.
+func (p Profile) All() map[string]Variant {
+	if len(p.Variants) == 0 {
+		return map[string]Variant{"": p.Variant}
+	}
+	return p.Variants
 }
 
 // VM is a candidate: one way to create a VM. The candidates of a profile are tried in order.
@@ -81,7 +97,18 @@ type Repository struct {
 
 // Status is where the status page, the metrics and the MCP server are.
 type Status struct {
-	Listen string `yaml:"listen"` // host:port, or :port for every address
+	Listen       string `yaml:"listen"`        // host:port, or :port for every address
+	PasswordFile string `yaml:"password_file"` // needed to switch a variant; without it the page only reads
+}
+
+// Choices says where the chosen variants are kept. Exactly one is set.
+type Choices struct {
+	Kubernetes *struct {
+		ConfigMap string `yaml:"config_map"` // in the namespace of the controller
+	} `yaml:"kubernetes"`
+	File *struct {
+		Path string `yaml:"path"`
+	} `yaml:"file"`
 }
 
 // Duration is written like 90s, 5m or 12h.
@@ -144,8 +171,10 @@ func (c *Config) setDefaults() {
 	for name, p := range c.Profiles {
 		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
 		setDefault(&p.MaxAge, Duration(12*time.Hour))
-		for i := range p.VMs {
-			setDefault(&p.VMs[i].DiskType, "pd-balanced")
+		for _, v := range p.All() {
+			for i := range v.VMs {
+				setDefault(&v.VMs[i].DiskType, "pd-balanced")
+			}
 		}
 		c.Profiles[name] = p
 	}
@@ -163,9 +192,11 @@ var (
 	fleetName   = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$`)
 	profileName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 	repoName    = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
-	googleName  = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
-	googleImage = regexp.MustCompile(`^projects/[a-z0-9.:-]+/global/images/(family/)?[a-z0-9-]+$`)
-	googleZone  = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+-[a-z]$`)
+	// A name in Kubernetes, without dots.
+	kubernetesName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	googleName     = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
+	googleImage    = regexp.MustCompile(`^projects/[a-z0-9.:-]+/global/images/(family/)?[a-z0-9-]+$`)
+	googleZone     = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+-[a-z]$`)
 )
 
 type checker struct{ errs []error }
@@ -218,6 +249,12 @@ func (c *Config) check() error {
 		_, port, err := net.SplitHostPort(c.Status.Listen)
 		n, bad := strconv.ParseUint(port, 10, 16)
 		k.that(err == nil && bad == nil && n > 0, "status.listen: need an address like :8080 or 127.0.0.1:8080")
+		k.that(c.Status.PasswordFile == "" || c.Choices != nil, "status.password_file: there is nothing to switch without choices")
+	}
+	if o := c.Choices; o != nil {
+		k.that((o.Kubernetes == nil) != (o.File == nil), "choices: need exactly one of kubernetes and file")
+		k.that(o.Kubernetes == nil || kubernetesName.MatchString(o.Kubernetes.ConfigMap), "choices.kubernetes.config_map: need the name of a ConfigMap")
+		k.that(o.File == nil || o.File.Path != "", "choices.file.path: missing")
 	}
 	return errors.Join(k.errs...)
 }
@@ -225,12 +262,29 @@ func (c *Config) check() error {
 func (p Profile) check(k *checker, name string) {
 	at := "profiles." + name
 	k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
+	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
+	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
+	if p.Variants == nil {
+		k.that(p.DefaultVariant == "", "%s.default_variant: there are no variants", at)
+		p.Variant.check(k, at)
+		return
+	}
+	k.that(p.Slots == 0 && p.JobMemory == 0 && p.DockerMemory == 0 && p.VMs == nil,
+		"%s: slots, job_memory, docker_memory and vms belong into each of the variants", at)
+	_, known := p.Variants[p.DefaultVariant]
+	k.that(known, "%s.default_variant: need one of the variants", at)
+	for _, variant := range slices.Sorted(maps.Keys(p.Variants)) {
+		at := at + ".variants." + variant
+		k.that(profileName.MatchString(variant), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
+		p.Variants[variant].check(k, at)
+	}
+}
+
+func (p Variant) check(k *checker, at string) {
 	k.that(p.Slots >= 1 && p.Slots <= 32, "%s.slots: need 1 to 32", at)
 	k.that(p.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
 	k.that(p.DockerMemory == 0 || p.DockerMemory >= 256<<20 && p.DockerMemory <= p.JobMemory-256<<20,
 		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
-	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
-	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
 	k.that(len(p.VMs) > 0, "%s.vms: need at least one", at)
 	for i, v := range p.VMs {
 		k.that(googleName.MatchString(v.Type), "%s.vms[%d].type: need a machine type", at, i)
@@ -243,7 +297,14 @@ func (p Profile) check(k *checker, name string) {
 func (c *Config) Policy() policy.Settings {
 	s := policy.Settings{MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay, Profiles: map[string]policy.Profile{}}
 	for name, p := range c.Profiles {
-		s.Profiles[name] = policy.Profile{Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge)}
+		own := policy.Profile{
+			Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),
+			Variants: map[string]policy.Variant{}, Default: p.DefaultVariant,
+		}
+		for variant, v := range p.Variants {
+			own.Variants[variant] = policy.Variant{Slots: v.Slots}
+		}
+		s.Profiles[name] = own
 	}
 	return s
 }

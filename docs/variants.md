@@ -1,0 +1,88 @@
+# Variants: a cheap fleet and a fast one
+
+A profile can have several variants, and one of them is active. You switch between them on the [status page](watching.md), for ever or
+for some hours. Workflows do not notice: the label in `runs-on` stays the name of the profile.
+
+```yaml
+profiles:
+  fleet:
+    idle_timeout: 5m
+    default_variant: cheap       # active if nobody chose another one
+    variants:
+      cheap:
+        slots: 2
+        job_memory: 6g
+        vms:
+          - { type: e2-standard-4, zone: europe-west1-b, spot: true }
+      fast:
+        slots: 2
+        job_memory: 6g
+        vms:
+          - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
+choices:                         # where the choice is kept
+  kubernetes: { config_map: runner-fleet-choices }
+status:
+  listen: ":8080"
+  password_file: /run/secrets/switch-password
+```
+
+- `slots`, `job_memory`, `docker_memory` and `vms` belong to a variant, everything else to the profile.
+- **A switch counts for new VMs.** A VM of another variant gets no new job, finishes those that it has, and goes. If you switch back
+  before that, it is used again.
+- **The limits stay the same** and count the VMs of all variants together. At `max_vms` the first VM of the new variant has to wait until
+  an old one is gone.
+- The page only chooses. New variants and changes come with the configuration, where they can be reviewed.
+
+## The password
+
+The page asks for the password with each switch, so there is no session and nothing to sign out from. It is in a file of its own, at least
+12 characters long, for example from `openssl rand -base64 24`. Without `password_file` the page only reads. After a wrong password
+nobody can switch for two seconds.
+
+The page has no encryption. If others can listen on your network, put a proxy with TLS in front of it.
+
+## Where the choice is kept
+
+Exactly one of these:
+
+- **`kubernetes: { config_map: <name> }`**, in the namespace of the controller. It survives when the pod moves to another machine.
+- **`file: { path: <path> }`**, for a controller that always runs on the same machine. The directory must be writable, and must not
+  be lost with the container.
+
+The controller reads the place every minute. So a choice can also be written by hand, as `fast` or `fast until 2026-12-01T18:00:00Z`:
+
+```bash
+kubectl patch configmap runner-fleet-choices --patch '{"data": {"fleet": "fast"}}'
+```
+
+A name that the configuration does not have does not count, and the page says so. While the place does not answer, the last known choice
+stays; right after a start it is the default variant, and no VM goes because of its variant.
+
+### Permissions in Kubernetes
+
+Create the ConfigMap yourself, empty, and allow the controller to change only this one:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: runner-fleet-choices }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: runner-fleet }
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [runner-fleet-choices]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: runner-fleet }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: runner-fleet }
+subjects:
+  - { kind: ServiceAccount, name: runner-fleet }
+```
+
+**If a tool deploys your cluster from a repository and takes back other changes, exclude the `data` of this ConfigMap**, or every switch is
+undone. The configuration itself stays in a ConfigMap or file of its own, which the controller only reads.

@@ -24,6 +24,7 @@ import (
 const (
 	labelFleet   = "runner-fleet"
 	labelProfile = "runner-fleet-profile"
+	labelVariant = "runner-fleet-variant"
 
 	// OrdersKey is the key of the VM's metadata where the agent finds its orders.
 	OrdersKey = "runner-fleet-orders"
@@ -203,6 +204,9 @@ func (g *Google) Create(ctx context.Context, spec cloud.Spec) error {
 		model = "SPOT"
 	}
 	labels := map[string]string{labelFleet: g.settings.Fleet, labelProfile: spec.Profile}
+	if spec.Variant != "" {
+		labels[labelVariant] = spec.Variant
+	}
 	body := map[string]any{
 		"name":        spec.Name,
 		"machineType": fmt.Sprintf("zones/%s/machineTypes/%s", m.Zone, m.Type),
@@ -309,6 +313,7 @@ func toVM(i instance) (cloud.VM, error) {
 	vm := cloud.VM{
 		Ref:     cloud.Ref{Zone: path.Base(i.Zone), Name: i.Name},
 		Profile: i.Labels[labelProfile],
+		Variant: i.Labels[labelVariant],
 		Type:    path.Base(i.MachineType),
 		Spot:    i.Scheduling.ProvisioningModel == "SPOT",
 		Created: i.CreationTimestamp,

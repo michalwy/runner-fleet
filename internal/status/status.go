@@ -87,13 +87,35 @@ func (w *Waits) Add(d time.Duration) {
 
 // Profile is one kind of runner.
 type Profile struct {
-	Name         string        `json:"name"`
-	Slots        int           `json:"slots_per_vm"`
-	JobMemory    int64         `json:"job_memory_bytes"`
-	DockerMemory int64         `json:"docker_memory_bytes,omitempty"` // part of JobMemory; 0: Docker's data is on the disk
-	IdleTimeout  time.Duration `json:"-"`
-	MaxAge       time.Duration `json:"-"`
-	Candidates   []Candidate   `json:"candidates"`
+	Name        string        `json:"name"`
+	IdleTimeout time.Duration `json:"-"`
+	MaxAge      time.Duration `json:"-"`
+	Variants    []Variant     `json:"variants"` // exactly one without a name if the profile has no variants
+	Active      string        `json:"active_variant"`
+	Default     string        `json:"default_variant,omitempty"`
+	Until       time.Time     `json:"active_until,omitzero"` // then the default is active again
+	// Problem says why the choice of a person does not count, or that it is not known.
+	Problem string `json:"problem,omitempty"`
+}
+
+// Variant is one of the ways in which a profile gets its VMs.
+type Variant struct {
+	Name         string      `json:"name,omitempty"`
+	Slots        int         `json:"slots_per_vm"`
+	JobMemory    int64       `json:"job_memory_bytes"`
+	DockerMemory int64       `json:"docker_memory_bytes,omitempty"` // part of JobMemory; 0: Docker's data is on the disk
+	Candidates   []Candidate `json:"candidates"`
+	VMHours      float64     `json:"vm_hours_last_24h"`
+}
+
+// Now returns the active variant.
+func (p Profile) Now() Variant {
+	for _, v := range p.Variants {
+		if v.Name == p.Active {
+			return v
+		}
+	}
+	return Variant{}
 }
 
 // Candidate is one way to create a VM.
@@ -122,12 +144,15 @@ func (m Machine) String() string {
 type VM struct {
 	Name    string `json:"name"`
 	Profile string `json:"profile"`
+	Variant string `json:"variant,omitempty"`
 	Machine
 	State     string    `json:"state"`
 	Created   time.Time `json:"created"`
 	IdleSince time.Time `json:"idle_since,omitzero"` // zero while a job runs
 	Slots     int       `json:"slots"`
 	Runners   []Runner  `json:"runners"`
+	// Drained says why the VM gets no new job although it is ready.
+	Drained string `json:"drained_because,omitempty"`
 }
 
 // Busy counts the runners with a job.
@@ -194,18 +219,21 @@ func (f Fleet) Obstacles() []string {
 			case Starting:
 				starting++
 			case Ready:
-				free += max(0, v.Slots-len(v.Runners))
+				if v.Drained == "" {
+					free += max(0, v.Slots-len(v.Runners))
+				}
 			}
 		}
 		say("%s: jobs waiting: %d, free slots: %d, VMs starting: %d.", p.Name, waiting[p.Name], free, starting)
 		alone := 0
-		for _, c := range p.Candidates {
+		candidates := p.Now().Candidates
+		for _, c := range candidates {
 			if c.AloneUntil.After(f.Now) {
 				alone++
 				say("%s: %s is not tried again until %s: %s", p.Name, c.Machine, c.AloneUntil.UTC().Format("15:04 UTC"), c.Reason)
 			}
 		}
-		if alone == len(p.Candidates) {
+		if alone == len(candidates) {
 			say("%s: no other kind of VM is left to try.", p.Name)
 		}
 	}

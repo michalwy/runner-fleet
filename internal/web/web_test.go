@@ -29,24 +29,41 @@ func fleet() status.Fleet {
 	return status.Fleet{
 		Name: "example", Now: now, Active: true, MaxVMs: 2, VMHours: 12.34, MaxVMHours: 100, CloudAnswered: now.Add(-10 * time.Second),
 		Queues: []status.Queue{q},
-		Profiles: []status.Profile{{
-			Name: "fleet", Slots: 2, JobMemory: 6 << 30, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour,
-			Candidates: []status.Candidate{{Machine: n4d, AloneUntil: now.Add(4 * time.Minute), Reason: "no capacity"}, {Machine: e2}},
-		}},
+		Profiles: []status.Profile{
+			{
+				Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour,
+				Active: "fast", Default: "cheap", Until: now.Add(150 * time.Minute),
+				Variants: []status.Variant{
+					{Name: "cheap", Slots: 2, JobMemory: 6 << 30, Candidates: []status.Candidate{{Machine: e2}}, VMHours: 2.34},
+					{
+						Name: "fast", Slots: 2, JobMemory: 6 << 30, DockerMemory: 4 << 30, VMHours: 10,
+						Candidates: []status.Candidate{{Machine: n4d, AloneUntil: now.Add(4 * time.Minute), Reason: "no capacity"}, {Machine: e2}},
+					},
+				},
+			},
+			{
+				Name: "fleet-release", IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour,
+				Variants: []status.Variant{{Slots: 1, JobMemory: 12 << 30, Candidates: []status.Candidate{{Machine: e2}}}},
+			},
+		},
 		VMs: []status.VM{
 			{
-				Name: "example-1a", Profile: "fleet", Machine: n4d, State: status.Ready, Created: now.Add(-130 * time.Minute), Slots: 2,
+				Name: "example-1a", Profile: "fleet", Variant: "fast", Machine: n4d, State: status.Ready, Created: now.Add(-130 * time.Minute), Slots: 2,
 				Runners: []status.Runner{
 					{Name: "example-1a-1", Repository: "example/app", Busy: true, Job: "test <b>&", URL: "https://github.com/example/app/actions/runs/1"},
 					{Name: "example-1a-2", Repository: "example/app", Busy: true},
 				},
 			},
-			{Name: "example-2b", Profile: "fleet", Machine: e2, State: status.Starting, Created: now.Add(-30 * time.Second), IdleSince: now, Slots: 2},
+			{Name: "example-2b", Profile: "fleet", Variant: "cheap", Drained: "variant fast is active", Machine: e2, State: status.Ready, Created: now.Add(-30 * time.Second), IdleSince: now, Slots: 2},
 		},
 	}
 }
 
 func server(f func() status.Fleet) http.Handler {
+	return newServer(f)
+}
+
+func newServer(f func() status.Fleet) *web.Server {
 	log := status.NewLog(slog.DiscardHandler)
 	l := slog.New(log)
 	l.Info("create VM", "vm", "example-1a", "reason", "3 jobs without a runner, 0 free slots")
@@ -74,6 +91,7 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
 		"There are 2 VMs, and max_vms is 2.", "not tried until 12:04:00 UTC", "3 jobs without a runner", "12.3 <small>of 100",
+		"Active: <b>fast</b> until Tue 1 Dec, 14:30 UTC, for 2h 30m more. Then cheap again", "gets no new job: variant fast is active",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
@@ -113,7 +131,10 @@ func TestMetrics(t *testing.T) {
 		`runner_fleet_job_wait_seconds_bucket{repository="example/app",profile="fleet",le="120"} 2`,
 		`runner_fleet_job_wait_seconds_bucket{repository="example/app",profile="fleet",le="+Inf"} 3`,
 		`runner_fleet_job_wait_seconds_count{repository="example/app",profile="fleet"} 3`,
-		`runner_fleet_vms{profile="fleet",state="starting"} 1`,
+		`runner_fleet_vms{profile="fleet",variant="cheap",state="ready"} 1`,
+		`runner_fleet_variant_active{profile="fleet",variant="fast"} 1`,
+		`runner_fleet_variant_active{profile="fleet",variant="cheap"} 0`,
+		`runner_fleet_variant_vm_hours{profile="fleet",variant="fast"} 10`,
 		`runner_fleet_slots{profile="fleet",state="busy"} 2`,
 		`runner_fleet_slots{profile="fleet",state="free"} 0`,
 		"runner_fleet_cloud_answered_timestamp_seconds 1796126390",

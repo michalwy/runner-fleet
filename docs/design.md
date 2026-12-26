@@ -172,7 +172,7 @@ image does not create one VM after the other.
 
 ### Variants: switching a profile to other VMs
 
-*Milestone 3, not built yet.* A profile can have several **variants**, for example a cheap one and a fast one, and exactly one of
+A profile can have several **variants**, for example a cheap one and a fast one, and exactly one of
 them is active. The status page switches between them (section 8). Workflows do not notice: the label in `runs-on` is the
 profile, whatever variant is active.
 
@@ -232,8 +232,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ## 5. Configuration
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
-their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: not yet `max_retries`, `variants`
-and `choices`. What it does not understand, it refuses. This is the goal:
+their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands, without variants, which
+have [a page of their own](variants.md). It does not know `max_retries` yet. What it does not understand, it refuses. This is the goal:
 
 ```yaml
 fleet: example
@@ -282,6 +282,7 @@ repositories:
   - { name: example/api, profiles: [fleet] }
 status:                        # without it the controller listens nowhere
   listen: ":8080"
+  password_file: /run/secrets/switch-password    # needed to switch a variant on the page
 ```
 
 Not every machine type accepts every type of disk, so a candidate can name one; `pd-balanced` is the default.
@@ -290,7 +291,7 @@ Profiles do not share VMs in the first version. That is simple and safe, and cos
 
 ### Where the chosen variant is kept
 
-*Milestone 3, not built yet.* The controller can move to another machine at any time, so a file beside it is not enough in a
+The controller can move to another machine at any time, so a file beside it is not enough in a
 cluster. The first store is therefore a Kubernetes **ConfigMap**. The rest of the program does not know that. It sees only this:
 
 ```go
@@ -313,13 +314,16 @@ type Choice struct {
 
 - **Another place is one more implementation and one more key below `choices`**, exactly one of which may be set. Checking names,
   the end of a choice and the default are outside of the store, so no implementation repeats them. All implementations pass the
-  same tests, also the pretended one.
+  same tests, the ConfigMap against a pretended Kubernetes.
 - The second one is a file (`choices: { file: { path: ... } }`), for those who run the controller without Kubernetes.
 - **Save first, then switch.** If saving fails, the status page says so and nothing changes. It never shows a choice that a restart
   would forget. After `ErrConflict` the controller loads the choices again and the person sees the new state.
 - **If the store does not answer**, the last known choice stays. After a start there is none yet: then the default variant is
   used, no VM is drained because of its variant, and the controller keeps asking. Jobs do not wait for the store.
 - A choice of a variant that the configuration does not have counts as no choice. The log and the status page say so.
+
+A choice is one line of text, `fast` or `fast until 2026-12-01T18:00:00Z`, so a person can write it too. Choosing the default removes the
+line. The controller reads the store every minute.
 
 The ConfigMap is in the controller's own namespace and has one key per profile. It holds nothing secret. The controller needs `get`
 and `update` for this one name. Kubernetes cannot limit `create` to a name, so there are two ways: allow `create` for ConfigMaps in the
@@ -402,14 +406,15 @@ second provider.
   ([list](watching.md)). They are written without Prometheus' library: they are few, and all come from one copy of the state.
 - **Log:** one JSON line per decision, with its reason ("create: 3 jobs, 1 free slot").
 - **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
-  the active variant of each profile and until
-  when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
+  the active variant of each profile and until when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
   the port may read it.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
   job. It cannot edit them.
 - **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
-  a sign-in; without both, the page is read-only. Requests that another web page sends are refused. Every switch is a line in the log,
-  with the old and the new variant and the end. *Open:* which kind of sign-in (section 12).
+  a password from a file; without both, the page is read-only. **The password is asked with each switch.** So there is no session that
+  could be stolen or that ends with a restart, and nothing else to run. A proxy that signs people in can still stand in front. After a
+  wrong password nobody can switch for two seconds. Requests that another web page sends are refused. Every switch is a line in the
+  log, with the old and the new variant and the end.
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything. It refuses what another web page sends through
   somebody's browser.
@@ -501,8 +506,5 @@ real VMs. What a real fleet shows is fixed when it shows.
    would be easier for them.
 4. How does the controller still know which jobs were lost when it restarts before it repeated them? It has no database (section 4).
    The store for the chosen variant (section 5) could keep that too, but then everybody would need one.
-5. How does a person sign in to switch a variant? Proposal: a password from a file, like the other secrets, because it needs nothing
-   else. The alternative is a proxy in front of the page that signs people in and passes the name on; then the controller must be
-   sure that nobody reaches it around the proxy.
-6. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
+5. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
    releases often needs no variants at all.

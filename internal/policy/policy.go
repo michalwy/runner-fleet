@@ -26,11 +26,41 @@ type Settings struct {
 	Profiles   map[string]Profile
 }
 
-// Profile is one kind of VM. Profiles do not share VMs.
+// Profile is one kind of runner. Profiles do not share VMs.
 type Profile struct {
-	Slots       int // runners on a new VM
+	Slots       int // runners on a new VM, if there are no variants
 	IdleTimeout time.Duration
 	MaxAge      time.Duration
+	Variants    map[string]Variant // different kinds of VMs, one of them active; empty if there is only one kind, without a name
+	Default     string             // the variant that is active without a choice
+}
+
+// Variant is one kind of VM of a profile.
+type Variant struct {
+	Slots int // runners on a new VM
+}
+
+// Choice is what a person chose for a profile.
+type Choice struct {
+	Variant string
+	Until   time.Time // zero: until somebody changes it
+}
+
+// Active returns the variant for new VMs. A choice that has ended or that the configuration does not know does not count.
+func (p Profile) Active(c Choice, now time.Time) string {
+	if _, known := p.Variants[c.Variant]; known && (c.Until.IsZero() || now.Before(c.Until)) {
+		return c.Variant
+	}
+	return p.Default
+}
+
+// SlotsOf returns how many runners a new VM of a variant has, or false if there is no such variant.
+func (p Profile) SlotsOf(variant string) (int, bool) {
+	if len(p.Variants) == 0 {
+		return p.Slots, variant == ""
+	}
+	v, known := p.Variants[variant]
+	return v.Slots, known
 }
 
 // State is everything that is known at one moment.
@@ -40,8 +70,11 @@ type State struct {
 	VMs    []VM
 	// VMHours of the last 24 hours, of living and of deleted VMs.
 	VMHours float64
-	// Candidates of all profiles. Those of one profile are tried in this order.
+	// Candidates of all profiles. Those of one variant are tried in this order.
 	Candidates []Candidate
+	// Choices of variants, by profile. If they are not known, the default is active, but no VM goes because of its variant.
+	Choices        map[string]Choice
+	ChoicesUnknown bool
 }
 
 // Queue is where the jobs of one repository for one profile wait: a scale set.
@@ -58,6 +91,7 @@ type Queue struct {
 // CandidateID finds a candidate in the configuration.
 type CandidateID struct {
 	Profile string
+	Variant string // empty if the profile has none
 	Index   int
 }
 
@@ -82,6 +116,7 @@ const (
 type VM struct {
 	Name      string
 	Profile   string
+	Variant   string
 	Candidate CandidateID // what it was created from, if that is known
 	Slots     int
 	Phase     Phase
@@ -171,6 +206,8 @@ type plan struct {
 	Decision
 	settings   Settings
 	now        State
+	active     map[string]string // variant of each profile
+	slots      map[string]int    // of a new VM of each profile
 	demands    []demand
 	free       []int                // slots for each queue, for the reasons only
 	jobs       []int                // without a runner at the beginning, for the reasons only
@@ -186,13 +223,23 @@ type plan struct {
 	turns      []int // jobs for which something was done
 }
 
-// Decide is the policy. The limits belong to all profiles together, so it looks at the whole fleet at once.
-func Decide(s Settings, now State) Decision {
-	p := plan{
+func newPlan(s Settings, now State) *plan {
+	p := &plan{
 		settings: s, now: now, demands: demands(now), underLimit: now.VMHours < s.MaxVMHours,
 		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
 		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
+		active: map[string]string{}, slots: map[string]int{},
 	}
+	for name, profile := range s.Profiles {
+		p.active[name] = profile.Active(now.Choices[name], now.Now)
+		p.slots[name], _ = profile.SlotsOf(p.active[name])
+	}
+	return p
+}
+
+// Decide is the policy. The limits belong to all profiles together, so it looks at the whole fleet at once.
+func Decide(s Settings, now State) Decision {
+	p := newPlan(s, now)
 	for _, v := range now.VMs {
 		if _, failed := p.goes(v); failed {
 			p.failed[v.Candidate] = true
@@ -273,7 +320,6 @@ func (p *plan) first(missing []int) int {
 // serve does what is possible for one job, or finds that something is already on its way. It returns false if nothing is.
 func (p *plan) serve(q int, missing []int) bool {
 	profile := p.now.Queues[q].Profile
-	slots := p.settings.Profiles[profile].Slots
 	if v := p.fullest(profile); v != "" {
 		p.started[v]++
 		p.Start = append(p.Start, Start{v, q, p.reason(q)})
@@ -287,7 +333,7 @@ func (p *plan) serve(q int, missing []int) bool {
 		return true
 	}
 	candidate := slices.IndexFunc(p.now.Candidates, func(c Candidate) bool {
-		return c.ID.Profile == profile && !p.now.Now.Before(c.Blocked) && !p.failed[c.ID]
+		return c.ID.Profile == profile && c.ID.Variant == p.active[profile] && !p.now.Now.Before(c.Blocked) && !p.failed[c.ID]
 	})
 	if !p.underLimit || candidate < 0 {
 		return false
@@ -301,7 +347,7 @@ func (p *plan) serve(q int, missing []int) bool {
 		return false
 	}
 	p.count[profile]++
-	p.coming[profile] += slots - 1
+	p.coming[profile] += p.slots[profile] - 1
 	return true
 }
 
@@ -399,9 +445,43 @@ func (p *plan) mayTake(own Queue, profile string, missing []int) bool {
 }
 
 // accepts tells whether a VM may get another runner, if it has room.
-func (p *plan) accepts(v VM) bool {
+func (p *plan) accepts(v VM) bool { return v.Phase == Ready && p.drained(v) == "" }
+
+// drained says why a VM that works gets no new runner any more, or nothing.
+func (p *plan) drained(v VM) string {
 	profile, known := p.settings.Profiles[v.Profile]
-	return known && v.Phase == Ready && p.now.Now.Sub(v.Created) < profile.MaxAge
+	switch {
+	case !known:
+		return fmt.Sprintf("there is no profile %s any more", v.Profile)
+	case p.now.Now.Sub(v.Created) >= profile.MaxAge:
+		return fmt.Sprintf("older than %s", profile.MaxAge)
+	default:
+		return p.replaced(v)
+	}
+}
+
+// replaced says that another variant is active than that of a VM. This is not remembered, so the VM is used again if somebody switches
+// back.
+func (p *plan) replaced(v VM) string {
+	active, known := p.active[v.Profile]
+	if !known || p.now.ChoicesUnknown || v.Variant == active {
+		return ""
+	}
+	if active == "" {
+		return fmt.Sprintf("there is no variant %s any more", v.Variant)
+	}
+	return fmt.Sprintf("variant %s is active", active)
+}
+
+// Drained says for the VMs that get no new runner any more why, by their names.
+func Drained(s Settings, now State) map[string]string {
+	p, all := newPlan(s, now), map[string]string{}
+	for _, v := range now.VMs {
+		if reason := p.drained(v); v.Phase == Ready && reason != "" {
+			all[v.Name] = reason
+		}
+	}
+	return all
 }
 
 // occupied counts the runners that have a job or are about to get one.
@@ -432,23 +512,25 @@ func (p *plan) goes(v VM) (reason string, failed bool) {
 		if age >= StartTimeout {
 			return fmt.Sprintf("did not start within %s", StartTimeout), true
 		}
-		return "", false
+		if len(v.Runners) > 0 {
+			return "", false // the controller has just started and does not know yet what they do
+		}
+		return p.replaced(v), false
 	case Broken:
 		return "broken", true
 	}
 	if p.occupied(v) > 0 {
 		return "", false
 	}
-	profile, known := p.settings.Profiles[v.Profile]
+	if reason := p.drained(v); reason != "" {
+		return reason, false
+	}
+	idle := p.settings.Profiles[v.Profile].IdleTimeout
 	switch {
-	case !known:
-		return fmt.Sprintf("there is no profile %s any more", v.Profile), false
-	case age >= profile.MaxAge:
-		return fmt.Sprintf("older than %s", profile.MaxAge), false
 	case p.claimed[v.Name] != "":
 		return fmt.Sprintf("at max_vms, and jobs wait for a VM of %s", p.claimed[v.Name]), false
-	case p.now.Now.Sub(v.IdleSince) >= profile.IdleTimeout:
-		return fmt.Sprintf("no job for %s", profile.IdleTimeout), false
+	case p.now.Now.Sub(v.IdleSince) >= idle:
+		return fmt.Sprintf("no job for %s", idle), false
 	}
 	return "", false
 }
@@ -457,7 +539,7 @@ func (p *plan) capacity(q int) int {
 	queue := p.now.Queues[q]
 	n := queue.Lost // GitHub still counts them
 	if p.underLimit {
-		return n + p.settings.MaxVMs*p.settings.Profiles[queue.Profile].Slots
+		return n + p.settings.MaxVMs*p.slots[queue.Profile]
 	}
 	// Only what exists is used: the runners of the queue, and the slots that are free for everybody.
 	for _, v := range p.now.VMs {
@@ -477,7 +559,10 @@ func (p *plan) capacity(q int) int {
 }
 
 // Span is the life of one VM. Until is zero while it lives.
-type Span struct{ From, Until time.Time }
+type Span struct {
+	Profile, Variant string
+	From, Until      time.Time
+}
 
 // Hours adds up the VM hours of the last 24 hours.
 func Hours(spans []Span, now time.Time) float64 {

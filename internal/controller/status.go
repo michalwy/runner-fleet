@@ -25,11 +25,12 @@ func (c *Controller) Status() status.Fleet {
 		Name: s.Fleet, Now: now, Active: c.leads() && c.listed, CloudAnswered: c.cloudAnswered,
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
 	}
+	drained := policy.Drained(s.Policy, known)
 	busy := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
 		one := status.VM{
-			Name: name, Profile: v.profile, Machine: v.machine, State: states[v.phase],
+			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Drained: drained[name],
 			Created: v.created, IdleSince: v.idleSince, Slots: v.slots,
 		}
 		for _, r := range v.runners {
@@ -57,19 +58,45 @@ func (c *Controller) Status() status.Fleet {
 		f.Queues = append(f.Queues, q)
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
-		own, rules := s.Profiles[name], s.Policy.Profiles[name]
-		p := status.Profile{
-			Name: name, Slots: rules.Slots, JobMemory: own.Limits.Memory, DockerMemory: own.Limits.DockerMemory,
-			IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge,
-		}
-		for i, m := range own.Machines {
-			candidate := status.Candidate{Machine: status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
-			if b := c.blocks[policy.CandidateID{Profile: name, Index: i}]; b != nil && b.until.After(now) {
-				candidate.AloneUntil, candidate.Reason = b.until, b.reason
-			}
-			p.Candidates = append(p.Candidates, candidate)
-		}
-		f.Profiles = append(f.Profiles, p)
+		f.Profiles = append(f.Profiles, c.profile(name, known))
 	}
 	return f
+}
+
+// profile describes one. The lock must be held.
+func (c *Controller) profile(name string, known policy.State) status.Profile {
+	rules, choice, now := c.settings.Policy.Profiles[name], known.Choices[name], known.Now
+	p := status.Profile{
+		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, Active: rules.Active(choice, now), Default: rules.Default,
+	}
+	if _, exists := rules.Variants[choice.Variant]; !exists && choice.Variant != "" {
+		p.Problem = fmt.Sprintf("Somebody chose %q, but the configuration has no such variant.", choice.Variant)
+	}
+	if p.Active == choice.Variant && p.Active != p.Default {
+		p.Until = choice.Until
+	}
+	if known.ChoicesUnknown && len(rules.Variants) > 0 {
+		p.Problem = "It is not known yet which variant was chosen."
+	}
+	for _, variant := range slices.Sorted(maps.Keys(c.settings.Profiles[name])) {
+		own := c.settings.Profiles[name][variant]
+		v := status.Variant{Name: variant, JobMemory: own.Limits.Memory, DockerMemory: own.Limits.DockerMemory}
+		v.Slots, _ = rules.SlotsOf(variant)
+		var spans []policy.Span
+		for _, s := range c.spans {
+			if s.Profile == name && s.Variant == variant {
+				spans = append(spans, *s)
+			}
+		}
+		v.VMHours = policy.Hours(spans, now)
+		for i, m := range own.Machines {
+			candidate := status.Candidate{Machine: status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
+			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
+				candidate.AloneUntil, candidate.Reason = b.until, b.reason
+			}
+			v.Candidates = append(v.Candidates, candidate)
+		}
+		p.Variants = append(p.Variants, v)
+	}
+	return p
 }
