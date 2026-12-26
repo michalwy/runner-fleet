@@ -1,4 +1,4 @@
-// Package google creates VMs at Google Compute Engine. It talks to the REST API directly, because it needs six calls of it.
+// Package google creates VMs at Google Compute Engine. It talks to the REST API directly, because it needs only a few calls of it.
 package google
 
 import (
@@ -328,6 +328,40 @@ func toVM(i instance) (cloud.VM, error) {
 		return vm, fmt.Errorf("orders of %s: %w", vm.Ref, err)
 	}
 	return vm, nil
+}
+
+// Taken asks for Google's operations. They are the only trace of a Spot VM that is gone.
+func (g *Google) Taken(ctx context.Context, since time.Time) (map[string]time.Time, error) {
+	taken := map[string]time.Time{}
+	for _, zone := range g.settings.Zones {
+		q := url.Values{"filter": {`operationType="compute.instances.preempted"`}}
+		for {
+			var reply struct {
+				Items []struct {
+					Target string    `json:"targetLink"` // a URL
+					At     time.Time `json:"insertTime"`
+				} `json:"items"`
+				NextPageToken string `json:"nextPageToken"`
+			}
+			err := g.call(ctx, http.MethodGet, "/zones/"+zone+"/operations?"+q.Encode(), nil, &reply)
+			if isStatus(err, http.StatusForbidden) {
+				return nil, fmt.Errorf("list the operations: %w: %w", cloud.ErrForbidden, err)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("list the operations of %s: %w", zone, err)
+			}
+			for _, o := range reply.Items {
+				if !o.At.Before(since) {
+					taken[path.Base(o.Target)] = o.At
+				}
+			}
+			if reply.NextPageToken == "" {
+				break
+			}
+			q.Set("pageToken", reply.NextPageToken)
+		}
+	}
+	return taken, nil
 }
 
 // Send replaces the orders. Google knows no change of a single key, so everything else is written back as it is.

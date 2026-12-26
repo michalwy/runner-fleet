@@ -84,6 +84,8 @@ type Queue struct {
 	Priority   int // the higher one goes first
 	Wanted     int // runners that GitHub asks for: one for each job that is assigned to the scale set or running
 	Lost       int // of these, jobs whose runner is gone; GitHub notices that only after some minutes
+	// Ordinary asks for a VM that the cloud does not take back, if a new one is needed: a job here was lost again and again.
+	Ordinary bool
 	// Served is when the queue got its last runner or needed none. Of two queues with the same priority the older one goes first.
 	Served time.Time
 }
@@ -98,6 +100,7 @@ type CandidateID struct {
 // Candidate is one way to create a VM.
 type Candidate struct {
 	ID      CandidateID
+	Spot    bool      // the cloud can take it back
 	Blocked time.Time // until then it must be left alone
 }
 
@@ -332,9 +335,7 @@ func (p *plan) serve(q int, missing []int) bool {
 	if p.takeBack(q) {
 		return true
 	}
-	candidate := slices.IndexFunc(p.now.Candidates, func(c Candidate) bool {
-		return c.ID.Profile == profile && c.ID.Variant == p.active[profile] && !p.now.Now.Before(c.Blocked) && !p.failed[c.ID]
-	})
+	candidate := p.candidate(p.now.Queues[q])
 	if !p.underLimit || candidate < 0 {
 		return false
 	}
@@ -349,6 +350,23 @@ func (p *plan) serve(q int, missing []int) bool {
 	p.count[profile]++
 	p.coming[profile] += p.slots[profile] - 1
 	return true
+}
+
+// candidate finds the first one that can be tried, or -1.
+func (p *plan) candidate(q Queue) int {
+	first := -1
+	for i, c := range p.now.Candidates {
+		if c.ID.Profile != q.Profile || c.ID.Variant != p.active[q.Profile] || p.now.Now.Before(c.Blocked) || p.failed[c.ID] {
+			continue
+		}
+		if !q.Ordinary || !c.Spot {
+			return i
+		}
+		if first < 0 {
+			first = i // better than none
+		}
+	}
+	return first
 }
 
 func (p *plan) reason(q int) string {

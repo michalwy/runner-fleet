@@ -121,10 +121,12 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 	if err := app.Check(); err != nil {
 		return err
 	}
-	settings := controller.Settings{Fleet: c.Fleet, GitHubURL: to.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}}
+	settings := controller.Settings{
+		Fleet: c.Fleet, GitHubURL: to.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}, MaxRetries: map[string]int{},
+	}
 	var zones []string
 	for name, p := range c.Profiles {
-		settings.Profiles[name] = controller.Profile{}
+		settings.Profiles[name], settings.MaxRetries[name] = controller.Profile{}, *p.MaxRetries
 		for variant, v := range p.All() {
 			own := controller.Variant{Limits: cloud.JobLimits{Memory: int64(v.JobMemory), DockerMemory: int64(v.DockerMemory)}}
 			for _, m := range v.VMs {

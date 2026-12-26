@@ -200,6 +200,33 @@ func TestShare(t *testing.T) {
 	}
 }
 
+// A queue with an unlucky job asks for a VM that nobody takes back.
+func TestOrdinary(t *testing.T) {
+	candidates := []Candidate{
+		{ID: CandidateID{Profile: "fleet", Index: 0}, Spot: true, Blocked: noon.Add(time.Minute)}, {ID: CandidateID{Profile: "fleet", Index: 1}, Spot: true},
+		{ID: CandidateID{Profile: "release", Index: 0}}, {ID: CandidateID{Profile: "fleet", Index: 2}},
+	}
+	for _, test := range []struct {
+		name       string
+		ordinary   bool
+		candidates []Candidate
+		want       int
+	}{
+		{"nobody asks", false, candidates, 1},
+		{"the first that is ordinary", true, candidates, 2},
+		{"better Spot than none", true, candidates[:3], 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			d := Decide(settings, State{
+				Now: noon, Queues: []Queue{{Profile: "fleet", Wanted: 1, Ordinary: test.ordinary}}, Candidates: test.candidates,
+			})
+			if len(d.Create) != 1 || d.Create[0].Candidate != (CandidateID{Profile: "fleet", Index: test.want}) {
+				t.Errorf("got %+v, want candidate %d", d.Create, test.want)
+			}
+		})
+	}
+}
+
 func TestHours(t *testing.T) {
 	spans := []Span{
 		{From: ago(30 * time.Hour), Until: ago(25 * time.Hour)},   // too long ago

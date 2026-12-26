@@ -111,7 +111,7 @@ func (r *Repository) IsPrivate(ctx context.Context) (bool, error) {
 	var reply struct {
 		Private bool `json:"private"`
 	}
-	if err := r.rest.call(ctx, http.MethodGet, "", nil, &reply); err != nil {
+	if err := r.rest.call(ctx, http.MethodGet, "", &reply); err != nil {
 		return false, fmt.Errorf("repository %s: %w", r.name, err)
 	}
 	return reply.Private, nil

@@ -60,6 +60,7 @@ type Profile struct {
 	Variant        `yaml:",inline"`   // of a profile without variants
 	IdleTimeout    Duration           `yaml:"idle_timeout"`
 	MaxAge         Duration           `yaml:"max_age"`
+	MaxRetries     *int               `yaml:"max_retries"` // 0: a lost job is not repeated
 	DefaultVariant string             `yaml:"default_variant"`
 	Variants       map[string]Variant `yaml:"variants"`
 }
@@ -171,6 +172,10 @@ func (c *Config) setDefaults() {
 	for name, p := range c.Profiles {
 		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
 		setDefault(&p.MaxAge, Duration(12*time.Hour))
+		if p.MaxRetries == nil {
+			three := 3
+			p.MaxRetries = &three
+		}
 		for _, v := range p.All() {
 			for i := range v.VMs {
 				setDefault(&v.VMs[i].DiskType, "pd-balanced")
@@ -264,6 +269,7 @@ func (p Profile) check(k *checker, name string) {
 	k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
 	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
 	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
+	k.that(*p.MaxRetries >= 0 && *p.MaxRetries <= 20, "%s.max_retries: need 0 to 20", at)
 	if p.Variants == nil {
 		k.that(p.DefaultVariant == "", "%s.default_variant: there are no variants", at)
 		p.Variant.check(k, at)

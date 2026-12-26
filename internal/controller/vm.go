@@ -45,6 +45,9 @@ type vm struct {
 	before    policy.Phase // the phase before Deleting, if GitHub refuses to let a runner go
 	guarded   bool         // no runner of it can get a job any more, so it may be deleted
 	gone      bool
+	preempted bool      // the cloud is taking it back
+	seen      time.Time // when the cloud last listed it as running
+	failures  []failure // jobs that failed on it
 	idleSince time.Time
 	runners   []*runner
 
@@ -55,7 +58,8 @@ type vm struct {
 	answered   int64     // the last orders that the agent has followed
 	unanswered time.Time // since when it owes an answer
 
-	read    time.Time // the last report
+	read    time.Time // the last attempt to read the report
+	heard   time.Time // the last one that worked
 	deleted time.Time // the last order to delete it
 	bell    chan struct{}
 }
@@ -92,6 +96,7 @@ func (v *vm) drop(r *runner) {
 // adopt takes over a VM that an earlier controller created.
 func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 	v := newVM(found.Ref, found.Profile, found.Variant, found.Created)
+	v.seen = time.Now()
 	v.limits, v.slots = found.Orders.Limits, len(found.Orders.Runners)
 	if n, ok := c.settings.Policy.Profiles[v.profile].SlotsOf(v.variant); ok && n > 0 {
 		v.slots = n
@@ -215,7 +220,13 @@ func (c *Controller) tend(ctx context.Context, v *vm) {
 func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error, wait time.Duration) {
 	leads := c.leads()
 	if v.phase == policy.Deleting && leads {
+		look := v.doubt(now)
 		switch {
+		case !v.guarded && !look.IsZero():
+			if wait := look.Sub(now); wait > 0 {
+				return nil, wait
+			}
+			return func(ctx context.Context) error { return c.report(ctx, v) }, 0
 		case !v.guarded:
 			return func(ctx context.Context) error { return c.guard(ctx, v) }, 0
 		case v.guarded && now.Sub(v.deleted) >= deleteAgain:
@@ -292,7 +303,8 @@ func (c *Controller) send(ctx context.Context, v *vm) error {
 
 func (c *Controller) report(ctx context.Context, v *vm) error {
 	c.mu.Lock()
-	v.read = time.Now()
+	began := time.Now()
+	v.read = began
 	c.mu.Unlock()
 	r, err := c.cloud.Report(ctx, v.Ref)
 	c.mu.Lock()
@@ -300,6 +312,7 @@ func (c *Controller) report(ctx context.Context, v *vm) error {
 	if err != nil {
 		return err
 	}
+	v.heard = began
 	if r != nil {
 		c.take(v, r)
 	}
@@ -332,6 +345,10 @@ func (c *Controller) take(v *vm, r *cloud.Report) {
 			c.log.Info("runner done", "vm", v.Name, "runner", own.Name)
 			v.drop(own)
 		}
+	}
+	if r.Preempted && !v.preempted {
+		v.preempted = true
+		c.vmLost(v)
 	}
 	if reason := r.Broken; v.phase == policy.Ready && (reason != "" || r.Preempted) {
 		if r.Preempted {

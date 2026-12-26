@@ -30,6 +30,8 @@ type Google struct {
 	Full func(zone, machineType string, spot bool) bool
 	// Silent is a zone that does not answer, so its VMs are missing in the list.
 	Silent string
+	// Secretive refuses to list the operations.
+	Secretive bool
 
 	state
 	vms    map[string]*Machine // by zone/name
@@ -61,7 +63,8 @@ type Machine struct {
 	delivered int // the version that the VM can see
 	guest     map[string]string
 	reads     []time.Time
-	preempted bool
+	preempted bool      // it has the notice
+	taken     time.Time // when Google decided to take it back
 	stop      context.CancelFunc
 }
 
@@ -139,6 +142,24 @@ func (c *Google) Handler() http.Handler {
 			respond(w, 200, reply)
 		case <-r.Context().Done():
 		}
+	})
+	answer("GET "+zone+"/operations", func(r *http.Request) (int, any) {
+		if c.Secretive {
+			return refuse(403, "forbidden", "Required 'compute.zoneOperations.list' permission")
+		}
+		if r.URL.Query().Get("filter") != `operationType="compute.instances.preempted"` {
+			return refuse(400, "invalid", "Invalid value for field 'filter'")
+		}
+		items := []any{}
+		for _, m := range c.all {
+			if m.Zone == r.PathValue("zone") && !m.taken.IsZero() {
+				items = append(items, map[string]any{
+					"operationType": "compute.instances.preempted", "insertTime": m.taken,
+					"targetLink": "https://www.googleapis.com/compute/v1/projects/my-ci-project/zones/" + m.Zone + "/instances/" + m.Name,
+				})
+			}
+		}
+		return 200, map[string]any{"items": items}
 	})
 	answer("POST "+zone+"/instances", c.create)
 	answer("GET "+project+"/aggregated/instances", func(r *http.Request) (int, any) {
@@ -283,10 +304,13 @@ func (m *Machine) end(after time.Duration) {
 	m.google.change()
 }
 
-// Vanish takes the VM away without a word.
+// Vanish takes the VM back without a word.
 func (m *Machine) Vanish() {
 	m.google.Lock()
 	defer m.google.Unlock()
+	if m.taken.IsZero() && m.Gone.IsZero() {
+		m.taken = time.Now()
+	}
 	m.end(0)
 }
 
@@ -304,7 +328,7 @@ func (m *Machine) Shutdown() {
 func (m *Machine) Preempt() {
 	m.google.Lock()
 	defer m.google.Unlock()
-	m.preempted = true
+	m.preempted, m.taken = true, time.Now()
 	m.google.change()
 	time.AfterFunc(30*time.Second, m.Vanish)
 }

@@ -31,7 +31,7 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 				} `json:"workflow_runs"`
 			}
 			path := fmt.Sprintf("/actions/runs?status=%s&per_page=%d&page=%d", status, pageSize, page)
-			if err := r.rest.call(ctx, http.MethodGet, path, nil, &reply); err != nil {
+			if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
 				return nil, fmt.Errorf("workflow runs of %s: %w", r.name, err)
 			}
 			for _, run := range reply.Runs {
@@ -56,7 +56,7 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 				} `json:"jobs"`
 			}
 			path := fmt.Sprintf("/actions/runs/%d/jobs?per_page=%d&page=%d", run, pageSize, page)
-			if err := r.rest.call(ctx, http.MethodGet, path, nil, &reply); err != nil {
+			if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
 				return nil, fmt.Errorf("jobs of run %d of %s: %w", run, r.name, err)
 			}
 			for _, j := range reply.Jobs {

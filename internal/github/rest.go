@@ -129,10 +129,10 @@ func (r *rest) installationToken(ctx context.Context) (string, error) {
 }
 
 // call sends a request below /repos/{owner}/{name}.
-func (r *rest) call(ctx context.Context, method, path string, body, reply any) error {
+func (r *rest) call(ctx context.Context, method, path string, reply any) error {
 	token, err := r.installationToken(ctx)
 	if err != nil {
 		return err
 	}
-	return r.send(ctx, method, "/repos/"+r.repo+path, token, body, reply)
+	return r.send(ctx, method, "/repos/"+r.repo+path, token, nil, reply)
 }

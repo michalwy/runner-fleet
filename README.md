@@ -10,6 +10,7 @@ no real job has run on it. There is no release yet: you build it yourself.
 - **Nothing runs when nothing waits.** An idle VM goes after some minutes. Whatever the demand is, there are never more VMs at once
   than you allow, and above the VM hours that you allow for a day no new one starts.
 - **Spot VMs with a way out.** You list machine types and zones in order, and the next one is tried when one is not to be had.
+- **A job that is lost with a Spot VM starts again**, and a job that failed by itself does not.
 - **Every job has a container and a Docker daemon of its own**, under [Sysbox](https://github.com/nestybox/sysbox), so `docker build`,
   Compose and service containers work.
 - **One small program, one file of settings.** It needs no open port, no webhook and no database, and running jobs do not notice when

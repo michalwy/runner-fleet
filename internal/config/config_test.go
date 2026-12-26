@@ -42,7 +42,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := c.Profiles["fleet"]
-	if p.IdleTimeout != Duration(5*time.Minute) || p.MaxAge != Duration(12*time.Hour) || c.Provider.Google.DiskGB != 50 {
+	if *p.MaxRetries != 3 || p.IdleTimeout != Duration(5*time.Minute) || p.MaxAge != Duration(12*time.Hour) || c.Provider.Google.DiskGB != 50 {
 		t.Errorf("defaults: %+v, disk %d", p, c.Provider.Google.DiskGB)
 	}
 }
@@ -75,7 +75,7 @@ func TestRefused(t *testing.T) {
 		{"profiles: [fleet]", "profiles: [other]", `no profile "other"`},
 		{"profiles: [fleet]", "profiles: [fleet, fleet]", "twice"},
 		{"slots: 1", "slots: 33", "profiles.fleet-release.slots"},
-		{"slots: 2", "max_retries: 3", "max_retries"}, // planned, and not silently ignored until then
+		{"max_retries: 3", "max_retries: -1", "profiles.fleet.max_retries"},
 	} {
 		text := strings.Replace(string(b), test.old, test.replacement, 1)
 		if text == string(b) {

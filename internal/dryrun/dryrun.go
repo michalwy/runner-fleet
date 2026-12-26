@@ -5,6 +5,7 @@ package dryrun
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -97,6 +98,9 @@ func (w *World) Send(_ context.Context, ref cloud.Ref, orders cloud.Orders) erro
 	return nil
 }
 
+// Taken is part of cloud.Provider. An imagined VM is never taken back.
+func (w *World) Taken(context.Context, time.Time) (map[string]time.Time, error) { return nil, nil }
+
 // Report is part of cloud.Provider.
 func (w *World) Report(_ context.Context, ref cloud.Ref) (*cloud.Report, error) {
 	w.mu.Lock()
@@ -182,6 +186,24 @@ func (s *Source) ScaleSet(_ context.Context, profile string) (controller.ScaleSe
 	s.world.queues = append(s.world.queues, q)
 	return q, nil
 }
+
+// A dry run loses no jobs, so nobody asks for these. They make sure that it never changes anything.
+var errDry = errors.New("not in a dry run")
+
+// Runs is part of controller.Source.
+func (s *Source) Runs(context.Context, time.Time) ([]github.Run, error) { return nil, errDry }
+
+// Run is part of controller.Source.
+func (s *Source) Run(context.Context, int64) (github.Run, error) { return github.Run{}, errDry }
+
+// Jobs is part of controller.Source.
+func (s *Source) Jobs(context.Context, int64, int) ([]github.RunJob, error) { return nil, errDry }
+
+// RepeatJob is part of controller.Source.
+func (s *Source) RepeatJob(context.Context, int64) error { return errDry }
+
+// RepeatFailed is part of controller.Source.
+func (s *Source) RepeatFailed(context.Context, int64) error { return errDry }
 
 // jobs returns those that wait or run, and when GitHub said so.
 func (s *Source) jobs(ctx context.Context) ([]github.Live, time.Time, error) {

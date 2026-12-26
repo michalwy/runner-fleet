@@ -44,6 +44,7 @@ type Settings struct {
 	GitHubURL    string // for links
 	Policy       policy.Settings
 	Profiles     map[string]Profile
+	MaxRetries   map[string]int // by profile: how often a job is repeated that was lost with its VM
 	Repositories []Repository
 	// Choices returns the chosen variants, by profile, and whether they are known. Nil means that nothing can be chosen.
 	Choices func() (chosen map[string]policy.Choice, known bool)
@@ -71,6 +72,13 @@ type Source interface {
 	IsPrivate(ctx context.Context) (bool, error)
 	// ScaleSet finds or creates one.
 	ScaleSet(ctx context.Context, name string) (ScaleSet, error)
+
+	// These repeat lost jobs.
+	Runs(ctx context.Context, since time.Time) ([]github.Run, error)
+	Run(ctx context.Context, id int64) (github.Run, error)
+	Jobs(ctx context.Context, run int64, attempt int) ([]github.RunJob, error)
+	RepeatJob(ctx context.Context, id int64) error
+	RepeatFailed(ctx context.Context, run int64) error
 }
 
 // ScaleSet is the part of github.ScaleSet that the controller needs.
@@ -114,6 +122,9 @@ type Controller struct {
 	vms           map[string]*vm // by name
 	spans         []*policy.Span
 	blocks        map[policy.CandidateID]*block
+	lostVMs       map[string]time.Time // that the cloud took, and when
+	lostRunners   map[string]time.Time // that had a job then
+	lostRuns      map[runID]*lostRun
 }
 
 type repository struct {
@@ -132,8 +143,10 @@ type queue struct {
 	heard   bool     // there is a session with GitHub
 	wanted  int
 	served  time.Time
-	totals  status.Totals
-	lost    map[string]time.Time // runners that vanished with their job, and when
+	// ordinary is until when a new VM should not be a Spot VM, because a job was lost too often.
+	ordinary time.Time
+	totals   status.Totals
+	lost     map[string]time.Time // runners that vanished with their job, and when
 }
 
 // block keeps a candidate that did not work alone for a while.
@@ -148,6 +161,7 @@ func New(s Settings, c cloud.Provider, log *slog.Logger) *Controller {
 	n := &Controller{
 		settings: s, cloud: c, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
+		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 	}
 	for _, r := range s.Repositories {
 		repo := &repository{Repository: r, opening: make(chan struct{}, 1)}
@@ -241,6 +255,10 @@ func (c *Controller) work(ctx context.Context) error {
 				c.checkPrivate(ctx, r)
 			}
 		})
+	})
+	c.workers.Go(func() { c.recover(ctx) })
+	c.workers.Go(func() {
+		every(ctx, repeatTick, func() { c.repeatLost(ctx) })
 	})
 	tick := time.NewTicker(decideEvery)
 	defer tick.Stop()
@@ -485,6 +503,12 @@ func (c *Controller) hear(q *queue, u github.Update) {
 			v.drop(r)
 			v.idleSince = later(v.idleSince, time.Now())
 		}
+		if f.Result == "failed" {
+			c.failed(q, f)
+		}
+		if l := c.lostRuns[runID{q.repo, f.Job.Run}]; l != nil && l.pause == 0 {
+			l.due = time.Now().Add(repeatTick) // perhaps it was the last job of the run
+		}
 	}
 	c.tell()
 }
@@ -570,7 +594,7 @@ func (c *Controller) state(now time.Time) policy.State {
 		s.Choices, s.ChoicesUnknown = chosen, !known
 	}
 	for _, id := range c.candidates {
-		way := policy.Candidate{ID: id}
+		way := policy.Candidate{ID: id, Spot: c.settings.Profiles[id.Profile][id.Variant].Machines[id.Index].Spot}
 		if b := c.blocks[id]; b != nil {
 			way.Blocked = b.until
 		}
@@ -597,6 +621,7 @@ func (c *Controller) state(now time.Time) policy.State {
 		maps.DeleteFunc(q.lost, func(_ string, since time.Time) bool { return now.Sub(since) > lostFor })
 		p := policy.Queue{
 			Repository: q.repo.Name, Profile: q.profile, Priority: q.repo.Priority, Wanted: q.wanted, Lost: len(q.lost), Served: q.served,
+			Ordinary: now.Before(q.ordinary),
 		}
 		switch {
 		case q.repo.public:
@@ -619,6 +644,9 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	v.slots, _ = c.settings.Policy.Profiles[id.Profile].SlotsOf(id.Variant)
 	c.vms[v.Name] = v
 	c.spans = append(c.spans, v.span)
+	if !m.Spot {
+		c.anOrdinaryOne(id)
+	}
 	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason)
 	c.workers.Go(func() {
 		if c.build(ctx, v, m) {
@@ -681,6 +709,9 @@ func (c *Controller) list(ctx context.Context) error {
 			c.workers.Go(func() { c.tend(ctx, v) })
 		}
 		c.mu.Lock()
+		if !found.Stopped {
+			v.seen = began
+		}
 		if found.Stopped && !v.guarded {
 			c.log.Warn("the VM has stopped", "vm", v.Name)
 			c.lose(v)
@@ -706,12 +737,15 @@ func (c *Controller) list(ctx context.Context) error {
 
 // lose remembers the jobs that ran on a VM which is gone. GitHub counts them for some minutes more.
 func (c *Controller) lose(v *vm) {
+	if v.guarded {
+		return // the controller deleted it itself, without a job
+	}
+	c.vmLost(v)
 	for _, r := range v.runners {
 		if r.busy {
-			c.log.Error("job lost", "vm", v.Name, "repository", r.Repository, "runner", r.Name)
+			c.jobLost(r.queue, r.job.Run, r.Name)
 			if r.queue != nil {
 				r.queue.lost[r.Name] = time.Now()
-				r.queue.totals.Lost++
 			}
 		}
 	}

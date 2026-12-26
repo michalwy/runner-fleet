@@ -49,6 +49,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 				"fleet":   {Slots: 2, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
 				"release": {Slots: 1, IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour},
 			}},
+			MaxRetries: map[string]int{"fleet": 3, "release": 3},
 			Profiles: map[string]controller.Profile{
 				"fleet": {"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
 					{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
@@ -464,12 +465,18 @@ func randomStory(t *testing.T, seed uint64) {
 	mu.Lock()
 	calm = true
 	mu.Unlock()
+	repeated := 0
 	for _, j := range f.check(jobs, 24*time.Hour) {
+		repeated += j.Attempts - 1
 		if j.Result == "succeeded" {
 			continue
 		}
 		if !slices.ContainsFunc(vanished, func(vm string) bool { return strings.HasPrefix(j.Runner, vm+"-") }) {
 			t.Errorf("%s was lost on %s, a VM that the cloud did not take", j.Name, j.Runner)
 		}
+		if j.Attempts <= 3 {
+			t.Errorf("%s was lost on %s in attempt %d, and not repeated", j.Name, j.Runner, j.Attempts)
+		}
 	}
+	t.Logf("%d VMs taken, %d jobs repeated", len(vanished), repeated)
 }
