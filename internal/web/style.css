@@ -114,7 +114,8 @@ select, button, input[type="password"], input[type="text"] {
 input[type="password"], input[type="text"] { width: 100%; max-width: 320px; }
 input[hidden] { display: none; }
 button { border-color: var(--action); background: var(--action); color: #ffffff; cursor: pointer; }
-button.other { margin-left: 8px; background: none; color: var(--fill); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+button.other { background: none; color: var(--fill); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 8px; }
 .title h2 { margin: 0; }
 nav { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }

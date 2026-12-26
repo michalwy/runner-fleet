@@ -35,8 +35,8 @@
     max_vms is {{.Fleet.MaxVMs}}, max_vm_hours_per_day is {{.Fleet.MaxVMHours}}.</p>
   <input type="text" name="username" value="runner-fleet" autocomplete="username" hidden>
   <p><input type="password" name="password" autocomplete="current-password" aria-label="Password" required></p>
-  <button name="do" value="save">Save</button>
-  {{if .AnyChanged}}<button name="do" value="reset" class="other">Everything as in the configuration</button>{{end}}
+  <div class="buttons"><button name="do" value="save">Save</button>
+  {{if .AnyChanged}}<button name="do" value="reset" class="other">Everything as in the configuration</button>{{end}}</div>
 </section>
 </form>
 </main>
