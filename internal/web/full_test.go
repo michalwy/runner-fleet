@@ -134,13 +134,13 @@ func TestFullPage(t *testing.T) {
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/full.html", []byte(page), 0o600)
 	}
-	if n := strings.Count(page, "/actions/runs/"); n != 22+20 {
-		t.Errorf("%d links to runs, want one for each of the 22 running jobs and 20 in the list", n)
+	if n := strings.Count(page, "/actions/runs/"); n != 22+100 {
+		t.Errorf("%d links to runs, want one for each of the 22 running jobs and 100 in the list", n)
 	}
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
-		"○ waiting</span>", "● running</span>", "Not in the list: 2 that wait, 2 that wait and whose names GitHub has not said yet, 12 that run.", `<td class="n now-n">7</td>`,
+		"○ waiting</span>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
@@ -149,10 +149,10 @@ func TestFullPage(t *testing.T) {
 	if strings.Contains(page, "Warnings and errors before") || strings.Count(page, "<td>create VM") != 2 {
 		t.Error("the page has more of the log than the last lines")
 	}
-	if n := strings.Count(page, `target="_blank"`); n != 22+20 {
+	if n := strings.Count(page, `target="_blank"`); n != 22+100 {
 		t.Errorf("%d links open a new tab, want all to GitHub and no other", n)
 	}
-	if n := strings.Count(page, `<use href="#google"/>`); n != 8+5+15 || strings.Count(page, `<symbol id="google"`) != 1 {
+	if n := strings.Count(page, `<use href="#google"/>`); n != 8+5+93 || strings.Count(page, `<symbol id="google"`) != 1 {
 		t.Errorf("%d icons of the cloud, want one for each VM, each candidate and each job in the list that has or had a runner", n)
 	}
 	if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "▲ Complete only") {

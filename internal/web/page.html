@@ -31,8 +31,6 @@
   {{end}}{{end}}
 </section>
 
-<div class="now">
-<div>
 {{with .Obstacles}}
 <section>
   <h2>What keeps jobs waiting</h2>
@@ -63,8 +61,12 @@
     {{with .EndedGap}}<span class="bad">▲ {{.}}</span>{{end}}</p>{{end}}
 </section>
 
+{{if .Ended}}<section>{{template "chart" .EndedChart}}</section>{{end}}
+
+<div class="pair">
 <section>
   <h2>VMs</h2>
+  <div class="scroll" id="vms" tabindex="0" role="region" aria-label="VMs">
   {{if .VMs}}
   <div class="vms">
     {{range .Oldest}}
@@ -91,14 +93,13 @@
     {{end}}
   </div>
   {{else}}<p class="quiet">None. The next job creates one.</p>{{end}}
+  </div>
 </section>
-{{if .Ended}}<section>{{template "chart" .EndedChart}}</section>{{end}}
-</div>
 
 <section>
   <h2>Jobs</h2>
   {{if or .Ended .Current}}
-  {{with .LastJobs}}{{template "jobs" .}}
+  {{with .LastJobs}}<div class="scroll" id="jobs" tabindex="0" role="region" aria-label="Jobs">{{template "jobs" .}}</div>
   <p class="quiet">{{with .More}}Not in the list: {{.}}. {{end}}<a href="jobs{{.Period.Query}}">All jobs</a></p>{{end}}
   {{else}}<p class="quiet">None yet.</p>{{end}}
 </section>

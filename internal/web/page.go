@@ -16,10 +16,10 @@ import (
 // How many lines of the log are on the page. All that are kept have a page of their own.
 const (
 	shown   = 12
-	trouble = 5  // older warnings and errors
-	listed  = 20 // jobs, of which up to
-	waiting = 5  // wait
-	running = 10 // run
+	trouble = 5   // older warnings and errors
+	listed  = 100 // jobs, of which up to
+	waiting = 30  // wait
+	running = 50  // run
 )
 
 var functions = template.FuncMap{
