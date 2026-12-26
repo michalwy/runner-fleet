@@ -282,6 +282,14 @@ func (c *Google) create(r *http.Request) (int, any) {
 			"code": "ZONE_RESOURCE_POOL_EXHAUSTED", "message": "The zone does not have enough resources available.",
 		}
 		c.note("insert", m, createTime, full)
+		// For a moment before the operation ends with the error, the list has a VM that stops.
+		m.stop = func() {}
+		time.AfterFunc(createTime-time.Second, func() {
+			c.Lock()
+			defer c.Unlock()
+			c.vms[key] = m
+			m.end(2 * time.Second)
+		})
 		return c.operation(createTime, full)
 	}
 	c.note("insert", m, createTime, nil)
