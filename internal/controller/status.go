@@ -130,8 +130,8 @@ func (c *Controller) profile(name string, rules policy.Profile, known policy.Sta
 		v := status.Variant{Name: variant, JobMemory: own.Limits.Memory, DockerMemory: own.Limits.DockerMemory}
 		v.Slots, _ = rules.SlotsOf(variant)
 		v.VMHours = hours[kind{name, variant}]
-		for i, m := range own.Machines {
-			candidate := status.Candidate{Machine: status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
+		for i, m := range own.Candidates {
+			candidate := status.Candidate{Tier: m.Tier, Machine: status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
 				candidate.AloneUntil, candidate.Reason = b.until, b.reason
 			}

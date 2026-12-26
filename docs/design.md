@@ -199,6 +199,18 @@ A profile lists candidates in order: machine type, zone, Spot or ordinary. If th
 tried and the failed one is left alone for some minutes. The same happens after a VM that never reported or broke, so that a bad
 image does not create one VM after the other.
 
+**Tiers.** A position in this order can hold several candidates that are worth about the same, for example similar machines in several zones or
+clouds. For each new VM one of them is drawn at random, all with the same chance, so the VMs spread, and the cloud rarely takes all of them back
+at once.
+
+- Those that are left alone now are not drawn. The next tier comes only when none of a tier can be tried, and the earlier one is used again as soon as one of
+  its candidates may be tried again.
+- Each VM is drawn alone, also when several are created at the same moment. The draw does not look at the VMs that exist, so they are spread evenly only
+  on average.
+- When a job was lost too often and needs an ordinary VM (below), the first tier that has an ordinary candidate counts, and only those are drawn.
+- The order says what is cheap; the controller does not know any prices.
+- The policy stays a pure function: the seed of the draw is one more input. The log says for each new VM from how many it was drawn, and in which tier.
+
 ### Variants: switching a profile to other VMs
 
 A profile can have several **variants**, for example a cheap one and a fast one, and exactly one of
@@ -335,9 +347,9 @@ profiles:
       cheap:
         slots: 2
         job_memory: 6g
-        vms:                   # tried in this order
-          - { type: e2-standard-4, zone: europe-west1-b, spot: true }
-          - { type: e2-standard-4, zone: europe-west1-c, spot: true }
+        vms:                   # tried in this order; one of an inner list is drawn for each VM
+          - - { type: e2-standard-4, zone: europe-west1-b, spot: true }
+            - { type: e2-standard-4, zone: europe-west1-c, spot: true }
           - { type: e2-standard-4, zone: europe-west1-b, spot: false }
       fast:
         slots: 2
@@ -526,7 +538,8 @@ end at the VM (hop limit 1). Whoever got the keys all the same could read the on
 - The controller deletes the orders of a VM that is gone. Everything else is deleted by a lifecycle rule of the bucket after 14 days.
 
 **Two clouds at once.** `provider` may name both, and every candidate belongs to the cloud whose zones look like its own: `europe-west1-b` is
-Google, `eu-central-1a` is AWS. So one profile can fall back from one cloud to the other, or have a variant in each. The limits count the VMs of all clouds
+Google, `eu-central-1a` is AWS. So one profile can fall back from one cloud to the
+other, draw from both (tiers, section 4), or have a variant in each. The limits count the VMs of all clouds
 together.
 
 - The controller asks each cloud for its list separately. If one does not answer, its VMs still count, and the other one goes on. Creating a VM there fails
@@ -606,7 +619,7 @@ from the image while it is read), the reasons EC2 gives for a VM that was taken 
 - **The page gets its new content with a script** of its own, so an update of the controller does not leave the error page of a browser behind. It
   is the only script: it is within the page, the browser accepts no other, and it only talks to the controller. Without scripts the page works
   too.
-- **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
+- **Before switching** the page shows the whole definition of every variant: its candidates in their order and tiers, slots and memory per
   job. It cannot edit them.
 - **Switching a variant and changing settings** are the only actions on the status page that change something. They need `choices` in the configuration and
   a password from a file; without both, the page is read-only. **The password is asked each time.** So there is no session that

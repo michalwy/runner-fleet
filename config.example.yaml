@@ -28,9 +28,9 @@ profiles:                        # each has its own VMs, but the limits are for 
     max_age: 12h                 # default 12h; an older VM gets no new job
     wait_for_slot: 0s            # default 0s; how long jobs that would not fill one more VM wait for a slot of the others, like 10m or forever
     max_retries: 3               # default 3; how often a job is repeated whose VM the cloud has taken back
-    vms:                         # tried in this order
-      - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
-      - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }
+    vms:                         # tried in this order; an entry is one kind of VM, or a list of which one is drawn for each new VM
+      - - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
+        - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }
       - { type: e2-standard-4, zone: europe-west1-b }    # spot: false, disk_type: pd-balanced
   fleet-release:                 # for jobs that must not be interrupted
     slots: 1

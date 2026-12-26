@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -17,14 +18,52 @@ func TestExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := c.Profiles["fleet"]
-	if p.JobMemory != 6<<30 || time.Duration(p.IdleTimeout) != 5*time.Minute || !p.VMs[0].Spot || p.VMs[2].Spot {
+	if p.JobMemory != 6<<30 || time.Duration(p.IdleTimeout) != 5*time.Minute || !p.VMs[0][0].Spot || p.VMs[1][0].Spot {
 		t.Errorf("read wrongly: %+v", p)
 	}
 	if len(c.Profiles) != 2 || len(c.Repositories) != 2 || c.Repositories[0].Priority != 10 || c.Repositories[1].Priority != 0 {
 		t.Errorf("read wrongly: %+v", c)
 	}
-	if p.VMs[0].DiskType != "hyperdisk-balanced" || p.VMs[2].DiskType != "pd-balanced" {
+	if p.VMs[0][0].DiskType != "hyperdisk-balanced" || p.VMs[1][0].DiskType != "pd-balanced" {
 		t.Errorf("disk types: %+v", p.VMs)
+	}
+}
+
+func TestTiers(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const one = "- { type: e2-standard-4, zone: europe-west1-b }    # spot"
+	with := func(tier string) (*Config, error) {
+		text := strings.Replace(string(b), one, "- "+tier+" # spot", 1)
+		if text == string(b) {
+			t.Fatal("the candidate is not in the example")
+		}
+		return Parse([]byte(text))
+	}
+	c, err := with("[ { type: a, zone: europe-west1-b, spot: true }, { type: b, zone: europe-west1-c, disk_type: c } ]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for tier, vm := range c.Profiles["fleet"].Candidates() {
+		got = append(got, fmt.Sprintf("%d %s %s", tier, vm.Type, vm.DiskType))
+	}
+	if got, want := strings.Join(got, ", "), "1 n4d-standard-4 hyperdisk-balanced, 1 n4d-standard-4 hyperdisk-balanced, 2 a pd-balanced, 2 b c"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	for tier, want := range map[string]string{
+		"[]": "profiles.fleet.vms[1]: need at least one",
+		"[ { type: a, zone: europe-west1-b }, { type: b, zone: b } ]": "profiles.fleet.vms[1][1].zone",
+		"[ { type: a, zone: europe-west1-b, sport: true } ]":          "sport",
+		"{ type: a, zone: europe-west1-b, sport: true }":              "sport",
+		"[ [ { type: a, zone: europe-west1-b } ] ]":                   "line",
+		"n4d-standard-4": "line",
+	} {
+		if _, err := with(tier); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want an error with %q, got %v", tier, want, err)
+		}
 	}
 }
 
@@ -114,7 +153,7 @@ func TestRefused(t *testing.T) {
 		{"idle_timeout: 5m", "idle_timeout: 5", "not a duration"},
 		{"idle_timeout: 5m", "idle_timeout: -5m", "profiles.fleet.idle_timeout"},
 		{"max_age: 12h", "max_age: 1000h", "profiles.fleet.max_age"},
-		{"zone: europe-west1-c", "zone: europe-west1", "profiles.fleet.vms[1].zone"},
+		{"zone: europe-west1-c", "zone: europe-west1", "profiles.fleet.vms[0][1].zone"},
 		{"name: example/app", "name: app", "repositories[0].name"},
 		{"name: example/api", "name: Example/App", "repositories[1].name: Example/App is there twice"},
 		{"profiles: [fleet]", "profiles: [other]", `no profile "other"`},

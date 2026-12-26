@@ -38,7 +38,7 @@ func TestVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := c.Profiles["fleet"].All()
-	if len(all) != 2 || all["fast"].Slots != 3 || all["cheap"].VMs[0].DiskType != "pd-balanced" || c.Choices.Kubernetes.ConfigMap != "runner-fleet-choices" {
+	if len(all) != 2 || all["fast"].Slots != 3 || all["cheap"].VMs[0][0].DiskType != "pd-balanced" || c.Choices.Kubernetes.ConfigMap != "runner-fleet-choices" {
 		t.Errorf("read wrongly: %+v", all)
 	}
 	c, err = Load(example)

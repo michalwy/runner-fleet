@@ -23,11 +23,11 @@ func full() (status.Fleet, *status.Log) {
 		Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, Active: "cheap", Default: "cheap",
 		Variants: []status.Variant{
 			{Name: "cheap", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 27.1, Candidates: []status.Candidate{
-				{Machine: other}, {Machine: spot, AloneUntil: now.Add(4 * time.Minute), Reason: "ZONE_RESOURCE_POOL_EXHAUSTED"},
-				{Machine: status.Machine{Cloud: "google", Type: "e2-standard-8", Zone: "europe-west1-d"}},
+				{Tier: 1, Machine: other}, {Tier: 1, Machine: spot, AloneUntil: now.Add(4 * time.Minute), Reason: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+				{Tier: 2, Machine: status.Machine{Cloud: "google", Type: "e2-standard-8", Zone: "europe-west1-d"}},
 			}},
 			{Name: "fast", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 4.3, Candidates: []status.Candidate{
-				{Machine: spot}, {Machine: status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-c"}},
+				{Tier: 1, Machine: spot}, {Tier: 2, Machine: status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-c"}},
 			}},
 		},
 	}}

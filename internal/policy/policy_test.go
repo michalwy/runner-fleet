@@ -103,7 +103,7 @@ func TestDecide(t *testing.T) {
 			}
 			now := State{Now: noon, VMHours: s.VMHours, AssumedHours: s.Assumed, VMs: s.VMs, Queues: []Queue{{Profile: "fleet", Wanted: s.Wanted, Lost: s.Lost}}}
 			for i, until := range s.Blocked {
-				now.Candidates = append(now.Candidates, Candidate{ID: CandidateID{Profile: "fleet", Index: i}, Blocked: until})
+				now.Candidates = append(now.Candidates, Candidate{ID: CandidateID{Profile: "fleet", Index: i}, Tier: i + 1, Blocked: until})
 			}
 			d := Decide(settings, now)
 			got := want{capacity: d.Capacity[0]}
@@ -205,8 +205,8 @@ func TestShare(t *testing.T) {
 // A queue with an unlucky job asks for a VM that nobody takes back.
 func TestOrdinary(t *testing.T) {
 	candidates := []Candidate{
-		{ID: CandidateID{Profile: "fleet", Index: 0}, Spot: true, Blocked: noon.Add(time.Minute)}, {ID: CandidateID{Profile: "fleet", Index: 1}, Spot: true},
-		{ID: CandidateID{Profile: "release", Index: 0}}, {ID: CandidateID{Profile: "fleet", Index: 2}},
+		{ID: CandidateID{Profile: "fleet", Index: 0}, Tier: 1, Spot: true, Blocked: noon.Add(time.Minute)}, {ID: CandidateID{Profile: "fleet", Index: 1}, Tier: 2, Spot: true},
+		{ID: CandidateID{Profile: "release", Index: 0}, Tier: 1}, {ID: CandidateID{Profile: "fleet", Index: 2}, Tier: 3},
 	}
 	for _, test := range []struct {
 		name       string

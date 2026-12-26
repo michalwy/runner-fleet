@@ -58,8 +58,14 @@ type Profile map[string]Variant
 
 // Variant is what the policy does not need to know about a kind of VM.
 type Variant struct {
-	Limits   cloud.JobLimits
-	Machines []cloud.Machine // the candidates, in order
+	Limits     cloud.JobLimits
+	Candidates []Candidate // in order
+}
+
+// Candidate is one way to create a VM.
+type Candidate struct {
+	cloud.Machine
+	Tier int // one of the same tier is drawn at random for each VM
 }
 
 // Repository is one that the fleet serves.
@@ -204,7 +210,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 		for _, variant := range slices.Sorted(maps.Keys(s.Profiles[name])) {
-			for i := range s.Profiles[name][variant].Machines {
+			for i := range s.Profiles[name][variant].Candidates {
 				n.candidates = append(n.candidates, policy.CandidateID{Profile: name, Variant: variant, Index: i})
 			}
 		}
@@ -691,13 +697,14 @@ func (c *Controller) decide(ctx context.Context) {
 
 func (c *Controller) state(now time.Time) policy.State {
 	c.spans = slices.DeleteFunc(c.spans, func(s *policy.Span) bool { return !s.Until.IsZero() && now.Sub(s.Until) > 24*time.Hour })
-	s := policy.State{Now: now}
+	s := policy.State{Now: now, Seed: rand.Uint64()}
 	if c.settings.Choices != nil {
 		chosen, known := c.settings.Choices()
 		s.Choices, s.ChoicesUnknown = chosen, !known
 	}
 	for _, id := range c.candidates {
-		way := policy.Candidate{ID: id, Spot: c.settings.Profiles[id.Profile][id.Variant].Machines[id.Index].Spot}
+		own := c.settings.Profiles[id.Profile][id.Variant].Candidates[id.Index]
+		way := policy.Candidate{ID: id, Tier: own.Tier, Spot: own.Spot}
 		if b := c.blocks[id]; b != nil {
 			way.Blocked = b.until
 		}
@@ -740,7 +747,7 @@ func (c *Controller) state(now time.Time) policy.State {
 func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time) {
 	id := a.Candidate
 	variant := c.settings.Profiles[id.Profile][id.Variant]
-	m := variant.Machines[id.Index]
+	m := variant.Candidates[id.Index].Machine
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, id.Profile, id.Variant, now)
 	v.machine = status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.limits = id, variant.Limits
@@ -750,7 +757,8 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	if !m.Spot {
 		c.anOrdinaryOne(id)
 	}
-	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "cloud", m.Cloud, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason)
+	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "cloud", m.Cloud, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason,
+		"choice", a.Choice)
 	c.workers.Go(func() {
 		if c.build(ctx, v, m) {
 			c.tend(ctx, v)
@@ -774,7 +782,7 @@ func (c *Controller) block(id policy.CandidateID, reason string) {
 	pause := min(time.Minute<<min(b.failures, 4), 15*time.Minute)
 	b.failures++
 	b.until, b.reason = time.Now().Add(pause), reason
-	m := c.settings.Profiles[id.Profile][id.Variant].Machines[id.Index]
+	m := c.settings.Profiles[id.Profile][id.Variant].Candidates[id.Index]
 	c.log.Warn("this kind of VM is left alone", "profile", id.Profile, "variant", id.Variant, "type", m.Type, "zone", m.Zone, "spot", m.Spot,
 		"for", pause.String(), "reason", reason)
 }

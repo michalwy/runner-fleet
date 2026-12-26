@@ -81,7 +81,7 @@ article ul { margin: 6px 0 0; padding: 0; list-style: none; }
 article li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; border-top: 1px solid var(--line); white-space: nowrap; }
 article li > * { overflow: hidden; text-overflow: ellipsis; }
 article li > small { flex: none; max-width: 45%; }
-article ul + p { margin-top: 4px; }
+article ul + p, article .wide + p { margin-top: 4px; }
 .jobs { font-size: 14px; }
 .jobs th, .jobs td { padding: 4px 16px 4px 0; white-space: nowrap; }
 .jobs .name { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }

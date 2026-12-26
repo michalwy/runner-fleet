@@ -51,12 +51,12 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 			}},
 			MaxRetries: map[string]int{"fleet": 3, "release": 3},
 			Profiles: map[string]controller.Profile{
-				"fleet": {"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
-					{Cloud: "google", Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
-					{Cloud: "google", Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
+				"fleet": {"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Candidates: []controller.Candidate{
+					{Tier: 1, Machine: cloud.Machine{Cloud: "google", Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"}},
+					{Tier: 2, Machine: cloud.Machine{Cloud: "google", Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"}},
 				}}},
-				"release": {"": {Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
-					{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"},
+				"release": {"": {Limits: cloud.JobLimits{Memory: 12 << 30}, Candidates: []controller.Candidate{
+					{Tier: 1, Machine: cloud.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"}},
 				}}},
 			},
 		},
@@ -119,7 +119,7 @@ func (f *fleet) start() (stop func() error) {
 
 func (f *fleet) provider() *google.Google {
 	return google.New(google.Settings{
-		Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c"},
+		Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c", "europe-west1-d"},
 	}, f.world.URL+"/compute/v1", f.world.Client, f.world.Tokens())
 }
 
@@ -309,6 +309,35 @@ func TestNextCandidate(t *testing.T) {
 	})
 }
 
+// alike puts one more candidate into the first tier.
+func (f *fleet) alike() {
+	own := f.settings.Profiles["fleet"][""]
+	own.Candidates = slices.Insert(slices.Clone(own.Candidates), 1, controller.Candidate{
+		Tier: 1, Machine: cloud.Machine{Cloud: "google", Type: "c4d-standard-4", Zone: "europe-west1-d", Spot: true, DiskType: "hyperdisk-balanced"},
+	})
+	f.settings.Profiles["fleet"][""] = own
+}
+
+// TestTier: when one candidate of a tier has no room, the other one is tried before the next tier, whichever was drawn first.
+func TestTier(t *testing.T) {
+	for _, full := range []string{"europe-west1-b", "europe-west1-d", "both"} {
+		for range 10 {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFleet(t, nil)
+				f.alike()
+				f.world.Google.Full = func(zone, _ string, spot bool) bool { return spot && (full == "both" || zone == full) }
+				f.start()
+				f.queue(1, time.Minute)
+				f.succeeded(f.check(1, 30*time.Minute))
+				want := map[string]string{"europe-west1-b": "europe-west1-d", "europe-west1-d": "europe-west1-b", "both": "europe-west1-c"}[full]
+				if m := f.world.Google.All(); len(m) != 1 || m[0].Zone != want {
+					t.Errorf("without room in %s: want one VM in %s, got %+v", full, want, m)
+				}
+			})
+		}
+	}
+}
+
 // TestListBeforeNoCapacity: the cloud lists a VM without capacity as one that stops, a moment before it says why. That must not start
 // another one of the same kind. The list comes every 30 seconds, so the job comes at any second in between.
 func TestListBeforeNoCapacity(t *testing.T) {
@@ -470,6 +499,9 @@ func randomStory(t *testing.T, seed uint64) {
 		f.serve("example/api", number(2), "fleet", "release")
 		f.serve("example/web", number(2), "release")
 		labels["example/api"], labels["example/web"] = []string{"fleet", "release"}, []string{"release"}
+	}
+	if seed%4 > 1 {
+		f.alike()
 	}
 	var active atomic.Pointer[string]
 	if seed%3 > 0 {

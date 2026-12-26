@@ -54,7 +54,7 @@ func TestEarlierVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := c.Profiles["fleet"]
-	if c.Choices != nil || c.Status != nil || c.Provider.Google.DiskGB != 50 || p.DockerMemory != 0 || *p.MaxRetries != 3 || p.VMs[2].DiskType != "pd-balanced" {
+	if c.Choices != nil || c.Status != nil || c.Provider.Google.DiskGB != 50 || p.DockerMemory != 0 || *p.MaxRetries != 3 || p.VMs[2][0].DiskType != "pd-balanced" {
 		t.Errorf("other defaults: %+v", c)
 	}
 }

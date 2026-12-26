@@ -146,14 +146,15 @@
         <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
       </dl>
       <div class="wide"><table class="candidates">
-        <thead><tr><th title="The first that has room is taken">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th><th>Zone</th></tr></thead>
+        <thead><tr><th title="The first that has room is taken. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th><th>Zone</th></tr></thead>
         <tbody>
-        {{range $i, $c := .Candidates}}
-        <tr><td>{{inc $i}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
+        {{range .Candidates}}
+        <tr><td>{{.Tier}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
           <td>{{.Zone}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{$.Ago .AloneUntil}} more</span>{{end}}</td></tr>
         {{end}}
         </tbody>
       </table></div>
+      {{if .Draws}}<p class="quiet">Of those with the same number, one is drawn for each new VM.</p>{{end}}
     </article>
   {{end}}
   </div>
@@ -197,8 +198,8 @@
 </table>
 {{end}}
 {{define "machines"}}
-<span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
-{{range $i, $c := .Candidates}}<br>{{inc $i}}. {{template "cloud" $c.Cloud}} {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried for {{stamp $c.AloneUntil $.Now}} more</span>{{end}}{{end}}</span>
+<span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order{{if .Draws}}; of those with the same number one is drawn for each VM{{end}}:
+{{range $c := .Candidates}}<br>{{$c.Tier}}. {{template "cloud" $c.Cloud}} {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried for {{stamp $c.AloneUntil $.Now}} more</span>{{end}}{{end}}</span>
 {{end}}
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
 {{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}

@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net"
 	"net/url"
@@ -83,10 +84,23 @@ type Profile struct {
 
 // Variant describes one kind of VM and how its jobs share it.
 type Variant struct {
-	Slots        int  `yaml:"slots"`
-	JobMemory    Size `yaml:"job_memory"`
-	DockerMemory Size `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
-	VMs          []VM `yaml:"vms"`
+	Slots        int    `yaml:"slots"`
+	JobMemory    Size   `yaml:"job_memory"`
+	DockerMemory Size   `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
+	VMs          []Tier `yaml:"vms"`           // tried in order
+}
+
+// Candidates returns the candidates of all tiers, each with the number of its tier, from 1 on.
+func (v Variant) Candidates() iter.Seq2[int, *VM] {
+	return func(yield func(int, *VM) bool) {
+		for i, tier := range v.VMs {
+			for j := range tier {
+				if !yield(i+1, &tier[j]) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // All returns the variants by name. A profile without variants has one without a name.
@@ -97,7 +111,20 @@ func (p Profile) All() map[string]Variant {
 	return p.Variants
 }
 
-// VM is a candidate: one way to create a VM. The candidates of a profile are tried in order.
+// Tier is one position in the order: candidates of about the same worth. For each new VM one of them is drawn. In the file it is a list of
+// candidates, or just one.
+type Tier []VM
+
+// UnmarshalYAML reads either.
+func (t *Tier) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.SequenceNode {
+		return n.Load((*[]VM)(t), yaml.WithKnownFields())
+	}
+	*t = make(Tier, 1)
+	return n.Load(&(*t)[0], yaml.WithKnownFields())
+}
+
+// VM is a candidate: one way to create a VM.
 type VM struct {
 	Type     string `yaml:"type"`
 	Zone     string `yaml:"zone"`
@@ -226,8 +253,8 @@ func (c *Config) setDefaults() {
 			p.MaxRetries = &three
 		}
 		for _, v := range p.All() {
-			for i := range v.VMs {
-				setDefault(&v.VMs[i].DiskType, "pd-balanced")
+			for _, vm := range v.Candidates() {
+				setDefault(&vm.DiskType, "pd-balanced")
 			}
 		}
 		c.Profiles[name] = p
@@ -344,16 +371,24 @@ func (p Profile) check(k *checker, name string) {
 	}
 }
 
-func (p Variant) check(k *checker, at string) {
-	k.that(p.Slots >= 1 && p.Slots <= 32, "%s.slots: need 1 to 32", at)
-	k.that(p.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
-	k.that(p.DockerMemory == 0 || p.DockerMemory >= 256<<20 && p.DockerMemory <= p.JobMemory-256<<20,
+func (v Variant) check(k *checker, at string) {
+	k.that(v.Slots >= 1 && v.Slots <= 32, "%s.slots: need 1 to 32", at)
+	k.that(v.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
+	k.that(v.DockerMemory == 0 || v.DockerMemory >= 256<<20 && v.DockerMemory <= v.JobMemory-256<<20,
 		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
-	k.that(len(p.VMs) > 0, "%s.vms: need at least one", at)
-	for i, v := range p.VMs {
-		k.that(googleName.MatchString(v.Type), "%s.vms[%d].type: need a machine type", at, i)
-		k.that(googleZone.MatchString(v.Zone), "%s.vms[%d].zone: need a zone like europe-west1-b", at, i)
-		k.that(googleName.MatchString(v.DiskType), "%s.vms[%d].disk_type: need a disk type", at, i)
+	k.that(len(v.VMs) > 0, "%s.vms: need at least one", at)
+	for i, tier := range v.VMs {
+		at := fmt.Sprintf("%s.vms[%d]", at, i)
+		k.that(len(tier) > 0, "%s: need at least one", at)
+		for j, vm := range tier {
+			at := at
+			if len(tier) > 1 {
+				at += fmt.Sprintf("[%d]", j)
+			}
+			k.that(googleName.MatchString(vm.Type), "%s.type: need a machine type", at)
+			k.that(googleZone.MatchString(vm.Zone), "%s.zone: need a zone like europe-west1-b", at)
+			k.that(googleName.MatchString(vm.DiskType), "%s.disk_type: need a disk type", at)
+		}
 	}
 }
 

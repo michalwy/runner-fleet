@@ -37,16 +37,16 @@ func fleet() status.Fleet {
 				Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, WaitForSlot: 10 * time.Minute,
 				Active: "fast", Default: "cheap", Until: now.Add(150 * time.Minute),
 				Variants: []status.Variant{
-					{Name: "cheap", Slots: 2, JobMemory: 6 << 30, Candidates: []status.Candidate{{Machine: e2}}, VMHours: 2.34},
+					{Name: "cheap", Slots: 2, JobMemory: 6 << 30, Candidates: []status.Candidate{{Tier: 1, Machine: e2}}, VMHours: 2.34},
 					{
 						Name: "fast", Slots: 2, JobMemory: 6 << 30, DockerMemory: 4 << 30, VMHours: 10,
-						Candidates: []status.Candidate{{Machine: n4d, AloneUntil: now.Add(4 * time.Minute), Reason: "no capacity"}, {Machine: e2}},
+						Candidates: []status.Candidate{{Tier: 1, Machine: n4d, AloneUntil: now.Add(4 * time.Minute), Reason: "no capacity"}, {Tier: 1, Machine: e2}, {Tier: 2, Machine: e2}},
 					},
 				},
 			},
 			{
 				Name: "fleet-release", IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour,
-				Variants: []status.Variant{{Slots: 1, JobMemory: 12 << 30, Candidates: []status.Candidate{{Machine: e2}}}},
+				Variants: []status.Variant{{Slots: 1, JobMemory: 12 << 30, Candidates: []status.Candidate{{Tier: 1, Machine: e2}}}},
 			},
 		},
 		VMs: []status.VM{
@@ -107,6 +107,7 @@ func TestPage(t *testing.T) {
 		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs</dt><dd>none</dd>",
 		`<h3>fast <span><b class="good">● active</b> for 2h 30m more, then cheap</span></h3>`, `<h3>cheap <span><span class="quiet">default</span></span></h3>`,
 		"<td>n4d-standard-4</td><td>Spot</td>", "<td>e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
+		"<tr><td>2</td>", "Of those with the same number, one is drawn",
 		`Active for fleet</h2><p>fast <small>for 2h 30m more`,
 	} {
 		if !strings.Contains(page, want) {
