@@ -216,10 +216,11 @@ The policy stays a pure function: the choice is one more input, and with the tim
    GitHub allows 50 attempts of a run.
 7. After 24 hours the controller stops waiting for the end of a run.
 
-After a start the controller asks the cloud once which VMs it took back in the last 24 hours (at Google the operations
+After a start the controller asks the cloud which VMs it took back in the last 24 hours (at Google the operations
 `compute.instances.preempted`, the only trace of such a VM), and GitHub for the jobs that they had. So a loss while no controller ran
-is repeated too, and one that an earlier controller had not come to. It needs one more permission, `compute.zoneOperations.list`.
-Without it, a loss around a restart stays a failure, and the log says so.
+is repeated too, and one that an earlier controller had not come to. It asks once more when GitHub calls a job failed whose VM the
+controller does not know: after a restart a VM can be taken back before the controller has taken it over. All this needs one more
+permission, `compute.zoneOperations.list`. Without it, such a loss stays a failure, and the log says so.
 
 Repeating a job also repeats the jobs that depend on it. That is right for tests and wrong for a job that publishes
 something halfway. Such jobs belong in a profile without Spot.
@@ -503,7 +504,8 @@ One job on one new Spot VM, December 2026.
 |---|---|
 | A candidate without capacity | The next one was tried at once and worked |
 | VM ready, from the request | After 47 seconds, runner installed |
-| Controller knew that the job had started, from its order | After 37 seconds. The job itself began earlier: the controller read the report only every 30 seconds once the order was answered. Now it goes on reading every 7 seconds until the job has begun |
+| Controller knew that the job had started, from its order | After 37 seconds. By GitHub's times the job began after 10: the controller read the report only every 30 seconds once the order was answered. Now it goes on reading every 7 seconds until the job has begun |
+| Our part of these 10 seconds | On a machine of CI with nothing in memory: container 0.5 seconds, its Docker 0.6, the runner's program 0.3. The order itself takes about 2. The rest is the runner that connects to GitHub and gets its job |
 | End | The job succeeded, and the VM was deleted after its idle time |
 
 ## 11. Milestones

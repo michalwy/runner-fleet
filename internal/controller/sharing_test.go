@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -164,7 +166,12 @@ func TestTwoControllersAtOnce(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				f := newFleet(t, nil)
+				f := newFleet(t, func(r *http.Request) pretend.Trouble {
+					if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/runnerscalesets") {
+						time.Sleep(50 * time.Millisecond) // so both want to create them
+					}
+					return pretend.None
+				})
 				f.settings.Policy.MaxVMs = 2
 				f.serve("example/api", 0, "fleet", "release")
 				f.serve("example/web", 0, "fleet")
