@@ -41,5 +41,5 @@ install -m 0644 images/vm/runner-fleet-agent.service /etc/systemd/system/
 systemctl enable runner-fleet-agent
 
 # A VM lives for hours, so updates come with the next image and not in the middle of a job.
-systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
+systemctl mask --now apt-daily.timer apt-daily-upgrade.timer
 apt-get clean
