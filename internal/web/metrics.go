@@ -20,6 +20,9 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	b.metric("runner_fleet_active", "gauge", "Whether this controller has the session with GitHub, knows the VMs and decides.")
 	b.value(number(f.Active))
 
+	b.metric("runner_fleet_dry_run", "gauge", "Whether the VMs and the runners are only imagined.")
+	b.value(number(f.DryRun))
+
 	b.metric("runner_fleet_jobs", "gauge", "Jobs that GitHub has assigned, by state. Missing: the runner is gone and GitHub has not noticed.")
 	for _, q := range f.Queues {
 		b.value(float64(q.Waiting), "repository", q.Repository, "profile", q.Profile, "state", "waiting")

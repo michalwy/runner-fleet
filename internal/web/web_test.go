@@ -118,6 +118,16 @@ func TestEmpty(t *testing.T) {
 	}
 }
 
+func TestDryRun(t *testing.T) {
+	h := server(func() status.Fleet { return status.Fleet{Name: "example", Now: now, DryRun: true} })
+	if _, page := get(t, h, "/"); !strings.Contains(page, "Dry run: the jobs are real") {
+		t.Error("the page does not say that nothing is real")
+	}
+	if _, text := get(t, h, "/metrics"); !strings.Contains(text, "runner_fleet_dry_run 1\n") {
+		t.Error("the metrics do not say that nothing is real")
+	}
+}
+
 func TestMetrics(t *testing.T) {
 	_, text := get(t, server(fleet), "/metrics")
 	if path := os.Getenv("RUNNER_FLEET_TEST_METRICS"); path != "" {

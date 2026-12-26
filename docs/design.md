@@ -420,8 +420,9 @@ second provider.
   somebody's browser.
 - **Nothing listens** without `status` in the configuration. There is no script on the page and no encryption, so it belongs on an
   internal network.
-- **Dry run:** `--dry-run` decides and logs, and changes nothing. (Milestone 3: learning the demand needs a scale set and its only
-  session, so this is more than a switch.)
+- **Dry run:** `run -dry-run` is the real controller with an imagined cloud and imagined runners ([manual](dry-run.md)). A scale set has only
+  one session, and creating one changes the repository, so the demand comes from GitHub's REST API: the jobs that wait or run and have a
+  label. An imagined runner keeps its job until the real one ends. It needs only the right to read, and no account in the cloud.
 - **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it.
 - **If it fails**, jobs wait at GitHub. The way back is the label: `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}`. Jobs that
   already wait have to be started again.

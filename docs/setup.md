@@ -6,6 +6,9 @@ Read [what is missing](#what-is-missing) first.
 You need one or more **private** repositories, a Google Cloud project, and a place where one small container runs all the time. That place
 needs no open port.
 
+To see first what a fleet would do with your jobs, start with a [dry run](dry-run.md). It needs only the GitHub App with less
+permissions, and no cloud.
+
 ## 1. Google Cloud
 
 Take a project for this alone: the controller may delete VMs in it.

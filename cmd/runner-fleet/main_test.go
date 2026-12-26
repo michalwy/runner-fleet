@@ -15,6 +15,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/choices"
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
+	"github.com/michalwy/runner-fleet/internal/dryrun"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/pretend"
 	"github.com/michalwy/runner-fleet/internal/status"
@@ -61,9 +62,9 @@ func TestServe(t *testing.T) {
 	c.Status = nil // a real port stops the pretended clock; it has a test of its own
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
-		at := places{github.Address{Web: w.URL, API: w.URL + "/api/v3"}, w.URL + "/compute/v1"}
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, google: w.URL + "/compute/v1", tokens: w.Tokens()}
 		serve := func(ctx context.Context) error {
-			return serve(ctx, c, pretend.AppKey(), at, w.Client, w.Tokens(), slog.New(slog.DiscardHandler))
+			return serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler))
 		}
 		ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer stop()
@@ -113,11 +114,11 @@ func TestChosenVariant(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
-		at := places{github.Address{Web: w.URL, API: w.URL + "/api/v3"}, w.URL + "/compute/v1"}
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, google: w.URL + "/compute/v1", tokens: w.Tokens()}
 		ended := make(chan error)
 		ctx, stop := context.WithCancel(t.Context())
 		go func() {
-			ended <- serve(ctx, c, pretend.AppKey(), at, w.Client, w.Tokens(), slog.New(slog.DiscardHandler))
+			ended <- serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler))
 		}()
 		w.GitHub.Queue("test", "fleet", 10*time.Minute)
 		time.Sleep(2 * time.Minute)
@@ -140,6 +141,37 @@ func TestChosenVariant(t *testing.T) {
 		}
 		time.Sleep(time.Hour)
 	})
+}
+
+// TestDryRun needs neither Google nor a status page of GitHub's scale sets. What it does with jobs is tested in its package.
+func TestDryRun(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status = nil
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, func(r *http.Request) pretend.Trouble {
+			if r.Method != http.MethodGet && !strings.HasSuffix(r.URL.Path, "/access_tokens") || strings.HasPrefix(r.URL.Path, "/compute") {
+				t.Errorf("a dry run changes something: %s %s", r.Method, r.URL.Path)
+			}
+			return pretend.None
+		})
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, imagined: dryrun.New()}
+		w.GitHub.Queue("test", "fleet", time.Minute)
+		ctx, stop := context.WithTimeout(t.Context(), 5*time.Minute)
+		defer stop()
+		var lines strings.Builder
+		if err := serve(ctx, c, pretend.AppKey(), to, slog.New(slog.NewTextHandler(&lines, nil))); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			t.Error(err)
+		}
+		if !strings.Contains(lines.String(), "create VM") || strings.Contains(lines.String(), "level=ERROR") {
+			t.Errorf("the log:\n%s", lines.String())
+		}
+	})
+	if err := start([]string{"run", "-config", example, "-label", "fleet=ubuntu-24.04"}, new(strings.Builder)); err == nil || !strings.Contains(err.Error(), "-dry-run") {
+		t.Errorf("a label without a dry run: %v", err)
+	}
 }
 
 func TestPassword(t *testing.T) {
