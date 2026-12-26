@@ -46,3 +46,8 @@ jobs:
       # The CI machine becomes a VM of the fleet, but its agent is not started.
       - run: sudo images/vm/install.sh
       - run: sudo images/vm/test.sh
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # What a job cannot reach. Changes the firewall and the routes of the CI machine, so it is the last step.
+      - run: go test -count=1 -v -run '^TestIsolation$' -exec 'sudo env RUNNER_FLEET_TEST_ISOLATION=1' ./internal/agent
