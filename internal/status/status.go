@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/michalwy/runner-fleet/internal/policy"
 )
 
 // Fleet is everything.
@@ -61,7 +63,9 @@ type Queue struct {
 	Paused     bool   `json:"paused"`    // because the repository is public
 	Waiting    int    `json:"waiting"`   // jobs that GitHub has assigned and that do not run yet
 	// Held are more jobs that wait. GitHub keeps them back because the fleet has no room for them.
-	Held    int `json:"held_back"`
+	Held int `json:"held_back"`
+	// ForSlot are those of Waiting for which there is no new VM yet, because they would not fill it and other VMs will have room.
+	ForSlot int `json:"waiting_for_slot"`
 	Running int `json:"running"`
 	// Missing are jobs whose runner is gone. GitHub still believes for some minutes that they run.
 	Missing  int       `json:"missing"`
@@ -129,6 +133,7 @@ type Profile struct {
 	Name        string        `json:"name"`
 	IdleTimeout time.Duration `json:"-"`
 	MaxAge      time.Duration `json:"-"`
+	WaitForSlot time.Duration `json:"-"`        // before a new VM that would not be full; policy.Forever: as long as others have jobs
 	Variants    []Variant     `json:"variants"` // exactly one without a name if the profile has no variants
 	Active      string        `json:"active_variant"`
 	Default     string        `json:"default_variant,omitempty"`
@@ -146,6 +151,9 @@ type Variant struct {
 	Candidates   []Candidate `json:"candidates"`
 	VMHours      float64     `json:"vm_hours_last_24h"`
 }
+
+// Forever tells whether jobs wait for a slot without a limit.
+func (p Profile) Forever() bool { return p.WaitForSlot == policy.Forever }
 
 // Now returns the active variant.
 func (p Profile) Now() Variant {
@@ -235,7 +243,7 @@ type Runner struct {
 func (f Fleet) Obstacles() []string {
 	var all []string
 	say := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
-	waiting := map[string]int{} // by profile
+	waiting, forSlot := map[string]int{}, map[string]int{} // by profile
 	for _, q := range f.Queues {
 		switch {
 		case q.Paused:
@@ -244,6 +252,7 @@ func (f Fleet) Obstacles() []string {
 			say("There is no session with GitHub for %s (%s).", q.Repository, q.Profile)
 		default:
 			waiting[q.Profile] += q.AllWaiting()
+			forSlot[q.Profile] += q.ForSlot
 		}
 	}
 	if !f.Active {
@@ -270,6 +279,13 @@ func (f Fleet) Obstacles() []string {
 			}
 		}
 		say("%s: jobs waiting: %d, free slots: %d, VMs starting: %d.", p.Name, waiting[p.Name], free, starting)
+		if n := forSlot[p.Name]; n > 0 {
+			longest := "however long that takes"
+			if !p.Forever() {
+				longest = "for " + p.WaitForSlot.String() + " at most"
+			}
+			say("%s: %d of them would not fill a new VM, so they wait for a slot of the others, %s.", p.Name, n, longest)
+		}
 		alone := 0
 		candidates := p.Now().Candidates
 		for _, c := range candidates {

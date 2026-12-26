@@ -75,7 +75,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	for _, own := range c.queues {
 		q := status.Queue{
 			Repository: own.repo.Name, Profile: own.profile, Priority: own.repo.Priority, Listening: own.heard, Paused: own.repo.public,
-			Waiting: max(0, own.wanted-len(own.lost)-busy[own]), Running: busy[own], Missing: len(own.lost), Totals: own.totals,
+			Waiting: max(0, own.wanted-len(own.lost)-busy[own]), Running: busy[own], ForSlot: own.held, Missing: len(own.lost), Totals: own.totals,
 		}
 		if own.set != nil {
 			q.Answered = own.set.Answered()
@@ -93,7 +93,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 func (c *Controller) profile(name string, known policy.State, hours map[kind]float64) status.Profile {
 	rules, choice, now := c.settings.Policy.Profiles[name], known.Choices[name], known.Now
 	p := status.Profile{
-		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, Active: rules.Active(choice, now), Default: rules.Default,
+		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, WaitForSlot: rules.WaitForSlot, Active: rules.Active(choice, now), Default: rules.Default,
 	}
 	if _, exists := rules.Variants[choice.Variant]; !exists && choice.Variant != "" {
 		p.Problem = fmt.Sprintf("Somebody chose %q, but the configuration has no such variant.", choice.Variant)

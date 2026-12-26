@@ -159,6 +159,7 @@ func (w *world) decide() error {
 		if served {
 			w.queues[i].Served = w.now
 		}
+		w.queues[i].Backlog = d.Backlog[i]
 	}
 	for _, a := range d.Stop {
 		v := w.find(a.VM)
