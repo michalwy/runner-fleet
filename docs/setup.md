@@ -92,5 +92,6 @@ minutes, but **its disk stays and costs money** until a controller or you delete
 ## What is missing
 
 - Jobs that are lost with a Spot VM are not repeated yet. Repeat them by hand, or set `spot: false`.
-- No test proves yet that a job cannot reach the VM, other jobs and the metadata server. Use the fleet only for code that you trust.
+- Jobs of one VM share its kernel. Use the fleet only for code that you trust
+  ([design, section 7](design.md#7-security)).
 - One repository with one profile.
