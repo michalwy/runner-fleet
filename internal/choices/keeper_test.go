@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -39,10 +40,10 @@ func TestKeeper(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &broken{Store: choices.File{Path: filepath.Join(t.TempDir(), "choices.json")}}
 		s.down.Store(true)
-		variants := map[string]choices.Variants{"fleet": {Default: "cheap", Names: []string{"cheap", "fast"}}}
+		rules := choices.Rules{Variants: map[string]choices.Variants{"fleet": {Default: "cheap", Names: []string{"cheap", "fast"}}}, Setting: setting}
 		var changes atomic.Int32
 		start := func() *choices.Keeper {
-			k := choices.NewKeeper(s, variants, func() { changes.Add(1) }, slog.New(slog.DiscardHandler))
+			k := choices.NewKeeper(s, rules, func() { changes.Add(1) }, slog.New(slog.DiscardHandler))
 			go k.Run(t.Context())
 			synctest.Wait()
 			return k
@@ -50,8 +51,8 @@ func TestKeeper(t *testing.T) {
 		want := func(k *choices.Keeper, text string) {
 			t.Helper()
 			all, known, _ := k.State()
-			if !known || all["fleet"].String() != text {
-				t.Errorf("%q, known %v, want %q", all["fleet"], known, text)
+			if !known || all.Profiles["fleet"].String() != text {
+				t.Errorf("%q, known %v, want %q", all.Profiles["fleet"], known, text)
 			}
 		}
 		k := start()
@@ -114,4 +115,58 @@ func TestKeeper(t *testing.T) {
 		synctest.Wait()
 		want(k, "fast")
 	})
+}
+
+// setting knows one setting, which is 5 in the configuration.
+func setting(name, value string) (string, error) {
+	switch {
+	case name != "limits.size":
+		return "", errors.New("no such setting")
+	case value == "5":
+		return "", nil
+	case len(value) != 1:
+		return "", errors.New("too long")
+	}
+	return value, nil
+}
+
+func TestSettings(t *testing.T) {
+	s := &broken{Store: choices.File{Path: filepath.Join(t.TempDir(), "choices.json")}}
+	if err := s.Save(t.Context(), choices.Choices{
+		Profiles: map[string]choices.Choice{"fleet": {Variant: "fast"}}, Settings: map[string]string{"limits.old": "1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	k := choices.NewKeeper(s, choices.Rules{Setting: setting}, func() {}, slog.New(slog.DiscardHandler))
+	want := func(old, size string) {
+		t.Helper()
+		all, _, _ := k.State()
+		stored, err := s.Store.Load(t.Context())
+		if err != nil || !maps.Equal(all.Settings, stored.Settings) {
+			t.Errorf("known are %v, and stored are %v, %v", all.Settings, stored.Settings, err)
+		}
+		if all.Settings["limits.old"] != old || all.Settings["limits.size"] != size || all.Profiles["fleet"].Variant != "fast" {
+			t.Errorf("%+v, want %q and %q", all, old, size)
+		}
+	}
+	set := func(values map[string]string, works bool) {
+		t.Helper()
+		if err := k.Set(t.Context(), values); (err == nil) != works {
+			t.Errorf("%v: %v", values, err)
+		}
+	}
+	set(map[string]string{"limits.size": "7"}, true)
+	want("1", "7")
+	set(map[string]string{"limits.size": "10"}, false)
+	set(map[string]string{"limits.size": "8", "limits.other": "1"}, false) // all or none
+	want("1", "7")
+	s.down.Store(true)
+	set(map[string]string{"limits.size": "8"}, false)
+	s.down.Store(false)
+	want("1", "7")
+	set(map[string]string{"limits.size": "5"}, true) // as in the configuration, so it follows it from now on
+	want("1", "")
+	set(map[string]string{"limits.size": "6"}, true)
+	set(map[string]string{"limits.size": "", "limits.old": ""}, true)
+	want("", "")
 }

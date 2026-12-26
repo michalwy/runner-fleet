@@ -50,6 +50,8 @@ type Settings struct {
 	Repositories []Repository
 	// Choices returns the chosen variants, by profile, and whether they are known. Nil means that nothing can be chosen.
 	Choices func() (chosen map[string]policy.Choice, known bool)
+	// Changes returns the settings of the policy that a person changed. Nil means that nothing can be changed.
+	Changes func() map[string]string
 }
 
 // Profile has the variants by name. One without variants has a single one without a name.
@@ -609,6 +611,14 @@ func later(a, b time.Time) time.Time {
 	return b
 }
 
+// rules returns the settings of the policy as they are now, and what is wrong with those that a person changed.
+func (c *Controller) rules() (policy.Settings, map[string]error) {
+	if c.settings.Changes == nil {
+		return c.settings.Policy, nil
+	}
+	return c.settings.Policy.With(c.settings.Changes())
+}
+
 // decide asks the policy and starts what it says. Nothing here waits for the cloud or for GitHub.
 func (c *Controller) decide(ctx context.Context) {
 	c.mu.Lock()
@@ -617,7 +627,8 @@ func (c *Controller) decide(ctx context.Context) {
 		return
 	}
 	now := time.Now()
-	d := policy.Decide(c.settings.Policy, c.state(now))
+	rules, _ := c.rules()
+	d := policy.Decide(rules, c.state(now))
 	for _, a := range d.Stop {
 		v, r := c.runner(a.Runner)
 		r.stopping = true
@@ -659,7 +670,7 @@ func (c *Controller) decide(ctx context.Context) {
 		}
 		if d.Soft[i] > 0 && q.soft == 0 {
 			c.log.Info("wait at the soft limit", "repository", q.repo.Name, "profile", q.profile, "jobs", d.Soft[i],
-				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", c.settings.Policy.SoftMaxVMs, c.settings.Policy.SoftMaxWait))
+				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", rules.SoftMaxVMs, rules.SoftMaxWait))
 		}
 		q.held, q.soft = d.Held[i], d.Soft[i]
 		if q.repo.public {

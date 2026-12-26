@@ -127,11 +127,14 @@
 </section>
 
 <section>
-  <h2>Profiles</h2>
+  <div class="title"><h2>Profiles</h2>{{if .CanSet}}<a href="settings">Change settings</a>{{end}}</div>
+  {{with .Changed}}<p>Changed on this page:
+    {{range $i, $s := .}}{{if $i}}; {{end}}<code>{{.Name}}</code> {{if .Changed}}is <b>{{.Value}}</b>, and {{.Configuration}} in the configuration{{end}}
+      {{- with .Problem}} <span class="bad">▲ what was saved does not count: {{.}}</span>{{end}}{{end}}</p>{{end}}
   {{range .Profiles}}
   <h3>{{.Name}}</h3>
-  <p>A VM goes after {{span .IdleTimeout}} without a job, and gets no new one after {{span .MaxAge}}.
-    {{if .WaitForSlot}}Jobs that would not fill a new VM wait for a slot of the others{{if .Forever}}, however long that takes{{else}} for {{span .WaitForSlot}} at most{{end}}.{{end}}
+  <p>A VM goes after {{plain .IdleTimeout.String}} without a job, and gets no new one after {{span .MaxAge}}.
+    {{if .WaitForSlot}}Jobs that would not fill a new VM wait for a slot of the others{{if .Forever}}, however long that takes{{else}} for {{plain .WaitForSlot.String}} at most{{end}}.{{end}}
     {{if .Default}}Active: <b>{{.Active}}</b>{{if not .Until.IsZero}} for {{$.Ago .Until}} more. Then {{.Default}} again{{end}}.{{end}}</p>
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
   <div class="variants">

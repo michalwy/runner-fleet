@@ -150,6 +150,55 @@ func TestChosenVariant(t *testing.T) {
 	})
 }
 
+// TestChosenSetting starts with a setting that somebody changed, and goes back to the configuration.
+func TestChosenSetting(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status = nil
+	place := choices.File{Path: filepath.Join(t.TempDir(), "choices")}
+	c.Choices = new(config.Choices)
+	c.Choices.File = &struct {
+		Path string `yaml:"path"`
+	}{place.Path}
+	if err := place.Save(t.Context(), choices.Choices{Settings: map[string]string{"profiles.fleet.wait_for_slot": "forever"}}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, google: w.URL + "/compute/v1", tokens: w.Tokens()}
+		ended := make(chan error)
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			ended <- serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler))
+		}()
+		slots := c.Profiles["fleet"].Slots
+		for range slots + 1 {
+			w.GitHub.Queue("test", "fleet", time.Minute)
+		}
+		time.Sleep(2 * time.Minute)
+		if n := len(w.Google.All()); n != 1 {
+			t.Errorf("want one VM of %d slots, because one more job waits for a slot, got %d VMs", slots, n)
+		}
+		if err := os.WriteFile(place.Path, []byte("{}"), 0o600); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(2 * time.Minute) // the file is read every minute
+		if n := len(w.Google.All()); n != 2 {
+			t.Errorf("want a second VM as soon as no job waits for a slot, got %d VMs", n)
+		}
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		for _, m := range w.Google.All() {
+			m.Vanish()
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
 // TestDryRun needs neither Google nor a status page of GitHub's scale sets. What it does with jobs is tested in its package.
 func TestDryRun(t *testing.T) {
 	c, err := config.Load(example)

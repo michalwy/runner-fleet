@@ -24,7 +24,7 @@ func store(c *config.Choices) (choices.Store, error) {
 	return choices.File{Path: c.File.Path}, nil
 }
 
-// keep returns the keeper of the chosen variants, or nil if the configuration has no place for them.
+// keep returns the keeper of the chosen variants and changed settings, or nil if the configuration has no place for them.
 func keep(c *config.Config, changed func(), log *slog.Logger) (*choices.Keeper, error) {
 	if c.Choices == nil {
 		return nil, nil
@@ -39,7 +39,7 @@ func keep(c *config.Config, changed func(), log *slog.Logger) (*choices.Keeper, 
 			variants[name] = choices.Variants{Default: p.DefaultVariant, Names: slices.Sorted(maps.Keys(p.Variants))}
 		}
 	}
-	return choices.NewKeeper(s, variants, changed, log), nil
+	return choices.NewKeeper(s, choices.Rules{Variants: variants, Setting: c.Policy().Change}, changed, log), nil
 }
 
 // chosen returns the choices as the policy wants them.
@@ -47,10 +47,18 @@ func chosen(k *choices.Keeper) func() (map[string]policy.Choice, bool) {
 	return func() (map[string]policy.Choice, bool) {
 		all, known, _ := k.State()
 		result := map[string]policy.Choice{}
-		for profile, c := range all {
+		for profile, c := range all.Profiles {
 			result[profile] = policy.Choice(c)
 		}
 		return result, known
+	}
+}
+
+// changes returns the settings that a person changed. Before they are known, those of the configuration count.
+func changes(k *choices.Keeper) func() map[string]string {
+	return func() map[string]string {
+		all, _, _ := k.State()
+		return all.Settings
 	}
 }
 

@@ -18,8 +18,8 @@ status:
 | `/healthz` | `200` while the program runs, for whatever starts it again. It says nothing about GitHub or the cloud: the metrics do |
 
 **Everybody who reaches the port may read all of it**, names of repositories and jobs included, and there is no encryption. Keep it
-on an internal network, and never open it to the internet. All of it only reads, except the switch between [variants](variants.md), if
-you allow it.
+on an internal network, and never open it to the internet. All of it only reads, except the switch between [variants](variants.md)
+and the form for [settings](settings.md), if you allow them.
 
 Without `status` nothing listens. The log says the same as the page, one JSON line for each decision.
 

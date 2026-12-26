@@ -53,7 +53,7 @@ func (s *Server) switchable(w http.ResponseWriter, profile string) *switchPage {
 	return &switchPage{Now: f.Now, Fleet: f.Name, Profile: f.Profiles[i], Durations: durations}
 }
 
-// change is the only request that changes something. It asks for the password each time, so there is no session that could be stolen.
+// change and set are the only requests that change something. They ask for the password each time, so there is no session that could be stolen.
 func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<14)
 	p := s.switchable(w, r.PostFormValue("profile"))

@@ -156,7 +156,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		return err
 	}
 	if keeper != nil {
-		settings.Choices = chosen(keeper)
+		settings.Choices, settings.Changes = chosen(keeper), changes(keeper)
 	}
 	fleet = controller.New(settings, to.cloud(c, zones), log)
 	if keeper != nil {
@@ -172,7 +172,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 			if server.Password, err = readPassword(c.Status.PasswordFile); err != nil {
 				return err
 			}
-			server.Switch = keeper.Switch
+			server.Switch, server.Set = keeper.Switch, keeper.Set
 		}
 		if p := c.Status.Prometheus; p != nil && to.imagined == nil {
 			server.Prometheus = true

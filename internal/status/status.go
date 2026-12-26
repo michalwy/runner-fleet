@@ -32,6 +32,7 @@ type Fleet struct {
 	// NoVariant is the part of VMHours that is in no variant, because nobody knows of which variant the VMs were.
 	NoVariant     float64   `json:"vm_hours_of_unknown_variant,omitempty"`
 	CloudAnswered time.Time `json:"cloud_answered,omitzero"` // the last list of the VMs
+	Settings      []Setting `json:"changeable_settings,omitempty"`
 	Queues        []Queue   `json:"queues"`
 	Profiles      []Profile `json:"profiles"`
 	VMs           []VM      `json:"vms"`
@@ -48,6 +49,17 @@ type Fleet struct {
 	EndedFrom    time.Time `json:"last_24h_complete_from,omitzero"`
 	EndedProblem string    `json:"last_24h_incomplete_because,omitempty"`
 }
+
+// Setting is one that a person may change while the fleet runs.
+type Setting struct {
+	Name          string `json:"name"`          // where it is in the configuration
+	Value         string `json:"value"`         // that counts
+	Configuration string `json:"configuration"` // what the configuration says
+	Problem       string `json:"problem,omitempty"`
+}
+
+// Changed tells whether a person changed it.
+func (s Setting) Changed() bool { return s.Value != s.Configuration }
 
 // Jobs counts those of all queues.
 func (f Fleet) Jobs() (waiting, running int) {

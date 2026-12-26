@@ -39,7 +39,7 @@ profiles:                        # each has its own VMs, but the limits are for 
     vms:
       - { type: e2-standard-4, zone: europe-west1-b }
 
-# choices:                       # where the variants that somebody chose are kept; only with variants
+# choices:                       # where the variants and settings that somebody chose on the page are kept: docs/variants.md, docs/settings.md
 #   kubernetes: { config_map: runner-fleet-choices }
 
 repositories:                    # private ones only; they share the VMs of a profile
@@ -48,5 +48,5 @@ repositories:                    # private ones only; they share the VMs of a pr
 
 status:                          # status page, /metrics for Prometheus, /mcp for AI assistants, /healthz; without it nothing listens
   listen: ":8080"                # everybody who reaches it may read it, so never open it to the internet
-  # password_file: /run/secrets/switch-password    # lets people switch variants on the page
+  # password_file: /run/secrets/switch-password    # lets people switch variants and change settings on the page; needs choices
   # prometheus: { url: "http://prometheus:9090" }  # so that the charts survive a restart: docs/watching.md

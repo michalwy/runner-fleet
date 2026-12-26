@@ -12,7 +12,7 @@ money, and your workflows go on where they run now.
   more profiles. Without it, the jobs with the name of the profile count, for example those of a fleet that already works.
 - With `status.listen` in the configuration, the [status page](watching.md) shows the imagined fleet and says that it is one. Leave it
   running for some days, and `runner_fleet_vm_hours` tells what such a fleet would use.
-- [Variants](variants.md) can be read, but the page does not switch them.
+- [Variants](variants.md) and changed [settings](settings.md) can be read, but the page does not change them.
 
 To compare many settings with jobs of the past, use [the simulator](simulate.md).
 

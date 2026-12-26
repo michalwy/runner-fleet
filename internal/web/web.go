@@ -34,7 +34,7 @@ func hash(s template.JS) string {
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
-//go:embed page.html switch.html history.html jobs.html log.html style.css
+//go:embed page.html switch.html settings.html history.html jobs.html log.html style.css
 var files embed.FS
 
 // Server answers from copies of the state.
@@ -46,7 +46,9 @@ type Server struct {
 
 	// Switch chooses a variant of a profile until a time, or, with zero, until somebody changes it. Without it the page only reads.
 	Switch func(ctx context.Context, profile, variant string, until time.Time) error
-	// Password is what a person must know to switch.
+	// Set changes settings while the fleet runs. An empty value goes back to the configuration. Without it the page only shows them.
+	Set func(ctx context.Context, values map[string]string) error
+	// Password is what a person must know for both.
 	Password string
 	// Prometheus says that the history does not end at the start of the controller.
 	Prometheus bool
@@ -58,13 +60,15 @@ type Server struct {
 // New returns a server for a fleet. The log is where it reads the last decisions and the errors.
 func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 	s := &Server{fleet: fleet, log: log, mux: http.NewServeMux()}
-	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html", "switch.html", "history.html", "jobs.html", "log.html"))
+	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html", "switch.html", "settings.html", "history.html", "jobs.html", "log.html"))
 	s.mux.HandleFunc("GET /{$}", s.overview)
 	s.mux.HandleFunc("GET /history", s.history)
 	s.mux.HandleFunc("GET /jobs", s.jobs)
 	s.mux.HandleFunc("GET /log", s.decisions)
 	s.mux.HandleFunc("GET /switch", s.form)
 	s.mux.Handle("POST /switch", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.change)))
+	s.mux.HandleFunc("GET /settings", s.settings)
+	s.mux.Handle("POST /settings", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.set)))
 	s.mux.Handle("GET /style.css", http.FileServerFS(files))
 	s.mux.HandleFunc("GET /metrics", s.metrics)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })

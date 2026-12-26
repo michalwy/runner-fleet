@@ -37,7 +37,7 @@ status:
 
 The page asks for the password with each switch, so there is no session and nothing to sign out from. It is in a file of its own, at least
 12 characters long, for example from `openssl rand -base64 24`. Without `password_file` the page only reads. After a wrong password
-nobody can switch for two seconds.
+nobody can switch for two seconds. The same password lets people [change settings](settings.md).
 
 The page has no encryption. If others can listen on your network, put a proxy with TLS in front of it.
 
