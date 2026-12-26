@@ -66,9 +66,16 @@ type VM struct {
 // Orders are everything that the agent should know, always complete: the last ones win. They are also the memory of the
 // controller, which reads them back after a restart.
 type Orders struct {
-	Seq       int64    `json:"seq"`        // never used twice
-	JobMemory int64    `json:"job_memory"` // bytes for each runner
-	Runners   []Runner `json:"runners"`
+	Seq     int64     `json:"seq"` // never used twice
+	Limits  JobLimits `json:"limits"`
+	Runners []Runner  `json:"runners"`
+}
+
+// JobLimits are what each runner may use, in bytes.
+type JobLimits struct {
+	Memory int64 `json:"memory"`
+	// DockerMemory is the part of the memory that holds the data of the job's Docker. With 0 the data is on the disk of the VM.
+	DockerMemory int64 `json:"docker_memory,omitempty"`
 }
 
 // Runner is one that should exist. The agent starts it once, and stops it when it is not in the orders any more.

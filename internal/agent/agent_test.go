@@ -61,7 +61,7 @@ func newBench(t *testing.T) *bench {
 		b.restart = func() { stop(); stop = run() }
 		close(booted)
 	}
-	b.orders = cloud.Orders{Seq: 1, JobMemory: 1 << 30}
+	b.orders = cloud.Orders{Seq: 1, Limits: cloud.JobLimits{Memory: 1 << 30}}
 	err = b.cloud.Create(t.Context(), cloud.Spec{
 		Name: b.vm.Name, MaxRunTime: 10 * time.Hour, Orders: b.orders, Machine: cloud.Machine{Type: "e2-standard-4", Zone: b.vm.Zone},
 	})

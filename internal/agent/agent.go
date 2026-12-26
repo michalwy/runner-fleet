@@ -37,7 +37,7 @@ type Runtime interface {
 	Prepare(ctx context.Context) error
 	// List names the containers that exist, also after a restart of the agent.
 	List(ctx context.Context) ([]string, error)
-	Start(ctx context.Context, r cloud.Runner, memory int64) error
+	Start(ctx context.Context, r cloud.Runner, limits cloud.JobLimits) error
 	// Watch returns when the runner has ended. It calls busy when the runner has got its job, also if that was long ago.
 	Watch(ctx context.Context, name string, busy func()) error
 	// Interrupt lets a runner say goodbye to GitHub.
@@ -185,7 +185,7 @@ func (a *Agent) follow(ctx context.Context, o cloud.Orders) {
 		a.starting[r.Name] = started
 		a.watchers.Go(func() {
 			a.log.Info("runner starts", "runner", r.Name)
-			err := a.runtime.Start(ctx, r, o.JobMemory)
+			err := a.runtime.Start(ctx, r, o.Limits)
 			close(started)
 			if err != nil {
 				a.ended(ctx, r.Name, err)

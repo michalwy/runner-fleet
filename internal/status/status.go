@@ -86,12 +86,13 @@ func (w *Waits) Add(d time.Duration) {
 
 // Profile is one kind of runner.
 type Profile struct {
-	Name        string        `json:"name"`
-	Slots       int           `json:"slots_per_vm"`
-	JobMemory   int64         `json:"job_memory_bytes"`
-	IdleTimeout time.Duration `json:"-"`
-	MaxAge      time.Duration `json:"-"`
-	Candidates  []Candidate   `json:"candidates"`
+	Name         string        `json:"name"`
+	Slots        int           `json:"slots_per_vm"`
+	JobMemory    int64         `json:"job_memory_bytes"`
+	DockerMemory int64         `json:"docker_memory_bytes,omitempty"` // part of JobMemory; 0: Docker's data is on the disk
+	IdleTimeout  time.Duration `json:"-"`
+	MaxAge       time.Duration `json:"-"`
+	Candidates   []Candidate   `json:"candidates"`
 }
 
 // Candidate is one way to create a VM.

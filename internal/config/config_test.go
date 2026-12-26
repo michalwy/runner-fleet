@@ -60,6 +60,8 @@ func TestRefused(t *testing.T) {
 		{"slots: 2", "slots: 0", "profiles.fleet.slots"},
 		{"job_memory: 6g", "job_memory: 6", "not a size"},
 		{"job_memory: 6g", "job_memory: 100m", "profiles.fleet.job_memory"},
+		{"# docker_memory: 4g", "docker_memory: 6g", "profiles.fleet.docker_memory"},
+		{"# docker_memory: 4g", "docker_memory: 1m", "profiles.fleet.docker_memory"},
 		{"idle_timeout: 5m", "idle_timeout: 5", "not a duration"},
 		{"idle_timeout: 5m", "idle_timeout: -5m", "profiles.fleet.idle_timeout"},
 		{"max_age: 12h", "max_age: 1000h", "profiles.fleet.max_age"},

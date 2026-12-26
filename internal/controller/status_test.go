@@ -47,7 +47,7 @@ func TestStatus(t *testing.T) {
 			t.Errorf("after a restart: %+v", s)
 		}
 
-		f.world.Google.All[0].Vanish()
+		f.world.Google.All()[0].Vanish()
 		time.Sleep(2 * time.Minute)
 		if q := f.status().Queues[0]; q.Totals.Lost == 0 || q.Missing != q.Totals.Lost {
 			t.Errorf("after a loss: %+v", q)

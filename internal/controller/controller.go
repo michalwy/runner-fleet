@@ -39,7 +39,7 @@ type Settings struct {
 	Repository string
 	Profile    string
 	Policy     policy.Settings
-	JobMemory  int64
+	Limits     cloud.JobLimits
 	Machines   []cloud.Machine // the candidates, in order
 }
 

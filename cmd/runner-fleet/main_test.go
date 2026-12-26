@@ -66,10 +66,10 @@ func TestServe(t *testing.T) {
 		if err := serve(ctx); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("ended with %v", err)
 		}
-		if len(w.Google.All) != 1 {
-			t.Fatalf("%d VMs, want 1", len(w.Google.All))
+		if len(w.Google.All()) != 1 {
+			t.Fatalf("%d VMs, want 1", len(w.Google.All()))
 		}
-		m := w.Google.All[0]
+		m := w.Google.All()[0]
 		if m.Type != "n4d-standard-4" || m.Zone != "europe-west1-b" || !m.Spot || !strings.HasPrefix(m.Name, "example-") {
 			t.Errorf("a wrong VM: %+v", m)
 		}

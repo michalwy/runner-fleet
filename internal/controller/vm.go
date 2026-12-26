@@ -113,7 +113,7 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	err := c.cloud.Create(call, cloud.Spec{
 		Name: v.Name, Profile: c.settings.Profile, Machine: m,
 		MaxRunTime: c.settings.Policy.MaxAge + jobTime,
-		Orders:     cloud.Orders{JobMemory: c.settings.JobMemory},
+		Orders:     cloud.Orders{Limits: c.settings.Limits},
 	})
 	if err == nil {
 		c.mu.Lock()
@@ -242,7 +242,7 @@ func (c *Controller) send(ctx context.Context, v *vm) error {
 	c.mu.Lock()
 	v.changed = false
 	v.seq++ // also after a failure: the call may have arrived
-	orders := cloud.Orders{Seq: v.seq, JobMemory: c.settings.JobMemory}
+	orders := cloud.Orders{Seq: v.seq, Limits: c.settings.Limits}
 	for _, r := range v.runners {
 		if r.ID != 0 {
 			orders.Runners = append(orders.Runners, r.Runner)

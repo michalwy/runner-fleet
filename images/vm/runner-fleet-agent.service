@@ -1,10 +1,11 @@
 [Unit]
 Description=Agent of runner-fleet
-Requires=docker.service sysbox.service
+Wants=docker.service sysbox.service network-online.target
 After=docker.service sysbox.service network-online.target
-Wants=network-online.target
 
 [Service]
+# A part of Sysbox sometimes hangs when it starts. With Requires= the agent would then never start; this way both are tried again.
+ExecStartPre=/usr/bin/systemctl start sysbox.service docker.service
 ExecStart=/usr/local/bin/runner-fleet-agent
 Restart=always
 RestartSec=2

@@ -52,7 +52,7 @@ func (c *Controller) Status() status.Fleet {
 	q.Totals.Finished = maps.Clone(q.Totals.Finished)
 	f.Queues = append(f.Queues, q)
 	p := status.Profile{
-		Name: s.Profile, Slots: s.Policy.Slots, JobMemory: s.JobMemory, IdleTimeout: s.Policy.IdleTimeout, MaxAge: s.Policy.MaxAge,
+		Name: s.Profile, Slots: s.Policy.Slots, JobMemory: s.Limits.Memory, DockerMemory: s.Limits.DockerMemory, IdleTimeout: s.Policy.IdleTimeout, MaxAge: s.Policy.MaxAge,
 	}
 	for i, m := range s.Machines {
 		candidate := status.Candidate{Machine: status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}}

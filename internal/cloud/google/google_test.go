@@ -22,7 +22,7 @@ func provider(w *pretend.World, fleet string) *google.Google {
 
 func spec(name string) cloud.Spec {
 	return cloud.Spec{
-		Name: name, Profile: "fleet", MaxRunTime: 2 * time.Hour, Orders: cloud.Orders{Seq: 1, JobMemory: 6 << 30},
+		Name: name, Profile: "fleet", MaxRunTime: 2 * time.Hour, Orders: cloud.Orders{Seq: 1, Limits: cloud.JobLimits{Memory: 6 << 30, DockerMemory: 4 << 30}},
 		Machine: cloud.Machine{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
 	}
 }
@@ -46,7 +46,7 @@ func TestLifeOfAVM(t *testing.T) {
 			t.Errorf("read wrongly: %+v", vm)
 		}
 
-		orders := cloud.Orders{Seq: 2, JobMemory: 6 << 30, Runners: []cloud.Runner{{Name: "example-1-a", ID: 5, Config: "abc", Started: time.Now().UTC()}}}
+		orders := cloud.Orders{Seq: 2, Limits: cloud.JobLimits{Memory: 6 << 30, DockerMemory: 4 << 30}, Runners: []cloud.Runner{{Name: "example-1-a", ID: 5, Config: "abc", Started: time.Now().UTC()}}}
 		if err := g.Send(ctx, vm.Ref, orders); err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func TestRequest(t *testing.T) {
 		if err := provider(w, "example").Create(t.Context(), spec("example-1")); err != nil {
 			t.Fatal(err)
 		}
-		m := w.Google.All[0]
+		m := w.Google.All()[0]
 		if _, ok := m.Body["serviceAccounts"]; ok {
 			t.Error("the VM has a cloud identity")
 		}

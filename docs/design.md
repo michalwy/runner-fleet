@@ -1,7 +1,7 @@
 # runner-fleet: design
 
-Status: **draft**. Milestone 1 is built, but has not run on a real VM. Milestone 0 tried the assumptions with a real repository and a real VM; section 10
-has the measurements. A point marked *to verify* is still an assumption.
+Status: **draft**. Milestone 1 is built, but has not run on a real VM. Milestones 2 and 3 are being built. Milestone 0 tried the
+assumptions with a real repository and a real VM; section 10 has the measurements. A point marked *to verify* is still an assumption.
 
 ## 1. What it is
 
@@ -128,6 +128,11 @@ What makes these rules safe:
 **Slots, not CPUs, in the first version.** A profile says how many jobs fit on its VM. Each job has a memory limit and may
 use all CPUs that are free.
 
+**Docker's data in memory, if wanted.** Installing packages and unpacking images write many small files, and disks that are reached
+over the network are slow at that. With `docker_memory` the images and containers of a job's own Docker live in memory instead, up to
+that size. It is a part of the job's memory limit, so `job_memory` must be large enough for both. When it is full, the job gets "no
+space left on device". The checkout and everything else outside of Docker stay on the disk.
+
 ### Where to create a VM
 
 A profile lists candidates in order: machine type, zone, Spot or ordinary. If the cloud has no capacity, the next one is
@@ -235,6 +240,7 @@ profiles:
   fleet-release:               # without variants
     slots: 1
     job_memory: 12g
+    docker_memory: 6g          # part of job_memory; without it Docker's data is on the disk
     idle_timeout: 2m
     vms:
       - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
@@ -433,15 +439,18 @@ One private repository of a personal account, one e2-medium in Belgium, scale se
 
 ## 11. Milestones
 
-Each one ends with something that can be shown.
+Each one ends with something that can be shown. Milestones 2 and 3 are built at the same time, and neither waits for experience with
+real VMs. What a real fleet shows is fixed when it shows.
 
 0. **Try the assumptions.** *Done, December 2026.* A throwaway program and one VM: the scale set client with a repository of a
    personal account, how long GitHub waits for a runner, the delay of the mailbox, repeating one job. The results are in section 10.
-1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
-   restart, falling back to other candidates. Policy tests, simulator, isolation tests. *Done when* a real repository has used it for a week without a VM left behind.
-2. **Losses and releases.** Repeating lost jobs, several profiles.
-3. **Several repositories.** Sharing, priorities, metrics, status page, variants and their store, MCP server, dry run, documentation for others, first tagged release.
-4. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
+1. **Smallest useful version.** *Built, December 2026.* One repository, one profile, Google, Spot or not: scale up from zero, pack,
+   reuse, delete, limits, restart, falling back to other candidates. Policy tests, simulator, isolation tests.
+2. **Several repositories and lost jobs.** Several repositories with sharing and priorities, several profiles, repeating lost jobs.
+   *Done when* the tests with random trouble pass for a fleet of several repositories and every lost job gets its result.
+3. **Watching and switching.** Metrics, status page, variants and their store, MCP server, dry run, documentation for others.
+4. **First tagged release.** Only after a real repository has used it on real VMs and no VM was left behind.
+5. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
 
