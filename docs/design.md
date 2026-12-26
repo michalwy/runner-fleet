@@ -317,3 +317,4 @@ Each one ends with something that can be shown.
    keeps the REST fallback as an idea.
 2. Does Sysbox run everything that real workflows do, on the newest Ubuntu it supports?
 3. How does somebody else get the VM image: a build script for their own project (planned), or a public image?
+4. How does the controller still know which jobs were lost when it restarts before it repeated them? It has no database (section 4).
