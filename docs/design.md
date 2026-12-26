@@ -255,7 +255,7 @@ variant, so VMs that were deleted before the start are in the total and not in t
   state from the cloud and from GitHub after a restart. The only thing it stores is the chosen variant (section 5), which is a
   wish of a person and can be read nowhere else. The orders in the VM's metadata name its runners.
 - A VM whose creation failed for any reason but missing capacity may exist all the same. The controller deletes it, and counts it
-  until it is missing in the cloud's list.
+  until it is missing in the cloud's list. The controller asks for that list every 30 seconds, and every 10 after an order to delete.
 - A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
 - Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us: `max_age` and
   6 hours, which is how long a job may take by GitHub's default.
@@ -441,6 +441,8 @@ second provider.
 - **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
   the active variant of each profile and until when, VMs that are still drained after a switch, the VM hours of each variant in the last 24 hours, and whether the VM hours are complete. Everybody who reaches
   the port may read it.
+- **The page is for one look:** jobs and VMs first, side by side on a wide screen. Charts, decisions and definitions are below. A VM that is
+  broken or goes says why and since when.
 - **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours. The history is in memory. Still no
   database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
   That is for the page only. No decision depends on Prometheus, and nothing waits for it.

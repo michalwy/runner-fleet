@@ -91,7 +91,8 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
 		"There are 2 VMs, and max_vms is 2.", "not tried until 12:04:00 UTC", "3 jobs without a runner", "12.3 <small>of 100",
-		"Active: <b>fast</b> until Tue 1 Dec, 14:30 UTC, for 2h 30m more. Then cheap again", "gets no new job: variant fast is active",
+		"Active: <b>fast</b> until Tue 1 Dec, 14:30 UTC, for 2h 30m more. Then cheap again", "Gets no new job: variant fast is active",
+		`Active for fleet</h2><p>fast <small>for 2h 30m more`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
@@ -161,7 +162,7 @@ func TestIncompleteHours(t *testing.T) {
 		return status.Fleet{Name: "example", Now: now, VMHours: 12, MaxVMHours: 40, AssumedHours: 30.5, HoursProblem: "The cloud forgot them."}
 	})
 	_, page := get(t, h, "/")
-	for _, want := range []string{`title="The cloud forgot them.">▲ incomplete, 30.5 more assumed`, "30.5 more are assumed"} {
+	for _, want := range []string{`title="The cloud forgot them.">▲ incomplete, +30.5 assumed`, "30.5 more are assumed"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}

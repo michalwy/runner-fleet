@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decisions and news · {{.Name}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="full">
+<header>
+  <h1>Decisions and news</h1>
+  <p><a href="./">Back to {{.Name}}</a></p>
+</header>
+<main>
+<section>
+  <p class="quiet">The last {{len .Log}} lines of the log, the newest first. Older ones are only where the output of the controller goes.</p>
+  {{template "log" .Log}}
+</section>
+</main>
+</body>
+</html>

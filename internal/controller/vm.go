@@ -42,6 +42,8 @@ type vm struct {
 	exists    time.Time // since when it must be in the cloud's list; zero while it is created
 	span      *policy.Span
 	phase     policy.Phase
+	why       string       // it is broken or deleted
+	since     time.Time    // of that
 	before    policy.Phase // the phase before Deleting, if GitHub refuses to let a runner go
 	guarded   bool         // no runner of it can get a job any more, so it may be deleted
 	gone      bool
@@ -77,6 +79,11 @@ func newVM(ref cloud.Ref, profile, variant string, created time.Time) *vm {
 		Ref: ref, profile: profile, variant: variant, created: created, idleSince: created, bell: make(chan struct{}, 1),
 		span: &policy.Span{VM: ref.Name, Profile: profile, Variant: variant, From: created},
 	}
+}
+
+// turn notes that the VM is broken or goes, and why.
+func (v *vm) turn(to policy.Phase, why string) {
+	v.phase, v.why, v.since = to, why, time.Now()
 }
 
 func (v *vm) wake() {
@@ -156,7 +163,7 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	level("VM not created", "vm", v.Name, "error", err)
 	c.mu.Lock()
 	c.block(v.candidate, err.Error())
-	v.phase = policy.Deleting
+	v.turn(policy.Deleting, "its creation failed: "+err.Error())
 	c.mu.Unlock()
 	for {
 		err := c.cloud.Delete(ctx, v.Ref)
@@ -318,7 +325,7 @@ func (c *Controller) report(ctx context.Context, v *vm) error {
 	}
 	if v.phase == policy.Ready && !v.unanswered.IsZero() && time.Since(v.unanswered) > answerTime {
 		c.log.Error("the agent does not answer", "vm", v.Name)
-		v.phase = policy.Broken
+		v.turn(policy.Broken, "the agent does not answer")
 	}
 	c.tell()
 	return nil
@@ -355,7 +362,7 @@ func (c *Controller) take(v *vm, r *cloud.Report) {
 			reason = "the cloud takes it back"
 		}
 		c.log.Error("the VM gets no more jobs", "vm", v.Name, "reason", reason)
-		v.phase = policy.Broken
+		v.turn(policy.Broken, reason)
 	}
 }
 
