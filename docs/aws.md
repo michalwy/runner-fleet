@@ -1,7 +1,7 @@
 # A fleet at AWS
 
-**Not tried at the real AWS yet.** All of this has only been tested against a pretended one, so begin with one small VM and look at the EC2 console.
-What a first try has to show is at the end of [section 6a of the design](design.md#6a-aws-and-two-clouds-at-once).
+This was tried once at the real AWS, in December 2026, with the permissions, the image and the settings that are written here: [what it showed](design.md#the-first-try-at-aws).
+It has not been in long use yet, so begin with a small `max_vms` and look at the EC2 console.
 
 AWS works beside Google or instead of it. This page is about what is different at AWS; the GitHub App, the controller and the rest are in
 [Setting up a fleet](setup.md). In all examples the fleet is called `example`, the account is `123456789012` and the region is `eu-central-1`.
@@ -9,7 +9,8 @@ AWS works beside Google or instead of it. This page is about what is different a
 ## What it costs besides the VMs
 
 Each VM has a public address and a disk, and AWS charges for both. The orders and reports of the VMs are small objects in S3, whose requests cost far
-below a cent per VM and hour. The image is a snapshot, in each region in which you keep it. A VM that is gone leaves nothing behind.
+below a cent per VM and hour. The image is a snapshot, in each region in which you keep it. A VM that is gone leaves only
+its schedule in EventBridge, which ends by itself at the time when it would have ended the VM: `max_age` and 6 hours after the start. It costs practically nothing.
 
 ## 1. Network and quota
 
@@ -186,6 +187,35 @@ Do not limit `s3:ListBucket` to a prefix. S3 says that an object does not exist 
   volumes:
     - name: aws
       projected: { sources: [{ serviceAccountToken: { audience: sts.amazonaws.com, path: token, expirationSeconds: 3600 } }] }
+  ```
+
+- **With an identity at Google,** such as a service account that belongs to the pod or the VM: AWS knows Google as an issuer, so nothing has to be registered.
+  Google's metadata server gives out an identity token for the audience `sts.amazonaws.com`, and that is the web identity. The trust policy names
+  the service account by its number (`uniqueId`), as `aud` too, because AWS takes that from the field `azp` of these tokens and calls the audience `oaud`:
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Effect": "Allow", "Action": "sts:AssumeRoleWithWebIdentity",
+      "Principal": { "Federated": "accounts.google.com" },
+      "Condition": { "StringEquals": {
+        "accounts.google.com:oaud": "sts.amazonaws.com",
+        "accounts.google.com:aud": "123456789012345678901", "accounts.google.com:sub": "123456789012345678901"
+      } }
+    }]
+  }
+  ```
+
+  The token is valid for an hour, so a second container of the pod has to write it into a shared directory again and again. The two variables are
+  the same as above. The controller need not wait for the first token.
+
+  ```bash
+  while true; do
+    curl -sSf -H 'Metadata-Flavor: Google' -o /aws/new \
+      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=sts.amazonaws.com&format=full' &&
+      mv /aws/new /aws/token && sleep 1800 || sleep 5
+  done
   ```
 
 - **At AWS:** the role of the VM, the task or the pod.

@@ -598,8 +598,7 @@ first local disk is used, and without one, or if it does not work, everything is
 **Libraries.** The provider uses AWS's own library for Go. Signing, finding short-lived keys and repeating calls are easy to get wrong, and we cannot try
 them in CI.
 
-*To verify with the first real VM:* that the role reaches only its own mailbox, how long an order takes, the time until a VM is ready (the disk of a new VM is filled
-from the image while it is read), the reasons EC2 gives for a VM that was taken back, and that the schedule terminates a VM.
+What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
 
 ## 7. Security
 
@@ -745,6 +744,32 @@ One job on one new Spot VM, December 2026.
 | Our part of these 10 seconds | On a machine of CI with nothing in memory: container 0.5 seconds, its Docker 0.6, the runner's program 0.3. The order itself takes about 2. The rest is the runner that connects to GitHub and gets its job |
 | End | The job succeeded, and the VM was deleted after its idle time |
 
+### The first try at AWS
+
+A separate controller and a few small Spot VMs, December 2026.
+
+| Question | Answer |
+|---|---|
+| Permissions of [docs/aws.md](aws.md) | Enough for all of this. The role of a VM reaches only its own mailbox |
+| `build-aws.sh` and its image | Work |
+| Web identity | A token from Google's metadata server is accepted: the controller needs no stored key |
+| VM ready, from the request | About as fast as at Google, or a little slower |
+| First job on a new VM, from the order to its runner | Several times slower than the next job on the same VM. See below |
+| Isolation from the metadata service | Works |
+| AWS takes a Spot VM back | The controller knows it well before the end, and the job is started again on a new VM in another zone. Its end was not waited for |
+| The schedule | Terminates its VM some seconds after its time |
+| Reason that EC2 gives for a VM that was taken back | Not seen: the controller deleted the VM a moment before AWS did, so it says that the user did it |
+
+**Not tried yet:** local disks, more than one region, on-demand VMs, and a real lack of capacity.
+
+**The slow first job** is most likely the disk, but we have not measured that by itself. The disk of a new VM is filled from the image only when a part of it is read for the first time,
+and [AWS says](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html) that such reads are slow. The start of a container reads a lot: the job
+image, the runner and its Docker. Nothing is pulled from a registry. At Google the first job did not wait like that. Possible later, with the next image: read
+these files while the VM starts.
+
+**The schedule outlives its VM** when the controller deletes the VM earlier, which is the usual case. That is intended: it ends by itself at its time, asks EC2 to terminate a VM
+that is gone, and does no harm. Deleting it would need one more permission.
+
 ## 11. Milestones
 
 Each one ends with something that can be shown. Milestones 2 and 3 are built at the same time, and neither waits for experience with
@@ -758,8 +783,7 @@ real VMs. What a real fleet shows is fixed when it shows.
    *Done when* the tests with random trouble pass for a fleet of several repositories and every lost job gets its result.
 3. **Watching and switching.** Metrics, status page, variants and their store, MCP server, dry run, documentation for others.
 4. **First tagged release.** Only after a real repository has used it on real VMs and no VM was left behind.
-5. **A second cloud: AWS** (section 6a). *Being built.* *Done when* the tests with random trouble pass for a fleet in both clouds; real VMs are tried
-   by hand after that.
+5. **A second cloud: AWS** (section 6a). *Built and tried once with real VMs, December 2026.*
 6. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
