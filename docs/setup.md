@@ -25,7 +25,9 @@ Take a project for this alone: the controller may delete VMs in it.
                                     compute.subnetworks.useExternalIp     compute.zoneOperations.list
   ```
 
-  The last one only finds jobs that were lost with a Spot VM around a restart of the controller. Without it they are not repeated.
+  With the last one the controller learns after a restart which VMs there were before. Without it, jobs that were lost with a Spot VM around
+  a restart are not repeated, and the VM hours of the day are only guessed: no new VM for 10 minutes after each start, and then
+  only about as many as the daily limit allows on average, until the controller has run for a day.
 
   The VMs themselves have no service account.
 - A quota that fits `max_vms`, and a budget alert. The limits of runner-fleet do not replace it.

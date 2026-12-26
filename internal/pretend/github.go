@@ -44,6 +44,7 @@ type set struct {
 	id       int64
 	repo     string
 	name     string
+	created  time.Time
 	session  string
 	polled   time.Time
 	capacity int
@@ -512,15 +513,15 @@ func (g *GitHub) Handler() http.Handler {
 		list := []any{}
 		for _, s := range g.sets {
 			if s.repo == name(r) {
-				list = append(list, map[string]any{"id": s.id, "name": s.name})
+				list = append(list, map[string]any{"id": s.id, "name": s.name, "createdOn": s.created})
 			}
 		}
 		return 200, map[string]any{"count": len(list), "value": list}
 	})
 	answer("POST "+sets, func(r *http.Request) (int, any) {
-		s := &set{id: g.id(), repo: name(r), name: read[scaleset.RunnerScaleSet](r).Name}
+		s := &set{id: g.id(), repo: name(r), name: read[scaleset.RunnerScaleSet](r).Name, created: time.Now()}
 		g.sets[s.id] = s
-		return 200, map[string]any{"id": s.id, "name": s.name}
+		return 200, map[string]any{"id": s.id, "name": s.name, "createdOn": s.created}
 	})
 	answer("POST "+sets+"/{set}/sessions", func(r *http.Request) (int, any) {
 		s := g.sets[number(r, "set")]

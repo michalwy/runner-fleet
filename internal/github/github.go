@@ -123,6 +123,7 @@ type ScaleSet struct {
 	log    *slog.Logger
 	name   string
 	id     int
+	born   time.Time
 
 	mu       sync.Mutex
 	capacity int
@@ -137,6 +138,9 @@ func (s *ScaleSet) Answered() time.Time {
 	return s.answered
 }
 
+// Created is when the scale set was created, or zero if GitHub did not say it.
+func (s *ScaleSet) Created() time.Time { return s.born }
+
 // ScaleSet finds a scale set by its name, which is the label in runs-on, or creates it.
 func (r *Repository) ScaleSet(ctx context.Context, name string) (*ScaleSet, error) {
 	all, err := r.client.ListRunnerScaleSets(ctx, runnerGroup)
@@ -146,7 +150,7 @@ func (r *Repository) ScaleSet(ctx context.Context, name string) (*ScaleSet, erro
 	s := &ScaleSet{client: r.client, name: name, log: r.log}
 	for _, old := range all {
 		if old.Name == name {
-			s.id = old.ID
+			s.id, s.born = old.ID, old.CreatedOn
 			return s, nil
 		}
 	}
@@ -156,7 +160,7 @@ func (r *Repository) ScaleSet(ctx context.Context, name string) (*ScaleSet, erro
 	if err != nil {
 		return nil, fmt.Errorf("create scale set %s of %s: %w", name, r.name, err)
 	}
-	s.id = created.ID
+	s.id, s.born = created.ID, created.CreatedOn
 	return s, nil
 }
 

@@ -21,6 +21,7 @@
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
   <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small></p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
 </section>
+{{with .HoursProblem}}<p class="notice">The VM hours are incomplete. {{.}} {{hours $.AssumedHours}} hours are assumed for that time. They count for the limit, and become fewer as the time passes.</p>{{end}}
 
 {{with .Obstacles}}
 <section>

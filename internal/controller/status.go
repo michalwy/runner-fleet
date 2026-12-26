@@ -37,6 +37,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	f := status.Fleet{
 		Name: s.Fleet, Now: now, Active: c.leads() && c.listed, CloudAnswered: c.cloudAnswered,
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
+		AssumedHours: known.AssumedHours, HoursProblem: c.pastProblem(now),
 	}
 	drained := policy.Drained(s.Policy, known)
 	busy := map[*queue]int{}

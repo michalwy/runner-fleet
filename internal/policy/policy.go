@@ -70,6 +70,8 @@ type State struct {
 	VMs    []VM
 	// VMHours of the last 24 hours, of living and of deleted VMs.
 	VMHours float64
+	// AssumedHours stand for a part of these 24 hours of which nobody knows which VMs existed. They count for the limit too.
+	AssumedHours float64
 	// Candidates of all profiles. Those of one variant are tried in this order.
 	Candidates []Candidate
 	// Choices of variants, by profile. If they are not known, the default is active, but no VM goes because of its variant.
@@ -228,7 +230,7 @@ type plan struct {
 
 func newPlan(s Settings, now State) *plan {
 	p := &plan{
-		settings: s, now: now, demands: demands(now), underLimit: now.VMHours < s.MaxVMHours,
+		settings: s, now: now, demands: demands(now), underLimit: now.VMHours+now.AssumedHours < s.MaxVMHours,
 		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
 		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
 		active: map[string]string{}, slots: map[string]int{},
@@ -578,6 +580,7 @@ func (p *plan) capacity(q int) int {
 
 // Span is the life of one VM. Until is zero while it lives.
 type Span struct {
+	VM               string
 	Profile, Variant string
 	From, Until      time.Time
 }
@@ -596,4 +599,10 @@ func Hours(spans []Span, now time.Time) float64 {
 		sum += max(0, until.Sub(from))
 	}
 	return sum.Hours()
+}
+
+// Assumed is what counts for a time of which nobody knows which VMs existed: as if the limit had been used up evenly. So it becomes less
+// as that time passes out of the last 24 hours, and the fleet never stops for good.
+func Assumed(s Settings, from, until, now time.Time) float64 {
+	return s.MaxVMHours / 24 * Hours([]Span{{From: from, Until: until}}, now)
 }

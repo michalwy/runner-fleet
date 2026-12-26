@@ -21,6 +21,9 @@ type Provider interface {
 	Report(ctx context.Context, vm Ref) (*Report, error)
 	// Taken names the VMs that the cloud took back since then, and when. There may be some of other fleets.
 	Taken(ctx context.Context, since time.Time) (map[string]time.Time, error)
+	// Lives returns the VMs that were created or deleted, by name, also those that are gone. There may be some of other fleets. The cloud
+	// forgets old ones: only what happened after since is complete.
+	Lives(ctx context.Context) (lives map[string]Life, since time.Time, err error)
 }
 
 var (
@@ -36,6 +39,9 @@ var (
 type Ref struct{ Zone, Name string }
 
 func (r Ref) String() string { return r.Zone + "/" + r.Name }
+
+// Life is when a VM existed. A zero time means that the cloud does not know it, or that the VM still exists.
+type Life struct{ From, Until time.Time }
 
 // Machine is what a candidate of a profile asks for.
 type Machine struct {

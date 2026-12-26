@@ -75,7 +75,7 @@ type runner struct {
 func newVM(ref cloud.Ref, profile, variant string, created time.Time) *vm {
 	return &vm{
 		Ref: ref, profile: profile, variant: variant, created: created, idleSince: created, bell: make(chan struct{}, 1),
-		span: &policy.Span{Profile: profile, Variant: variant, From: created},
+		span: &policy.Span{VM: ref.Name, Profile: profile, Variant: variant, From: created},
 	}
 }
 

@@ -155,3 +155,21 @@ func TestMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestIncompleteHours(t *testing.T) {
+	h := server(func() status.Fleet {
+		return status.Fleet{Name: "example", Now: now, VMHours: 12, MaxVMHours: 40, AssumedHours: 30.5, HoursProblem: "The cloud forgot them."}
+	})
+	_, page := get(t, h, "/")
+	for _, want := range []string{"The VM hours are incomplete. The cloud forgot them. 30.5 hours are assumed", "30.5 more are assumed"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if _, text := get(t, h, "/metrics"); !strings.Contains(text, "runner_fleet_vm_hours_assumed 30.5\n") {
+		t.Error("the metrics lack the assumed hours")
+	}
+	if _, page := get(t, server(fleet), "/"); strings.Contains(page, "incomplete") {
+		t.Error("complete hours are called incomplete")
+	}
+}

@@ -40,6 +40,7 @@ func TestDecide(t *testing.T) {
 		Wanted, Lost int
 		VMs          []VM
 		VMHours      float64
+		Assumed      float64
 		Blocked      []time.Time
 	}
 	type want struct {
@@ -90,6 +91,7 @@ func TestDecide(t *testing.T) {
 		{"no candidate", state{Wanted: 1, Blocked: []time.Time{noon.Add(time.Second)}}, want{capacity: 8}},
 		{"a lost job needs no runner", state{Wanted: 2, Lost: 1, VMs: []VM{machine("a", Ready, hour, busy)}}, want{capacity: 9}},
 		{"daily limit without a VM", state{Wanted: 3, VMHours: 100}, want{capacity: 0}},
+		{"daily limit with assumed hours", state{Wanted: 3, VMHours: 40, Assumed: 60}, want{capacity: 0}},
 		{"daily limit: what exists is used", state{Wanted: 9, VMHours: 100, VMs: []VM{
 			machine("a", Ready, hour, busy), machine("b", Starting, 0), machine("c", Ready, 12*hour, busy), machine("d", Deleting, hour),
 		}}, want{start: []string{"a"}, capacity: 5}},
@@ -99,7 +101,7 @@ func TestDecide(t *testing.T) {
 			if s.Blocked == nil {
 				s.Blocked = make([]time.Time, 2)
 			}
-			now := State{Now: noon, VMHours: s.VMHours, VMs: s.VMs, Queues: []Queue{{Profile: "fleet", Wanted: s.Wanted, Lost: s.Lost}}}
+			now := State{Now: noon, VMHours: s.VMHours, AssumedHours: s.Assumed, VMs: s.VMs, Queues: []Queue{{Profile: "fleet", Wanted: s.Wanted, Lost: s.Lost}}}
 			for i, until := range s.Blocked {
 				now.Candidates = append(now.Candidates, Candidate{ID: CandidateID{Profile: "fleet", Index: i}, Blocked: until})
 			}
@@ -236,5 +238,23 @@ func TestHours(t *testing.T) {
 	}
 	if got := Hours(spans, noon); got != 3.5 {
 		t.Errorf("got %v hours, want 3.5", got)
+	}
+}
+
+func TestAssumed(t *testing.T) {
+	s := Settings{MaxVMHours: 48}
+	for _, test := range []struct {
+		name        string
+		from, until time.Time
+		want        float64
+	}{
+		{"nothing is known", time.Time{}, noon, 48},
+		{"six hours later", time.Time{}, noon.Add(-6 * time.Hour), 36},
+		{"a day later", time.Time{}, noon.Add(-24 * time.Hour), 0},
+		{"a new fleet", noon.Add(-3 * time.Hour), noon.Add(-time.Hour), 4},
+	} {
+		if got := Assumed(s, test.from, test.until, noon); got != test.want {
+			t.Errorf("%s: %g hours, want %g", test.name, got, test.want)
+		}
 	}
 }

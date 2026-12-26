@@ -194,3 +194,66 @@ func TestZoneThatDoesNotAnswer(t *testing.T) {
 		}
 	})
 }
+
+func TestLives(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		g, ctx := provider(w, "example"), t.Context()
+		began := time.Now()
+		if _, since, err := g.Lives(ctx); err != nil || !since.Equal(began.Add(-time.Hour)) {
+			t.Errorf("without any operation: since %v, %v", since, err)
+		}
+		names := []string{"example-deleted", "example-taken", "example-old", "example-alive"}
+		for _, name := range names {
+			if err := g.Create(ctx, spec(name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.Google.Full = func(string, string, bool) bool { return true }
+		if err := g.Create(ctx, spec("example-never")); !errors.Is(err, cloud.ErrNoCapacity) {
+			t.Fatal(err)
+		}
+		w.Google.Full = nil
+		time.Sleep(time.Hour)
+		if err := g.Delete(ctx, cloud.Ref{Zone: "europe-west1-b", Name: "example-deleted"}); err != nil {
+			t.Fatal(err)
+		}
+		w.Google.All()[1].Preempt()
+		check := func(name string, ended bool) {
+			t.Helper()
+			lives, since, err := g.Lives(ctx)
+			if err != nil || len(lives) != len(names) || !since.Equal(began) {
+				t.Fatalf("%v since %v, %v", lives, since, err)
+			}
+			for _, m := range w.Google.All() {
+				life := lives[m.Name]
+				if !life.From.Equal(m.Created) {
+					t.Errorf("%s: %s began at %v, not at %v", name, m.Name, life.From, m.Created)
+				}
+				if m.Name != name {
+					continue
+				}
+				if ended && !life.Until.Equal(m.Gone) || !ended && !life.Until.IsZero() {
+					t.Errorf("%s ended at %v, not at %v", name, life.Until, m.Gone)
+				}
+			}
+		}
+		check("example-deleted", false) // still on its way
+		time.Sleep(time.Minute)
+		check("example-deleted", true)
+		check("example-taken", true)
+		check("example-alive", false)
+		time.Sleep(3 * time.Hour) // longer than the maximum run time
+		check("example-old", true)
+
+		w.Google.Forgets = 4 * time.Hour
+		lives, since, err := g.Lives(ctx)
+		if life := lives["example-deleted"]; err != nil || !life.From.IsZero() || life.Until.IsZero() || !since.After(began) {
+			t.Errorf("a creation that Google has forgotten: %+v since %v, %v", life, since, err)
+		}
+		w.Google.Secretive = true
+		if _, _, err := g.Lives(ctx); !errors.Is(err, cloud.ErrForbidden) {
+			t.Errorf("without the permission: %v", err)
+		}
+	})
+}

@@ -88,6 +88,8 @@ type ScaleSet interface {
 	NewRunner(ctx context.Context, name string) (id int64, config string, err error)
 	RemoveRunner(ctx context.Context, id int64) error
 	Answered() time.Time
+	// Created may be zero, if GitHub did not say it.
+	Created() time.Time
 }
 
 type source struct{ *github.Repository }
@@ -121,6 +123,7 @@ type Controller struct {
 	cloudAnswered time.Time
 	vms           map[string]*vm // by name
 	spans         []*policy.Span
+	past          past
 	blocks        map[policy.CandidateID]*block
 	history       status.History
 	lostVMs       map[string]time.Time // that the cloud took, and when
@@ -212,6 +215,7 @@ func (c *Controller) work(ctx context.Context) error {
 	defer stop(nil)
 	c.mu.Lock()
 	c.active = make(chan struct{})
+	c.past = past{start: time.Now(), since: time.Now()}
 	for _, q := range c.queues {
 		q.settled = false
 	}
@@ -244,9 +248,15 @@ func (c *Controller) work(ctx context.Context) error {
 	case <-c.active:
 	}
 	c.workers.Go(func() {
+		counting := false
 		every(ctx, listEvery, func() {
-			if err := c.list(ctx); err != nil && ctx.Err() == nil {
+			err := c.list(ctx)
+			switch {
+			case err != nil && ctx.Err() == nil:
 				c.log.Error("the cloud does not say which VMs exist", "error", err)
+			case err == nil && !counting:
+				counting = true // now the VMs that exist can be told from the others
+				c.workers.Go(func() { c.countPast(ctx) })
 			}
 		})
 	})
@@ -607,7 +617,7 @@ func (c *Controller) state(now time.Time) policy.State {
 	for _, p := range c.spans {
 		spans = append(spans, *p)
 	}
-	s.VMHours = policy.Hours(spans, now)
+	s.VMHours, s.AssumedHours = policy.Hours(spans, now), c.assumed(now)
 	alive := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
@@ -707,7 +717,7 @@ func (c *Controller) list(ctx context.Context) error {
 			}
 			c.mu.Lock()
 			c.vms[v.Name] = v
-			c.spans = append(c.spans, v.span)
+			c.replace(v)
 			c.mu.Unlock()
 			c.workers.Go(func() { c.tend(ctx, v) })
 		}
