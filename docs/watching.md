@@ -97,7 +97,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 
 | Name | Labels | Meaning |
 |---|---|---|
-| `runner_fleet_active` | | 1 if this controller has the session with GitHub, knows the VMs and decides |
+| `runner_fleet_active` | | 1 if this controller has the session with GitHub, knows the VMs and decides. With two clouds one is enough, if the other one has [a limit of its own](aws.md#5-configuration) |
 | `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
 | `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned, without those that it keeps back at a limit: `waiting`, `running`, or `missing`, whose runner is gone |
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job. GitHub is asked for it, so it comes some seconds after the start |
@@ -116,7 +116,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_price_usd_per_hour` | `cloud`, `type`, `zone`, `spot` | What a kind of VM costs, with `extra_price`, as far as it is known: [by cost](cost.md) |
 | `runner_fleet_slots` | `profile`, `state` | Slots of the VMs that are ready: `busy` or `free` |
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
-| `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds, and every 10 while a VM is being deleted |
+| `runner_fleet_cloud_answered_timestamp_seconds` | `cloud`, only with two clouds | When the cloud last listed the VMs, 0 if it has not since the start. It is asked every 30 seconds, and every 10 while a VM is being deleted |
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 
 Jobs that wait for a slot because of `wait_for_slot` or `soft_max_vms` are among the waiting ones. The page and `get_fleet` say how many and why, and the log has a line
@@ -136,6 +136,9 @@ groups:
       - alert: RunnerFleetNotWorking
         expr: max(runner_fleet_active) == 0 or absent(runner_fleet_active)
         for: 10m
+      - alert: RunnerFleetCloudSilent    # with two clouds the other one goes on
+        expr: time() - runner_fleet_cloud_answered_timestamp_seconds > 300 and on(instance) runner_fleet_active == 1
+        for: 5m
       - alert: RunnerFleetVMHours        # above the limit no new VM is created
         expr: runner_fleet_vm_hours > 0.8 * runner_fleet_vm_hours_limit
       - alert: RunnerFleetVMHoursUnknown # new VMs may have to wait
@@ -145,6 +148,9 @@ groups:
         expr: sum(runner_fleet_jobs{state="waiting"}) > 0 and sum(runner_fleet_jobs{state="running"}) == 0
         for: 15m
 ```
+
+With a second cloud in the configuration, `runner_fleet_cloud_answered_timestamp_seconds` gets the label `cloud` and one series for each. With a single cloud it has
+no label. `{cloud=~"|google"}` finds Google in both cases, and `max without(cloud) (...)` says when any cloud last answered.
 
 A controller that is broken cannot report that a VM was left behind. A budget alert of the cloud can.
 

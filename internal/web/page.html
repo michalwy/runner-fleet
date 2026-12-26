@@ -19,6 +19,7 @@
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
 {{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.</p>{{end}}
+{{range .Clouds}}{{if .Problem}}<p class="notice"><b class="bad">▲ No answer from {{.Name}} for {{$.Ago .Since}}.</b> {{.Effect}} The reason: {{.Problem}}</p>{{end}}{{end}}
 <section class="figures">
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>

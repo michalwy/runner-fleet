@@ -90,7 +90,7 @@ func TestSizes(t *testing.T) {
 		for _, v := range state.VMs {
 			most[v.Slots] = max(most[v.Slots], len(v.Runners))
 		}
-		return broken(settings, state, d)
+		return broken(settings, ways, state, d)
 	}
 	r, err := w.run(jobs)
 	if err != nil {
@@ -156,6 +156,12 @@ func TestRandom(t *testing.T) {
 					queues = append(queues, policy.Queue{Profile: name, Priority: random.IntN(3)})
 				}
 			}
+			if seed%2 > 0 { // clouds with limits of their own
+				s.MaxVMsIn = map[string]int{"a": 1 + random.IntN(s.MaxVMs), "b": 1 + random.IntN(s.MaxVMs)}
+				for i := range ways {
+					ways[i].Cloud = []string{"a", "b", "c"}[random.IntN(3)]
+				}
+			}
 			w := newWorld(s, ways, queues, DefaultDelays, random)
 			if seed%3 > 0 {
 				w.faults = faults{noCapacity: 0.3, noBoot: 0.1, lost: 0.01, breaks: 0.01}
@@ -168,7 +174,7 @@ func TestRandom(t *testing.T) {
 				}
 				jobs = append(jobs, Job{at, time.Duration(1+random.IntN(900)) * time.Second, random.IntN(len(queues))})
 			}
-			w.check = func(state policy.State, d policy.Decision) error { return broken(s, state, d) }
+			w.check = func(state policy.State, d policy.Decision) error { return broken(s, ways, state, d) }
 			r, err := w.run(jobs)
 			if err != nil {
 				t.Fatal(err)
@@ -189,9 +195,21 @@ func TestRandom(t *testing.T) {
 }
 
 // broken says which promise a decision breaks.
-func broken(s policy.Settings, state policy.State, d policy.Decision) error {
+func broken(s policy.Settings, ways []policy.Candidate, state policy.State, d policy.Decision) error {
 	if n := len(state.VMs) + len(d.Create); n > s.MaxVMs {
 		return fmt.Errorf("%d VMs, only %d are allowed", n, s.MaxVMs)
+	}
+	in := map[string]int{}
+	for _, v := range state.VMs {
+		in[v.Cloud]++
+	}
+	for _, a := range d.Create {
+		in[ways[slices.IndexFunc(ways, func(c policy.Candidate) bool { return c.ID == a.Candidate })].Cloud]++
+	}
+	for cloud, most := range s.MaxVMsIn {
+		if in[cloud] > most {
+			return fmt.Errorf("%d VMs in cloud %s, only %d are allowed", in[cloud], cloud, most)
+		}
 	}
 	if len(d.Create) > 0 && state.VMHours >= s.MaxVMHours {
 		return fmt.Errorf("a new VM after %.1f VM hours, only %.1f are allowed", state.VMHours, s.MaxVMHours)

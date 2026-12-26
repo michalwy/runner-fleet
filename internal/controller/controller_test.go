@@ -16,6 +16,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	sdk "github.com/aws/aws-sdk-go-v2/aws"
+	"golang.org/x/oauth2"
+
 	"github.com/michalwy/runner-fleet/internal/agent"
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/cloud/aws"
@@ -36,6 +39,7 @@ type fleet struct {
 
 	mu       sync.Mutex
 	aws      bool
+	noKey    map[string]bool // clouds for which the controller has no valid key now
 	last     *controller.Controller
 	ends     []error     // of all controllers
 	noBoot   func() bool // the agent of a new VM never starts
@@ -131,7 +135,36 @@ func (f *fleet) start() (stop func() error) {
 func (f *fleet) provider() *google.Google {
 	return google.New(google.Settings{
 		Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c", "europe-west1-d"},
-	}, f.world.URL+"/compute/v1", f.world.Client, f.world.Tokens())
+	}, f.world.URL+"/compute/v1", f.world.Client, tokens{f})
+}
+
+// tokens are those for Google.
+type tokens struct{ f *fleet }
+
+func (t tokens) Token() (*oauth2.Token, error) {
+	if err := t.f.keyOf("google"); err != nil {
+		return nil, err
+	}
+	return t.f.world.Tokens().Token()
+}
+
+func (f *fleet) keyOf(in string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noKey[in] {
+		return errors.New("open /var/run/secrets/token: no such file or directory")
+	}
+	return nil
+}
+
+// takeKey takes the key of a cloud away from the controller, or gives it back.
+func (f *fleet) takeKey(in string, gone bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noKey == nil {
+		f.noKey = map[string]bool{}
+	}
+	f.noKey[in] = gone
 }
 
 // useAWS puts a tier at AWS between the two candidates at Google, and AWS alone below the other profile.
@@ -151,10 +184,18 @@ func (f *fleet) useAWS() {
 func (f *fleet) clouds() map[string]cloud.Provider {
 	all := map[string]cloud.Provider{"google": f.provider()}
 	if f.aws {
+		keys := f.world.Keys()
+		valid := keys.Credentials
+		keys.Credentials = sdk.CredentialsProviderFunc(func(ctx context.Context) (sdk.Credentials, error) {
+			if err := f.keyOf("aws"); err != nil {
+				return sdk.Credentials{}, err
+			}
+			return valid.Retrieve(ctx)
+		})
 		all["aws"] = aws.New(aws.Settings{
 			Fleet: "example", Bucket: "my-ci-mailbox", BucketRegion: "eu-central-1", Subnet: "ci", SecurityGroup: "ci", Image: "runner-fleet",
 			InstanceProfile: "runner-fleet-vm", DiskGB: 50, Zones: []string{"eu-central-1a", "eu-central-1b", "eu-west-1b"},
-		}, f.world.Keys(), f.world.Endpoint)
+		}, keys, f.world.Endpoint)
 	}
 	return all
 }
@@ -561,6 +602,10 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 		f.world.AWS.Late = time.Duration(number(20)) * time.Second
 	}
 	f.settings.Policy.MaxVMs = 1 + number(4)
+	if two && seed%3 > 0 {
+		f.settings.Policy.MaxVMs += 2
+		f.settings.Policy.MaxVMsIn = map[string]int{"google": 1 + number(3), "aws": 1 + number(2)}
+	}
 	for name := range f.settings.Policy.Profiles {
 		f.profile(name, func(p *policy.Profile) {
 			p.Slots = 1 + number(3)
@@ -620,6 +665,11 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 		case 2:
 			_ = stop()
 			time.Sleep(time.Duration(number(200)) * time.Second)
+			if two && chance(0.6) {
+				in := []string{"google", "aws"}[number(2)]
+				f.takeKey(in, true)
+				time.AfterFunc(time.Duration(number(900))*time.Second, func() { f.takeKey(in, false) })
+			}
 			stop = f.start()
 		case 3:
 			all := slices.DeleteFunc(f.machines(), func(m machine) bool { return !m.Gone.IsZero() })

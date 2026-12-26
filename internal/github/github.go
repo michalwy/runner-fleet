@@ -193,6 +193,7 @@ func (s *ScaleSet) RemoveRunner(ctx context.Context, id int64) error {
 // Update is news from GitHub.
 type Update struct {
 	Wanted   int // runners that the scale set needs, for waiting and running jobs together
+	Running  int // jobs of these that have a runner
 	Started  []Started
 	Finished []Finished
 }
@@ -284,7 +285,7 @@ func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
 	s.mu.Unlock()
 	if first := session.Session().Statistics; first != nil {
 		wanted = first.TotalAssignedJobs
-		handle(Update{Wanted: wanted})
+		handle(Update{Wanted: wanted, Running: first.TotalRunningJobs})
 	}
 	for last := 0; ; {
 		s.mu.Lock()
@@ -332,7 +333,7 @@ func (s *ScaleSet) take(ctx context.Context, session *scaleset.MessageSessionCli
 		}
 	}
 	if m.Statistics != nil {
-		u := Update{Wanted: m.Statistics.TotalAssignedJobs}
+		u := Update{Wanted: m.Statistics.TotalAssignedJobs, Running: m.Statistics.TotalRunningJobs}
 		for _, j := range m.JobStartedMessages {
 			u.Started = append(u.Started, Started{
 				Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, At: j.RunnerAssignTime, Wait: waitOf(j.JobMessageBase),

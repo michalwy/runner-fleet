@@ -570,10 +570,17 @@ other, draw from both (tiers, section 4), or have a variant in each. The limits 
 together.
 
 - The controller asks each cloud for its list separately. If one does not answer, its VMs still count, and the other one goes on. Creating a VM there fails
-  like any other candidate, and the next one is tried.
-- **At its start the controller waits until every cloud has answered once.** Otherwise `max_vms` could be passed by VMs that it does not know. If a cloud is down for
-  long and the controller has to start, take the cloud out of the configuration.
-- The VM hours before the start are known when all clouds have told them.
+  like any other candidate, and the next one is tried. If the cloud was not even asked, because there is no valid key, nothing can be left of the VM, so it does
+  not count.
+- **A cloud that has not answered since the start may have VMs that nobody knows,** and `max_vms` must hold all the same. Its own limit,
+  `provider.<cloud>.max_vms`, says how many they can be. As many count as if they existed, and the others share the rest. So the start waits only
+  until the cloud has failed once, or for 30 seconds. Without this limit everything waits, because the cloud could have all of `max_vms`.
+- Until then the VM hours of that cloud are assumed: its part of the daily limit, as large as its part of `max_vms`, used up evenly ([as after a restart](#vm-hours-after-a-restart)).
+- The jobs on unknown VMs are among those that GitHub counts. It also says how many jobs run, so those that run on no VM that is known get no other one.
+- When the cloud answers, its VMs are taken over, its past is read, and its lost jobs are repeated. Each cloud does all that by itself.
+- A cloud at its own limit is left out like one without capacity. If a profile has no other cloud, it can take the place of another profile there, by the same rules as at
+  `max_vms`.
+- **Missing credentials** end the program only if there is a single cloud. With two they are looked for again whenever they are needed.
 
 **Which image, network and firewall** is found by name, so that the same names work in every region: the newest own AMI with the tag
 `runner-fleet-image`, the subnet with the `Name` in the zone, and the security group with the name in its network. A region that is not in the

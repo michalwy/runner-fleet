@@ -17,7 +17,7 @@ import (
 func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	f := s.fleet()
 	var b exposition
-	b.metric("runner_fleet_active", "gauge", "Whether this controller has the session with GitHub, knows the VMs and decides.")
+	b.metric("runner_fleet_active", "gauge", "Whether this controller has the session with GitHub, knows the VMs of one cloud at least, and decides.")
 	b.value(number(f.Active))
 
 	b.metric("runner_fleet_dry_run", "gauge", "Whether the VMs and the runners are only imagined.")
@@ -133,7 +133,13 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 		b.value(seconds(q.Answered), "repository", q.Repository, "profile", q.Profile)
 	}
 	b.metric("runner_fleet_cloud_answered_timestamp_seconds", "gauge", "When the cloud last listed the VMs. It is asked every 30 seconds.")
-	b.value(seconds(f.CloudAnswered))
+	if len(f.Clouds) < 2 { // as it was before there could be several
+		b.value(seconds(f.CloudAnswered))
+	} else {
+		for _, c := range f.Clouds {
+			b.value(seconds(c.Answered), "cloud", c.Name)
+		}
+	}
 	b.metric("runner_fleet_errors_total", "counter", "Errors in the log, by message.")
 	errors := s.log.Errors()
 	for _, kind := range slices.Sorted(maps.Keys(errors)) {

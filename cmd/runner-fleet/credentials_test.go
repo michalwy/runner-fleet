@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	sdk "github.com/aws/aws-sdk-go-v2/aws"
 
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
+	"github.com/michalwy/runner-fleet/internal/config"
 )
 
 // Without a key: another identity, such as the service account of a Kubernetes pod, is exchanged for tokens of Google. The file with
@@ -116,5 +118,70 @@ func TestWebIdentity(t *testing.T) {
 		if want := fmt.Sprintf("key-%d", n+1); err != nil || keys.AccessKeyID != want {
 			t.Errorf("%q, %v, want %s", keys.AccessKeyID, err, want)
 		}
+	}
+}
+
+// TestCredentialsComeLater: with two clouds the program starts although the files with the credentials are not there yet, and uses them as soon as
+// they are. With one cloud that is an error at once.
+func TestCredentialsComeLater(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("Action") != "AssumeRoleWithWebIdentity" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"access_token": "google", "token_type": "Bearer", "expires_in": 3600}`)
+			return
+		}
+		fmt.Fprintf(w, `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>aws</AccessKeyId>
+			<SecretAccessKey>secret</SecretAccessKey><SessionToken>session</SessionToken><Expiration>%s</Expiration></Credentials>
+			</AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	identity, key := filepath.Join(dir, "token"), filepath.Join(dir, "google.json")
+	for _, name := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "AWS_DEFAULT_REGION"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/runner-fleet-controller")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", identity)
+	t.Setenv("AWS_ENDPOINT_URL_STS", server.URL)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", key)
+
+	both := config.Provider{Google: &config.Google{}, AWS: &config.AWS{BucketRegion: "eu-central-1"}}
+	if err := new(outside).signIn(t.Context(), config.Provider{Google: both.Google}); err == nil {
+		t.Error("no error without the key of the only cloud")
+	}
+	var to outside
+	if err := to.signIn(t.Context(), both); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	for range 2 {
+		if _, err := to.tokens.Token(); err == nil {
+			t.Error("a token of Google without a key")
+		}
+		if _, err := to.aws.Credentials.Retrieve(t.Context()); err == nil || !strings.Contains(err.Error(), identity) {
+			t.Errorf("without a token for AWS: %v", err)
+		}
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %s to find that nothing is there", took)
+	}
+
+	content, err := json.Marshal(map[string]any{
+		"type": "external_account", "audience": "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/ci/providers/cluster",
+		"subject_token_type": "urn:ietf:params:oauth:token-type:jwt", "token_url": server.URL, "credential_source": map[string]any{"file": identity},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, b := range map[string][]byte{identity: []byte("pod"), key: content} {
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if token, err := to.tokens.Token(); err != nil || token.AccessToken != "google" {
+		t.Errorf("%+v, %v", token, err)
+	}
+	if keys, err := to.aws.Credentials.Retrieve(t.Context()); err != nil || keys.AccessKeyID != "aws" {
+		t.Errorf("%q, %v", keys.AccessKeyID, err)
 	}
 }

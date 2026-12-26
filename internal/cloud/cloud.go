@@ -38,6 +38,8 @@ type Kind struct{ Type, Zone string }
 var (
 	// ErrNoCapacity means that the cloud has no room for this VM now, or that a quota is used up: try the next candidate.
 	ErrNoCapacity = errors.New("no capacity")
+	// ErrNotCreated means that the cloud was not even asked for the VM, for example without a valid key, so nothing can be left of it.
+	ErrNotCreated = errors.New("not asked for")
 	// ErrNotFound means that the VM is gone.
 	ErrNotFound = errors.New("no such VM")
 	// ErrForbidden means that the controller lacks a permission.

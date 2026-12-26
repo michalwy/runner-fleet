@@ -366,6 +366,16 @@ func (g *GitHub) wanted(s *set) (n int) {
 	return n
 }
 
+func (g *GitHub) statistic(s *set) *scaleset.RunnerScaleSetStatistic {
+	running := 0
+	for _, j := range g.jobs {
+		if j.in(s) && j.Status == "running" {
+			running++
+		}
+	}
+	return &scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: g.wanted(s), TotalRunningJobs: running}
+}
+
 // assign gives waiting jobs to a scale set that listens, and withdraws those that no runner took.
 func (g *GitHub) assign(s *set) {
 	n := g.wanted(s)
@@ -607,7 +617,7 @@ func (g *GitHub) session(s *set, id uuid.UUID) scaleset.RunnerScaleSetSession {
 		SessionID:               id,
 		MessageQueueURL:         fmt.Sprintf("%s/queue/%d/%s", g.URL, s.id, id),
 		MessageQueueAccessToken: "queue",
-		Statistics:              &scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: g.wanted(s)},
+		Statistics:              g.statistic(s),
 	}
 }
 
@@ -630,7 +640,7 @@ func (g *GitHub) poll(w http.ResponseWriter, r *http.Request) {
 			body, _ := json.Marshal(s.inbox)
 			respond(w, 200, map[string]any{
 				"messageId": s.message, "messageType": "RunnerScaleSetJobMessages", "body": string(body),
-				"statistics": scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: g.wanted(s)},
+				"statistics": g.statistic(s),
 			})
 			return
 		}

@@ -244,6 +244,9 @@ func (g *Google) Create(ctx context.Context, spec cloud.Spec) error {
 			"automaticRestart":          false,
 		},
 	}
+	if _, err := g.tokens.Token(); err != nil {
+		return fmt.Errorf("create %s: %w: access token: %w", spec.Name, cloud.ErrNotCreated, err)
+	}
 	var op operation
 	if err := g.call(ctx, http.MethodPost, "/zones/"+m.Zone+"/instances", body, &op); err != nil {
 		var e *apiError

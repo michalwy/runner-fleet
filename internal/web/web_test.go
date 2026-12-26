@@ -245,6 +245,31 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
+// With several clouds each has its own time, and people see which one does not answer.
+func TestClouds(t *testing.T) {
+	f := fleet()
+	f.Clouds = []status.Cloud{
+		{Name: "aws", MaxVMs: 1, Since: now.Add(-3 * time.Minute), Problem: "no token", Effect: "1 is counted.", Unknown: 1},
+		{Name: "google", Answered: now.Add(-10 * time.Second)},
+	}
+	h := server(func() status.Fleet { return f })
+	_, text := get(t, h, "/metrics")
+	for _, want := range []string{
+		"runner_fleet_active 1", `runner_fleet_cloud_answered_timestamp_seconds{cloud="aws"} 0`, `runner_fleet_cloud_answered_timestamp_seconds{cloud="google"} 1796126390`,
+	} {
+		if !strings.Contains(text, want+"\n") {
+			t.Errorf("the metrics lack %s", want)
+		}
+	}
+	if _, page := get(t, h, "/"); !strings.Contains(page, "No answer from aws for ") || !strings.Contains(page, "1 is counted. The reason: no token") || strings.Contains(page, "No answer from google") {
+		t.Error("the page does not say which cloud is silent")
+	}
+	f.Clouds = f.Clouds[1:]
+	if _, text := get(t, h, "/metrics"); !strings.Contains(text, "runner_fleet_cloud_answered_timestamp_seconds 1796126390\n") {
+		t.Error("with one cloud the metric is not what it was")
+	}
+}
+
 func TestIncompleteHours(t *testing.T) {
 	h := server(func() status.Fleet {
 		return status.Fleet{Name: "example", Now: now, VMHours: 12, MaxVMHours: 40, AssumedHours: 30.5, HoursProblem: "The cloud forgot them."}

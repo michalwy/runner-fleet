@@ -81,6 +81,7 @@ type AWS struct {
 	schedules map[string]*scheduler.Client
 	s3        *s3.Client
 	iam       *iam.Client
+	keys      sdk.CredentialsProvider
 
 	mu    sync.Mutex
 	role  string            // the id of the role of the VMs
@@ -102,7 +103,7 @@ var (
 // New returns the provider. The endpoints are nil except in tests.
 func New(s Settings, c sdk.Config, at Endpoint) *AWS {
 	a := &AWS{
-		settings: s, ec2: map[string]*ec2.Client{}, schedules: map[string]*scheduler.Client{},
+		settings: s, keys: c.Credentials, ec2: map[string]*ec2.Client{}, schedules: map[string]*scheduler.Client{},
 		s3:  Bucket(c, s.BucketRegion, at),
 		iam: iam.NewFromConfig(c, func(o *iam.Options) { o.Region, o.BaseEndpoint = s.BucketRegion, at.of("iam", s.BucketRegion) }),
 		vms: map[string]*known{}, noted: map[string]bool{},
@@ -249,11 +250,14 @@ func (a *AWS) create(ctx context.Context, spec cloud.Spec) error {
 	region := regionOf(m.Zone)
 	role, err := a.roleID(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", cloud.ErrNotCreated, err)
 	}
 	p, err := a.place(ctx, m.Zone)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", cloud.ErrNotCreated, err)
+	}
+	if _, err := a.keys.Retrieve(ctx); err != nil { // both may have been known already
+		return fmt.Errorf("%w: %w", cloud.ErrNotCreated, err)
 	}
 	tags := []types.Tag{
 		{Key: new(tagName), Value: &spec.Name}, {Key: new(tagFleet), Value: &a.settings.Fleet}, {Key: new(tagProfile), Value: &spec.Profile},

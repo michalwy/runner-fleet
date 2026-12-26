@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -97,9 +98,11 @@ func (c *Controller) failed(q *queue, f github.Finished) {
 		v.failures = append(v.failures, failure{f.Runner, f.Job.Run, q, time.Now()})
 	case strings.HasPrefix(name, c.settings.Fleet+"-"):
 		// After a restart it may take a while until its VM is taken over, and the VM may be gone before.
-		select {
-		case c.unsure <- struct{}{}:
-		default:
+		for _, r := range c.reach {
+			select {
+			case r.unsure <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -126,15 +129,20 @@ func (v *vm) doubt(now time.Time) time.Time {
 	return time.Time{}
 }
 
-// recover finds the jobs that were lost while no controller ran, or that an earlier one had not repeated yet. It does so again when a
+// recover finds the jobs that were lost in one cloud while no controller ran, or that an earlier one had not repeated yet. It does so again when a
 // job failed on a VM that the controller does not know.
-func (c *Controller) recover(ctx context.Context) {
+func (c *Controller) recover(ctx context.Context, in string) {
+	for c.awaited(in) {
+		if !pause(ctx, repeatTick) {
+			return
+		}
+	}
 	for {
-		c.recoverAll(ctx)
+		c.recoverAll(ctx, in)
 		select {
 		case <-ctx.Done():
 			return
-		case <-c.unsure:
+		case <-c.reach[in].unsure:
 		}
 		if !pause(ctx, unsureTime) {
 			return
@@ -142,7 +150,7 @@ func (c *Controller) recover(ctx context.Context) {
 	}
 }
 
-func (c *Controller) recoverAll(ctx context.Context) {
+func (c *Controller) recoverAll(ctx context.Context, in string) {
 	since := time.Now().Add(-repeatFor)
 	var taken map[string]time.Time
 	todo := slices.Clone(c.repos)
@@ -162,9 +170,10 @@ func (c *Controller) recoverAll(ctx context.Context) {
 		}
 		if taken == nil {
 			c.persist(ctx, "VMs that the cloud took back", func(ctx context.Context) (err error) {
-				taken, err = c.taken(ctx, since)
+				taken, err = c.clouds[in].Taken(ctx, since)
 				return err
 			})
+			c.livedIn(in, maps.Keys(taken))
 			if taken == nil {
 				taken = map[string]time.Time{}
 			}
@@ -176,7 +185,7 @@ func (c *Controller) recoverAll(ctx context.Context) {
 			}
 			// A VM can have said that it goes before the cloud says that it is gone.
 			for name, at := range c.lostVMs {
-				if _, ok := taken[name]; !ok {
+				if _, ok := taken[name]; !ok && c.home(name) == in {
 					taken[name] = at
 				}
 			}
