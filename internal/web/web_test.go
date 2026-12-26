@@ -113,7 +113,8 @@ func TestPricesOnPage(t *testing.T) {
 	v.ChooseBy, v.Similar, v.MaxPrice = "cost", 0.1, 0.3
 	v.Candidates[0].Price, v.Candidates[0].PriceFrom, v.Candidates[0].JobTime, v.Candidates[0].Cost = 0.0512, now, 0.75, 0.0192
 	v.Candidates[1].Price, v.Candidates[1].JobTime, v.Candidates[1].TooDear, v.Candidates[1].Tier = 0.4, 1, true, 0
-	f.VMs[0].Price, f.VMs[0].Choice = 0.0499, "the lowest cost: because"
+	f.VMs[0].Price, f.VMs[0].JobTime, f.VMs[0].ChosenBy, f.VMs[0].Choice = 0.0512, 1.25, "cost", "the lowest cost: because"
+	f.VMs[1].ChosenBy, f.VMs[1].Choice = "order", "without a price, the only one of tier 1"
 	f.PriceProblems = []status.PriceProblem{{Cloud: "google", Reason: "it needs a permission"}}
 	h := newServer(func() status.Fleet { return f })
 	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
@@ -121,7 +122,7 @@ func TestPricesOnPage(t *testing.T) {
 	for _, want := range []string{
 		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `0.4000 <small>configured</small>`, "not used</span>", "above max_price",
 		`<span class="quiet">not known</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
-		"Why this kind: the lowest cost: because", "Not all prices of google can be read", "it needs a permission",
+		`title="the lowest cost: because">$0.0512/h × 1.25 / 2 jobs = $0.0320</p>`, `title="without a price, the only one of tier 1">by order</p>`, "Not all prices of google can be read", "it needs a permission",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)

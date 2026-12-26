@@ -76,7 +76,7 @@ func TestPrices(t *testing.T) {
 		f.queue(1, 5*time.Minute)
 		time.Sleep(3 * time.Minute)
 		s := f.status()
-		if len(s.VMs) != 1 || s.VMs[0].Zone != "eu-central-1a" || s.VMs[0].Price != 0.1 || !strings.HasPrefix(s.VMs[0].Choice, "the lowest cost: 0.1000 USD") {
+		if len(s.VMs) != 1 || s.VMs[0].Zone != "eu-central-1a" || s.VMs[0].Price != 0.1 || s.VMs[0].ChosenBy != "cost" || !strings.HasPrefix(s.VMs[0].Choice, "the lowest cost: 0.1000 USD") {
 			t.Errorf("VMs %+v", s.VMs)
 		}
 		f.succeeded(f.check(4, time.Hour))
@@ -96,6 +96,8 @@ func TestNoPrices(t *testing.T) {
 		s := f.status()
 		if len(s.VMs) != 1 || s.VMs[0].Zone != "europe-west1-b" || s.VMs[0].Price != 0 || !strings.HasPrefix(s.VMs[0].Choice, "without a price, ") {
 			t.Errorf("VMs %+v", s.VMs)
+		} else if s.VMs[0].ChosenBy != "order" {
+			t.Errorf("chosen by %q, but no price is known", s.VMs[0].ChosenBy)
 		}
 		if len(s.PriceProblems) != 2 || !strings.Contains(s.PriceProblems[0].Reason, "ec2:DescribeSpotPriceHistory") ||
 			!strings.Contains(s.PriceProblems[1].Reason, "compute.advice.capacityHistory") {

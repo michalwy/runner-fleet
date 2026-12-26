@@ -40,7 +40,9 @@ type vm struct {
 	slots     int
 	limits    cloud.JobLimits    // of its jobs, since it was created
 	price     float64            // USD for each hour when it was created; 0 if it is not known, or since the start of another controller
+	jobTime   float64            // as policy.Candidate has it; the same
 	choice    string             // why its candidate was taken; the same
+	chosenBy  string             // as status.VM has it; the same
 	candidate policy.CandidateID // none if it was created before the last start of the controller
 	created   time.Time
 	exists    time.Time // since when it must be in the cloud's list; zero while it is created

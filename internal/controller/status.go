@@ -62,7 +62,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		v := c.vms[name]
 		one := status.VM{
 			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Drained: drained[name],
-			Created: v.created, IdleSince: v.idleSince, Slots: v.slots, Price: v.price, Choice: v.choice,
+			Created: v.created, IdleSince: v.idleSince, Slots: v.slots, Price: v.price, JobTime: v.jobTime, Choice: v.choice, ChosenBy: v.chosenBy,
 		}
 		if v.phase == policy.Deleting || v.phase == policy.Broken {
 			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()

@@ -60,7 +60,7 @@ func full() (status.Fleet, *status.Log) {
 		switch i {
 		case 0:
 			v.Variant, v.Machine, v.Drained = "fast", spot, "variant cheap is active"
-			v.Price, v.Choice = 0.1012, "the shortest time: 0.1012 USD an hour x job time 0.75 / 4 jobs = 0.0190"
+			v.Price, v.JobTime, v.ChosenBy, v.Choice = 0.1012, 0.75, "time", "the shortest time: 0.1012 USD an hour x job time 0.75 / 4 jobs = 0.0190"
 		case 6:
 			v.State, v.Reason, v.Since, v.Ordered = status.Deleting, "no job for 5m0s", now.Add(-40*time.Second), true
 		case 7:
@@ -152,7 +152,7 @@ func TestFullPage(t *testing.T) {
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
-		"○ waiting</span>", "<td>15s ago</td>", "<td>58m ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
+		`<i class="waits"></i> waiting</span>`, "<td>15s ago</td>", "<td>58m ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", `<i class="works"></i> running</span>`, "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
 	} {
 		if !strings.Contains(untimed(page), want) {
 			t.Errorf("the page lacks %q", want)

@@ -81,7 +81,8 @@ one before it.
 
 ## Seeing it
 
-The [status page](watching.md) shows for each kind of VM its price, its cost and its place now, and for each VM why it was taken. The log line `create VM` says the same in
-`choice`. The log and the page say why prices cannot be read. `runner_fleet_price_usd_per_hour` has the prices as a metric.
+The [status page](watching.md) shows for each kind of VM its price, its cost and its place now, and for each VM the cost of a job when it was taken,
+or `by order` if no price was known. Point at it to see the whole reason, which the log line `create VM` has in `choice`. The log and the page say
+why prices cannot be read. `runner_fleet_price_usd_per_hour` has the prices as a metric.
 
 [`simulate`](simulate.md) uses `job_time`, and `price` instead of the prices of now. The [dry run](dry-run.md) asks no cloud, so it knows only `price`.

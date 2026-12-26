@@ -775,6 +775,10 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	v.machine = status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.limits, v.slots, v.choice = id, variant.limits(own), a.Slots, a.Choice
 	v.price, _ = c.priceOf(own)
+	v.jobTime = own.JobTime
+	if v.chosenBy = c.settings.Policy.Profiles[id.Profile].ChooseOf(id.Variant).By; v.chosenBy != "" && v.price <= 0 {
+		v.chosenBy = "order"
+	}
 	c.vms[v.Name], c.homes[v.Name] = v, m.Cloud
 	c.spans = append(c.spans, v.span)
 	if !m.Spot {
