@@ -21,46 +21,55 @@ func (c *Controller) Status() status.Fleet {
 	now := time.Now()
 	s := c.settings
 	known := c.state(now)
-	busy := 0
 	f := status.Fleet{
-		Name: s.Fleet, Now: now, Active: c.heard && c.listed, CloudAnswered: c.cloudAnswered,
+		Name: s.Fleet, Now: now, Active: c.leads() && c.listed, CloudAnswered: c.cloudAnswered,
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
 	}
+	busy := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
 		one := status.VM{
-			Name: name, Profile: s.Profile, Machine: v.machine, State: states[v.phase],
-			Created: v.created, IdleSince: v.idleSince, Slots: s.Policy.Slots,
+			Name: name, Profile: v.profile, Machine: v.machine, State: states[v.phase],
+			Created: v.created, IdleSince: v.idleSince, Slots: v.slots,
 		}
 		for _, r := range v.runners {
-			runner := status.Runner{Name: r.Name, Repository: s.Repository, Started: r.Started, Busy: r.busy, Job: r.job.Name}
+			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.job.Name}
 			if r.job.Run != 0 {
-				runner.URL = fmt.Sprintf("%s/%s/actions/runs/%d", s.GitHubURL, s.Repository, r.job.Run)
+				runner.URL = fmt.Sprintf("%s/%s/actions/runs/%d", s.GitHubURL, r.Repository, r.job.Run)
 			}
 			if r.busy {
-				busy++
+				busy[r.queue]++
 				one.IdleSince = time.Time{}
 			}
 			one.Runners = append(one.Runners, runner)
 		}
 		f.VMs = append(f.VMs, one)
 	}
-	q := status.Queue{
-		Repository: s.Repository, Profile: s.Profile, Listening: c.heard, Paused: c.public,
-		Waiting: max(0, c.wanted-len(c.lost)-busy), Running: busy, Missing: len(c.lost), Answered: c.set.Answered(), Totals: c.totals,
-	}
-	q.Totals.Finished = maps.Clone(q.Totals.Finished)
-	f.Queues = append(f.Queues, q)
-	p := status.Profile{
-		Name: s.Profile, Slots: s.Policy.Slots, JobMemory: s.Limits.Memory, DockerMemory: s.Limits.DockerMemory, IdleTimeout: s.Policy.IdleTimeout, MaxAge: s.Policy.MaxAge,
-	}
-	for i, m := range s.Machines {
-		candidate := status.Candidate{Machine: status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
-		if b := c.blocks[i]; b.until.After(now) {
-			candidate.AloneUntil, candidate.Reason = b.until, b.reason
+	for _, own := range c.queues {
+		q := status.Queue{
+			Repository: own.repo.Name, Profile: own.profile, Priority: own.repo.Priority, Listening: own.heard, Paused: own.repo.public,
+			Waiting: max(0, own.wanted-len(own.lost)-busy[own]), Running: busy[own], Missing: len(own.lost), Totals: own.totals,
 		}
-		p.Candidates = append(p.Candidates, candidate)
+		if own.set != nil {
+			q.Answered = own.set.Answered()
+		}
+		q.Totals.Finished = maps.Clone(q.Totals.Finished)
+		f.Queues = append(f.Queues, q)
 	}
-	f.Profiles = append(f.Profiles, p)
+	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
+		own, rules := s.Profiles[name], s.Policy.Profiles[name]
+		p := status.Profile{
+			Name: name, Slots: rules.Slots, JobMemory: own.Limits.Memory, DockerMemory: own.Limits.DockerMemory,
+			IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge,
+		}
+		for i, m := range own.Machines {
+			candidate := status.Candidate{Machine: status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
+			if b := c.blocks[policy.CandidateID{Profile: name, Index: i}]; b != nil && b.until.After(now) {
+				candidate.AloneUntil, candidate.Reason = b.until, b.reason
+			}
+			p.Candidates = append(p.Candidates, candidate)
+		}
+		f.Profiles = append(f.Profiles, p)
+	}
 	return f
 }

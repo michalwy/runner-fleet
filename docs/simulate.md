@@ -12,7 +12,7 @@ $ runner-fleet simulate -config runner-fleet.yaml -jobs jobs.csv -slots 1,2,4 -i
 ...
 ```
 
-(An invented list of jobs. `-max-vms` compares limits in the same way. `-price` is the price of one VM for one hour.)
+(An invented list of jobs. It simulates one profile alone; `-profile` names it if there are several. `-max-vms` compares limits in the same way. `-price` is the price of one VM for one hour.)
 
 ## Where the list comes from
 

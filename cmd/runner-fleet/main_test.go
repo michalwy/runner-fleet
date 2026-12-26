@@ -38,7 +38,7 @@ func TestSimulate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out strings.Builder
-	args := []string{"simulate", "-config", example, "-jobs", jobs, "-slots", "1,2", "-idle-timeout", "2m,5m", "-price", "0.1"}
+	args := []string{"simulate", "-config", example, "-profile", "fleet", "-jobs", jobs, "-slots", "1,2", "-idle-timeout", "2m,5m", "-price", "0.1"}
 	if err := start(args, &out); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,8 @@ func TestServe(t *testing.T) {
 		}
 		m.Vanish()
 
-		w.GitHub.Private = false
+		w.GitHub.SetPublic("example/app", true)
+		w.GitHub.SetPublic("example/api", true)
 		if err := serve(t.Context()); !errors.Is(err, controller.ErrPublic) {
 			t.Errorf("a public repository: %v", err)
 		}

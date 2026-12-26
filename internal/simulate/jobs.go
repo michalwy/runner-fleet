@@ -29,7 +29,7 @@ func ReadJobs(r io.Reader) ([]Job, error) {
 		if err != nil || !(seconds >= 0 && seconds < 1e7) {
 			return nil, fmt.Errorf("line %d: %q is not a number of seconds", i+2, row[1])
 		}
-		jobs = append(jobs, Job{queued, time.Duration(seconds * float64(time.Second))})
+		jobs = append(jobs, Job{Queued: queued, Duration: time.Duration(seconds * float64(time.Second))})
 	}
 	slices.SortStableFunc(jobs, func(a, b Job) int { return a.Queued.Compare(b.Queued) })
 	return jobs, nil

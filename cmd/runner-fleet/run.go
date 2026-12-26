@@ -68,45 +68,43 @@ type places struct {
 	google string
 }
 
-// serve runs the fleet of a checked configuration, which has one profile and one repository in this version.
+// serve runs the fleet of a checked configuration.
 func serve(ctx context.Context, c *config.Config, key []byte, at places, client *http.Client, tokens oauth2.TokenSource, log *slog.Logger) error {
 	lines := status.NewLog(log.Handler())
 	log = slog.New(lines)
-	repository := c.Repositories[0]
-	name := repository.Profiles[0]
-	profile := c.Profiles[name]
-	settings := controller.Settings{
-		Fleet: c.Fleet, GitHubURL: at.github.Web, Repository: repository.Name, Profile: name, Policy: c.Policy(name),
-		Limits: cloud.JobLimits{Memory: int64(profile.JobMemory), DockerMemory: int64(profile.DockerMemory)},
+	app := github.App{ID: c.GitHub.AppID, Key: key}
+	if err := app.Check(); err != nil {
+		return err
 	}
+	settings := controller.Settings{Fleet: c.Fleet, GitHubURL: at.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}}
 	var zones []string
-	for _, v := range profile.VMs {
-		settings.Machines = append(settings.Machines, cloud.Machine{Type: v.Type, Zone: v.Zone, Spot: v.Spot, DiskType: v.DiskType})
-		zones = append(zones, v.Zone)
+	for name, p := range c.Profiles {
+		profile := controller.Profile{Limits: cloud.JobLimits{Memory: int64(p.JobMemory), DockerMemory: int64(p.DockerMemory)}}
+		for _, v := range p.VMs {
+			profile.Machines = append(profile.Machines, cloud.Machine{Type: v.Type, Zone: v.Zone, Spot: v.Spot, DiskType: v.DiskType})
+			zones = append(zones, v.Zone)
+		}
+		settings.Profiles[name] = profile
+	}
+	for _, r := range c.Repositories {
+		settings.Repositories = append(settings.Repositories, controller.Repository{
+			Name: r.Name, Profiles: r.Profiles, Priority: r.Priority,
+			Open: func(ctx context.Context) (controller.Source, error) {
+				repo, err := github.Open(ctx, at.github, app, r.Name, client, log)
+				if err != nil {
+					return nil, err
+				}
+				return controller.GitHub(repo), nil
+			},
+		})
 	}
 	g := c.Provider.Google
 	provider := google.New(google.Settings{
 		Fleet: c.Fleet, Project: g.Project, Subnet: g.Subnet, Image: g.Image, DiskGB: g.DiskGB, Zones: zones,
 	}, at.google, client, tokens)
 
-	log.Info("starting", "fleet", c.Fleet, "repository", repository.Name, "profile", name)
-	repo, err := github.Open(ctx, at.github, github.App{ID: c.GitHub.AppID, Key: key}, repository.Name, client, log)
-	if err != nil {
-		return err
-	}
-	// Before anything is created there, so that a public repository gets no scale set.
-	private, err := repo.IsPrivate(ctx)
-	if err != nil {
-		return err
-	}
-	if !private {
-		return controller.ErrPublic
-	}
-	set, err := repo.ScaleSet(ctx, name)
-	if err != nil {
-		return err
-	}
-	fleet := controller.New(settings, provider, repo, set, log)
+	log.Info("starting", "fleet", c.Fleet, "repositories", len(c.Repositories), "profiles", len(c.Profiles))
+	fleet := controller.New(settings, provider, log)
 	if c.Status != nil {
 		stop, err := listen(ctx, c.Status.Listen, web.New(fleet.Status, lines, version()), log)
 		if err != nil {
@@ -114,7 +112,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 		}
 		defer stop()
 	}
-	err = fleet.Run(ctx)
+	err := fleet.Run(ctx)
 	if errors.Is(err, github.ErrTaken) {
 		return fmt.Errorf("start again: %w", err)
 	}

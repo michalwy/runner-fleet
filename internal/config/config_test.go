@@ -18,6 +18,9 @@ func TestExample(t *testing.T) {
 	if p.JobMemory != 6<<30 || time.Duration(p.IdleTimeout) != 5*time.Minute || !p.VMs[0].Spot || p.VMs[2].Spot {
 		t.Errorf("read wrongly: %+v", p)
 	}
+	if len(c.Profiles) != 2 || len(c.Repositories) != 2 || c.Repositories[0].Priority != 10 || c.Repositories[1].Priority != 0 {
+		t.Errorf("read wrongly: %+v", c)
+	}
 	if p.VMs[0].DiskType != "hyperdisk-balanced" || p.VMs[2].DiskType != "pd-balanced" {
 		t.Errorf("disk types: %+v", p.VMs)
 	}
@@ -68,8 +71,10 @@ func TestRefused(t *testing.T) {
 		{"max_age: 12h", "max_age: 1000h", "profiles.fleet.max_age"},
 		{"zone: europe-west1-c", "zone: europe-west1", "profiles.fleet.vms[1].zone"},
 		{"name: example/app", "name: app", "repositories[0].name"},
+		{"name: example/api", "name: Example/App", "repositories[1].name: Example/App is there twice"},
 		{"profiles: [fleet]", "profiles: [other]", `no profile "other"`},
 		{"profiles: [fleet]", "profiles: [fleet, fleet]", "twice"},
+		{"slots: 1", "slots: 33", "profiles.fleet-release.slots"},
 		{"slots: 2", "max_retries: 3", "max_retries"}, // planned, and not silently ignored until then
 	} {
 		text := strings.Replace(string(b), test.old, test.replacement, 1)

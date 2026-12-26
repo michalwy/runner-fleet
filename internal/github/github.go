@@ -26,6 +26,9 @@ var ErrTaken = errors.New("another controller listens to the scale set")
 // ErrBusy means that a runner has a job, so GitHub does not remove it.
 var ErrBusy = errors.New("the runner has a job")
 
+// ErrNotInstalled means that the GitHub App may not see a repository, or that there is no such repository.
+var ErrNotInstalled = errors.New("the GitHub App is not installed")
+
 // freshAfter is how long the last number of wanted runners is believed when no news comes. A number that is too high would create
 // VMs for nothing, again and again.
 const freshAfter = 10 * time.Minute
@@ -37,6 +40,12 @@ const runnerGroup = 1
 type App struct {
 	ID  int64
 	Key []byte // PEM
+}
+
+// Check finds a key that cannot work before anybody asks GitHub.
+func (a App) Check() error {
+	_, err := parseKey(a.Key)
+	return err
 }
 
 // Repository is one repository with the rights of the App.
@@ -70,7 +79,9 @@ func Open(ctx context.Context, at Address, app App, name string, client *http.Cl
 		GitHubConfigURL: at.Web + "/" + name,
 		GitHubAppAuth:   scaleset.GitHubAppAuth{ClientID: id, InstallationID: installation, PrivateKey: string(app.Key)},
 		SystemInfo:      scaleset.SystemInfo{System: "runner-fleet", Subsystem: "controller"},
-	}, scaleset.WithHTTPClient(client))
+	}, scaleset.WithHTTPClient(client),
+		// Who calls it tries again anyway. While the client waits to repeat a request for its token, all other calls wait too.
+		scaleset.WithRetry(scaleset.RetryConfig{}))
 	if err != nil {
 		return nil, fmt.Errorf("scale set client: %w", err)
 	}
@@ -227,7 +238,7 @@ func (s *ScaleSet) Listen(ctx context.Context, handle func(Update)) error {
 
 // listenOnce opens a session, which starts with fresh numbers. It returns nil when these are too old.
 func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
-	session, err := s.client.MessageSessionClient(ctx, s.id, "runner-fleet")
+	session, err := s.client.MessageSessionClient(ctx, s.id, "runner-fleet", scaleset.WithRetry(scaleset.DefaultRetryConfig()))
 	if err != nil {
 		if errors.Is(err, scaleset.ConflictError) {
 			return fmt.Errorf("%w %s: %w", ErrTaken, s.name, err)

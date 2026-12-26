@@ -33,7 +33,10 @@ const (
 type vm struct {
 	cloud.Ref
 	machine   status.Machine
-	candidate int // -1: created before the last start of the controller
+	profile   string
+	slots     int
+	limits    cloud.JobLimits    // of its jobs, since it was created
+	candidate policy.CandidateID // none if it was created before the last start of the controller
 	created   time.Time
 	exists    time.Time // since when it must be in the cloud's list; zero while it is created
 	span      *policy.Span
@@ -57,13 +60,15 @@ type vm struct {
 }
 
 type runner struct {
-	cloud.Runner // without an ID it is not registered at GitHub yet
+	cloud.Runner        // without an ID it is not registered at GitHub yet
+	queue        *queue // nil if its repository or profile is not in the configuration any more
 	busy         bool
+	stopping     bool       // nobody needs it, so it is taken away from GitHub
 	job          github.Job // empty if it began before the controller
 }
 
-func newVM(ref cloud.Ref, created time.Time) *vm {
-	return &vm{Ref: ref, candidate: -1, created: created, idleSince: created, bell: make(chan struct{}, 1)}
+func newVM(ref cloud.Ref, profile string, created time.Time) *vm {
+	return &vm{Ref: ref, profile: profile, created: created, idleSince: created, bell: make(chan struct{}, 1)}
 }
 
 func (v *vm) wake() {
@@ -82,12 +87,23 @@ func (v *vm) drop(r *runner) {
 
 // adopt takes over a VM that an earlier controller created.
 func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
-	v := newVM(found.Ref, found.Created)
+	v := newVM(found.Ref, found.Profile, found.Created)
+	v.limits, v.slots = found.Orders.Limits, len(found.Orders.Runners)
+	if p, ok := c.settings.Policy.Profiles[v.profile]; ok {
+		v.slots = p.Slots
+	}
 	v.machine = status.Machine{Type: found.Type, Zone: found.Zone, Spot: found.Spot}
 	v.exists, v.span = time.Now(), &policy.Span{From: found.Created}
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
 	for _, r := range found.Orders.Runners {
-		v.runners = append(v.runners, &runner{Runner: r})
+		if r.Repository == "" && len(c.repos) > 0 {
+			r.Repository = c.repos[0].Name // from the first version, which had only one
+		}
+		own := &runner{Runner: r}
+		if i := slices.IndexFunc(c.queues, func(q *queue) bool { return q.repo.Name == r.Repository && q.profile == v.profile }); i >= 0 {
+			own.queue = c.queues[i]
+		}
+		v.runners = append(v.runners, own)
 	}
 	if !found.Stopped {
 		// Without its report the VM would look as if it had never started.
@@ -102,7 +118,7 @@ func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 			c.mu.Unlock()
 		}
 	}
-	c.log.Info("VM taken over", "vm", v.Name, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
+	c.log.Info("VM taken over", "vm", v.Name, "profile", v.profile, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
 	return v, nil
 }
 
@@ -111,9 +127,9 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	call, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
 	err := c.cloud.Create(call, cloud.Spec{
-		Name: v.Name, Profile: c.settings.Profile, Machine: m,
-		MaxRunTime: c.settings.Policy.MaxAge + jobTime,
-		Orders:     cloud.Orders{Limits: c.settings.Limits},
+		Name: v.Name, Profile: v.profile, Machine: m,
+		MaxRunTime: c.settings.Policy.Profiles[v.profile].MaxAge + jobTime,
+		Orders:     cloud.Orders{Limits: v.limits},
 	})
 	if err == nil {
 		c.mu.Lock()
@@ -193,7 +209,8 @@ func (c *Controller) tend(ctx context.Context, v *vm) {
 
 // next chooses what to do for a VM now, or says how long there is nothing to do. The lock must be held.
 func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error, wait time.Duration) {
-	if v.phase == policy.Deleting && c.heard {
+	leads := c.leads()
+	if v.phase == policy.Deleting && leads {
 		switch {
 		case !v.guarded:
 			return func(ctx context.Context) error { return c.guard(ctx, v) }, 0
@@ -202,11 +219,17 @@ func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error,
 		}
 		return nil, 5 * time.Second
 	}
-	if i := slices.IndexFunc(v.runners, func(r *runner) bool { return r.ID == 0 }); i >= 0 && c.heard && v.phase != policy.Deleting {
-		r := v.runners[i]
-		return func(ctx context.Context) error { return c.register(ctx, v, r) }, 0
+	if leads && v.phase != policy.Deleting {
+		for _, r := range v.runners {
+			switch {
+			case r.stopping:
+				return func(ctx context.Context) error { _, err := c.takeAway(ctx, v, r); return err }, 0
+			case r.ID == 0:
+				return func(ctx context.Context) error { return c.register(ctx, v, r) }, 0
+			}
+		}
 	}
-	if c.heard && (v.changed || now.Sub(v.sent) >= signEvery) {
+	if leads && (v.changed || now.Sub(v.sent) >= signEvery) {
 		return func(ctx context.Context) error { return c.send(ctx, v) }, 0
 	}
 	due := v.read.Add(restEvery)
@@ -224,7 +247,7 @@ func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error,
 
 // register makes a runner known to GitHub.
 func (c *Controller) register(ctx context.Context, v *vm, r *runner) error {
-	id, config, err := c.set.NewRunner(ctx, r.Name)
+	id, config, err := r.queue.set.NewRunner(ctx, r.Name)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -242,7 +265,7 @@ func (c *Controller) send(ctx context.Context, v *vm) error {
 	c.mu.Lock()
 	v.changed = false
 	v.seq++ // also after a failure: the call may have arrived
-	orders := cloud.Orders{Seq: v.seq, Limits: c.settings.Limits}
+	orders := cloud.Orders{Seq: v.seq, Limits: v.limits}
 	for _, r := range v.runners {
 		if r.ID != 0 {
 			orders.Runners = append(orders.Runners, r.Runner)
@@ -322,31 +345,51 @@ func (c *Controller) guard(ctx context.Context, v *vm) error {
 	runners := slices.Clone(v.runners)
 	c.mu.Unlock()
 	for _, r := range runners {
-		var err error
-		if r.ID != 0 {
-			err = c.set.RemoveRunner(ctx, r.ID)
-		}
-		c.mu.Lock()
-		switch {
-		case errors.Is(err, github.ErrBusy):
-			c.log.Info("the VM stays, it has just got a job", "vm", v.Name, "runner", r.Name)
-			c.gotJob(v, r)
-			v.phase = v.before
-			c.tell()
-			c.mu.Unlock()
-			return nil
-		case err != nil:
-			c.mu.Unlock()
+		busy, err := c.takeAway(ctx, v, r)
+		if err != nil {
 			return err
 		}
-		v.drop(r)
-		c.mu.Unlock()
+		if busy {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.log.Info("the VM stays, it has just got a job", "vm", v.Name, "runner", r.Name)
+			v.phase = v.before
+			c.tell()
+			return nil
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// A runner that GitHub said has finished meanwhile is no obstacle, and new ones do not come in this phase.
 	v.guarded = true
 	return nil
+}
+
+// takeAway removes a runner from GitHub and from its VM, except if it has just got a job.
+func (c *Controller) takeAway(ctx context.Context, v *vm, r *runner) (busy bool, err error) {
+	c.mu.Lock()
+	var set ScaleSet
+	if r.queue != nil {
+		set = r.queue.set
+	}
+	c.mu.Unlock()
+	// Without a scale set there is nobody to ask: the fleet does not serve this repository any more, or cannot reach it. Nobody listens
+	// there, so GitHub assigns no new jobs either.
+	if r.ID != 0 && set != nil {
+		err = set.RemoveRunner(ctx, r.ID)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case errors.Is(err, github.ErrBusy):
+		c.gotJob(v, r)
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	v.drop(r)
+	c.tell()
+	return false, nil
 }
 
 func (c *Controller) delete(ctx context.Context, v *vm) error {

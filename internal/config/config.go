@@ -76,6 +76,7 @@ type VM struct {
 type Repository struct {
 	Name     string   `yaml:"name"` // owner/name
 	Profiles []string `yaml:"profiles"`
+	Priority int      `yaml:"priority"` // the higher one goes first when there are not enough slots
 }
 
 // Status is where the status page, the metrics and the MCP server are.
@@ -194,14 +195,18 @@ func (c *Config) check() error {
 	k.that(c.Limits.MaxVMs > 0, "limits.max_vms: need a number above 0")
 	k.that(c.Limits.MaxVMHoursPerDay > 0, "limits.max_vm_hours_per_day: need a number above 0")
 
-	k.that(len(c.Profiles) == 1, "profiles: this version needs exactly one, found %d", len(c.Profiles))
+	k.that(len(c.Profiles) > 0, "profiles: need at least one")
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
 		c.Profiles[name].check(&k, name)
 	}
 
-	k.that(len(c.Repositories) == 1, "repositories: this version needs exactly one, found %d", len(c.Repositories))
+	k.that(len(c.Repositories) > 0, "repositories: need at least one")
+	seen := map[string]bool{}
 	for i, r := range c.Repositories {
 		k.that(repoName.MatchString(r.Name), "repositories[%d].name: need owner/name", i)
+		name := strings.ToLower(r.Name) // GitHub makes no difference
+		k.that(!seen[name], "repositories[%d].name: %s is there twice", i, r.Name)
+		seen[name] = true
 		k.that(len(r.Profiles) > 0, "repositories[%d].profiles: missing", i)
 		for j, p := range r.Profiles {
 			_, known := c.Profiles[p]
@@ -234,11 +239,11 @@ func (p Profile) check(k *checker, name string) {
 	}
 }
 
-// Policy returns the settings that the decisions for a profile depend on.
-func (c *Config) Policy(profile string) policy.Settings {
-	p := c.Profiles[profile]
-	return policy.Settings{
-		Slots: p.Slots, MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay,
-		IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),
+// Policy returns the settings that the decisions depend on.
+func (c *Config) Policy() policy.Settings {
+	s := policy.Settings{MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay, Profiles: map[string]policy.Profile{}}
+	for name, p := range c.Profiles {
+		s.Profiles[name] = policy.Profile{Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge)}
 	}
+	return s
 }

@@ -93,7 +93,7 @@ func (r *rest) findInstallation(ctx context.Context) (int64, error) {
 	err = r.send(ctx, http.MethodGet, "/repos/"+r.repo+"/installation", app, nil, &reply)
 	var e *apiError
 	if errors.As(err, &e) && e.Status == http.StatusNotFound {
-		return 0, fmt.Errorf("the GitHub App is not installed for %s", r.repo)
+		return 0, fmt.Errorf("%w for %s", ErrNotInstalled, r.repo)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("installation of the GitHub App for %s: %w", r.repo, err)
