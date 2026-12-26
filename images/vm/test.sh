@@ -67,7 +67,11 @@ echo "the user $inside in the job is $outside on the VM"
 
 test -x /usr/local/bin/runner-fleet-agent
 systemctl is-enabled runner-fleet-agent runner-fleet-disk
-/usr/local/sbin/runner-fleet-disk | grep "no local disk"
+# A VM without a local disk keeps everything on its own one. Some of GitHub's machines have a local disk, so this shows the script none.
+mkdir -p /tmp/no-local-disk
+printf '#!/bin/sh\necho "/dev/nvme0n1 Amazon Elastic Block Store"\n' > /tmp/no-local-disk/lsblk
+chmod +x /tmp/no-local-disk/lsblk
+PATH=/tmp/no-local-disk:$PATH unshare --mount sh -c 'mount -t tmpfs none /dev/disk && /usr/local/sbin/runner-fleet-disk' | grep "no local disk"
 
 # The start of a VM on which Sysbox hangs the first time. Something else takes the place of the agent, and a file the place of a local disk.
 docker rm --force "$name" > /dev/null
