@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"regexp"
 	"slices"
@@ -25,6 +26,7 @@ type Config struct {
 	Limits       Limits             `yaml:"limits"`
 	Profiles     map[string]Profile `yaml:"profiles"`
 	Repositories []Repository       `yaml:"repositories"`
+	Status       *Status            `yaml:"status"` // nil: the controller listens nowhere
 }
 
 // GitHub names the GitHub App that the controller acts as.
@@ -74,6 +76,11 @@ type VM struct {
 type Repository struct {
 	Name     string   `yaml:"name"` // owner/name
 	Profiles []string `yaml:"profiles"`
+}
+
+// Status is where the status page, the metrics and the MCP server are.
+type Status struct {
+	Listen string `yaml:"listen"` // host:port, or :port for every address
 }
 
 // Duration is written like 90s, 5m or 12h.
@@ -201,6 +208,11 @@ func (c *Config) check() error {
 			k.that(known, "repositories[%d].profiles: there is no profile %q", i, p)
 			k.that(!slices.Contains(r.Profiles[:j], p), "repositories[%d].profiles: %q is there twice", i, p)
 		}
+	}
+	if c.Status != nil {
+		_, port, err := net.SplitHostPort(c.Status.Listen)
+		n, bad := strconv.ParseUint(port, 10, 16)
+		k.that(err == nil && bad == nil && n > 0, "status.listen: need an address like :8080 or 127.0.0.1:8080")
 	}
 	return errors.Join(k.errs...)
 }

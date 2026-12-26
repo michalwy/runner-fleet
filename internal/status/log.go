@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// kept is how many lines of the log can be read back.
-const kept = 200
+// Kept is how many lines of the log can be read back.
+const Kept = 200
 
 // Log passes the lines of a log on, keeps the last ones and counts the errors. Every decision is such a line.
 type Log struct {
@@ -62,7 +62,7 @@ func (l *Log) Handle(ctx context.Context, r slog.Record) error {
 	r.Attrs(add)
 	s := l.shared
 	s.mu.Lock()
-	if len(s.last) == kept {
+	if len(s.last) == Kept {
 		s.last = slices.Delete(s.last, 0, 1)
 	}
 	s.last = append(s.last, line)

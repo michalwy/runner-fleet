@@ -79,6 +79,9 @@ With `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}` a variable of the reposi
 
 ## Watching it
 
+A page, metrics and an MCP server show what the fleet does: [Watching a fleet](watching.md). The port of the container is the one in
+`status.listen`; publish it only on an internal address, for example with `--publish 127.0.0.1:8080:8080`.
+
 The log has one JSON line for each decision, with its reason. `delete VM` must follow every `create VM`. To be sure, look at the
 cloud itself:
 

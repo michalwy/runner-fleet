@@ -1,0 +1,153 @@
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+// metrics serves the text format of Prometheus. Everything comes from one copy of the state, so the numbers fit together.
+func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
+	f := s.fleet()
+	var b exposition
+	b.metric("runner_fleet_active", "gauge", "Whether this controller has the session with GitHub, knows the VMs and decides.")
+	b.value(number(f.Active))
+
+	b.metric("runner_fleet_jobs", "gauge", "Jobs that GitHub has assigned, by state. Missing: the runner is gone and GitHub has not noticed.")
+	for _, q := range f.Queues {
+		b.value(float64(q.Waiting), "repository", q.Repository, "profile", q.Profile, "state", "waiting")
+		b.value(float64(q.Running), "repository", q.Repository, "profile", q.Profile, "state", "running")
+		b.value(float64(q.Missing), "repository", q.Repository, "profile", q.Profile, "state", "missing")
+	}
+	b.metric("runner_fleet_jobs_finished_total", "counter", "Jobs that ended, by the result that GitHub reports.")
+	for _, q := range f.Queues {
+		for _, result := range slices.Sorted(maps.Keys(q.Totals.Finished)) {
+			b.value(float64(q.Totals.Finished[result]), "repository", q.Repository, "profile", q.Profile, "result", result)
+		}
+	}
+	b.metric("runner_fleet_jobs_lost_total", "counter", "Jobs that ended because their VM was gone.")
+	for _, q := range f.Queues {
+		b.value(float64(q.Totals.Lost), "repository", q.Repository, "profile", q.Profile)
+	}
+	b.metric("runner_fleet_job_wait_seconds", "histogram", "Time from the queue at GitHub until a runner had the job.")
+	for _, q := range f.Queues {
+		b.histogram(q.Totals.Waits, "repository", q.Repository, "profile", q.Profile)
+	}
+	b.metric("runner_fleet_paused", "gauge", "Whether nothing starts for a repository because it is public.")
+	for _, q := range f.Queues {
+		b.value(number(q.Paused), "repository", q.Repository, "profile", q.Profile)
+	}
+
+	b.metric("runner_fleet_vms", "gauge", "VMs that exist or are being created, by state.")
+	for _, p := range f.Profiles {
+		for _, state := range status.States {
+			n := 0
+			for _, v := range f.VMs {
+				if v.Profile == p.Name && v.State == state {
+					n++
+				}
+			}
+			b.value(float64(n), "profile", p.Name, "state", state)
+		}
+	}
+	b.metric("runner_fleet_vms_limit", "gauge", "The setting max_vms.")
+	b.value(float64(f.MaxVMs))
+	b.metric("runner_fleet_vm_hours", "gauge", "VM hours of the last 24 hours. After a restart those of deleted VMs are missing.")
+	b.value(f.VMHours)
+	b.metric("runner_fleet_vm_hours_limit", "gauge", "The setting max_vm_hours_per_day.")
+	b.value(f.MaxVMHours)
+	b.metric("runner_fleet_slots", "gauge", "Slots of the VMs that are ready, by what they do.")
+	for _, p := range f.Profiles {
+		all, used := 0, 0
+		for _, v := range f.VMs {
+			if v.Profile == p.Name && v.State == status.Ready {
+				all += v.Slots
+				used += v.Busy()
+			}
+		}
+		b.value(float64(used), "profile", p.Name, "state", "busy")
+		b.value(float64(max(0, all-used)), "profile", p.Name, "state", "free")
+	}
+
+	b.metric("runner_fleet_github_answered_timestamp_seconds", "gauge", "When GitHub last answered. It does so at least every minute.")
+	for _, q := range f.Queues {
+		b.value(seconds(q.Answered), "repository", q.Repository, "profile", q.Profile)
+	}
+	b.metric("runner_fleet_cloud_answered_timestamp_seconds", "gauge", "When the cloud last listed the VMs. It is asked every 30 seconds.")
+	b.value(seconds(f.CloudAnswered))
+	b.metric("runner_fleet_errors_total", "counter", "Errors in the log, by message.")
+	errors := s.log.Errors()
+	for _, kind := range slices.Sorted(maps.Keys(errors)) {
+		b.value(float64(errors[kind]), "kind", kind)
+	}
+
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	_, _ = w.Write(b.Bytes())
+}
+
+// exposition writes the text format. It is small enough to need no library.
+type exposition struct {
+	bytes.Buffer
+	name string
+}
+
+func (b *exposition) metric(name, kind, help string) {
+	b.name = name
+	fmt.Fprintf(b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, kind)
+}
+
+var escape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+
+// value writes one line. The labels are pairs of a name and a value.
+func (b *exposition) value(v float64, labels ...string) { b.line("", v, labels...) }
+
+func (b *exposition) line(suffix string, v float64, labels ...string) {
+	b.WriteString(b.name + suffix)
+	for i := 0; i < len(labels); i += 2 {
+		open := ","
+		if i == 0 {
+			open = "{"
+		}
+		fmt.Fprintf(b, `%s%s="%s"`, open, labels[i], escape.Replace(labels[i+1]))
+	}
+	if len(labels) > 0 {
+		b.WriteString("}")
+	}
+	fmt.Fprintf(b, " %s\n", strconv.FormatFloat(v, 'f', -1, 64))
+}
+
+func (b *exposition) histogram(h status.Waits, labels ...string) {
+	sum := 0
+	for i, n := range h.Counts {
+		sum += n
+		limit := "+Inf"
+		if i < len(status.WaitLimits) {
+			limit = strconv.FormatFloat(status.WaitLimits[i], 'f', -1, 64)
+		}
+		b.line("_bucket", float64(sum), append(slices.Clone(labels), "le", limit)...)
+	}
+	b.line("_sum", h.Sum, labels...)
+	b.line("_count", float64(sum), labels...)
+}
+
+func number(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// seconds is 0 for a time that never was, so that an alert on its age fires.
+func seconds(t time.Time) float64 {
+	if t.IsZero() {
+		return 0
+	}
+	return float64(t.UnixMilli()) / 1000
+}

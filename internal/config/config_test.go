@@ -58,6 +58,7 @@ func TestRefused(t *testing.T) {
 		{"max_vms: 8", "max_vms: 0", "limits.max_vms"},
 		{"max_vm_hours_per_day: 100 ", "# ", "limits.max_vm_hours_per_day"},
 		{"slots: 2", "slots: 0", "profiles.fleet.slots"},
+		{`listen: ":8080"`, `listen: "8080"`, "status.listen"},
 		{"job_memory: 6g", "job_memory: 6", "not a size"},
 		{"job_memory: 6g", "job_memory: 100m", "profiles.fleet.job_memory"},
 		{"# docker_memory: 4g", "docker_memory: 6g", "profiles.fleet.docker_memory"},

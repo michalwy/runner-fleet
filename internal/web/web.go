@@ -1,0 +1,63 @@
+// Package web shows the state of the fleet: a page for people, metrics for Prometheus and an MCP server for AI
+// assistants. Everybody who reaches the port may read all of it, so it belongs on an internal network.
+package web
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+//go:embed page.html style.css
+var files embed.FS
+
+// Server answers from copies of the state.
+type Server struct {
+	fleet func() status.Fleet
+	log   *status.Log
+	mux   *http.ServeMux
+	page  *template.Template
+}
+
+// New returns a server for a fleet. The log is where it reads the last decisions and the errors.
+func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
+	s := &Server{fleet: fleet, log: log, mux: http.NewServeMux()}
+	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html"))
+	s.mux.HandleFunc("GET /{$}", s.overview)
+	s.mux.Handle("GET /style.css", http.FileServerFS(files))
+	s.mux.HandleFunc("GET /metrics", s.metrics)
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	// A web page of somebody else must not read the fleet through the browser of a person who can.
+	s.mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(s.mcp(version)))
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("Cache-Control", "no-store")
+	s.mux.ServeHTTP(w, r)
+}
+
+// Serve answers on a listener until the context ends.
+func (s *Server) Serve(ctx context.Context, l net.Listener, log *slog.Logger) error {
+	server := &http.Server{
+		Handler: s, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second,
+		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
+	defer stop()
+	if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
