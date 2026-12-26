@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/michalwy/runner-fleet/internal/history"
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
@@ -52,6 +53,8 @@ type Server struct {
 	Password string
 	// Past answers for the page of the statistics. Without it there is none.
 	Past Past
+	// Speed is how fast the machines have been, for the metrics. Nil, or without a result, there are none about it.
+	Speed func() *history.Speed
 	// Prometheus says that the history does not end at the start of the controller.
 	Prometheus bool
 

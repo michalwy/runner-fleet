@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/michalwy/runner-fleet/internal/history"
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
@@ -161,9 +162,42 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	for _, kind := range slices.Sorted(maps.Keys(errors)) {
 		b.value(float64(errors[kind]), "kind", kind)
 	}
+	if s.Speed != nil {
+		b.speed(s.Speed())
+	}
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write(b.Bytes())
+}
+
+// speed writes how fast the machines have been, if that is known.
+func (b *exposition) speed(s *history.Speed) {
+	if s == nil {
+		return
+	}
+	b.metric("runner_fleet_speed_measured_timestamp_seconds", "gauge", "When the numbers about the last 28 days were calculated from the history. It happens every hour.")
+	b.value(seconds(s.At))
+	b.metric("runner_fleet_recent_job_run_seconds", "gauge", "The middle run time of a job on a kind of machine in the last 28 days, if it succeeded.")
+	for _, j := range s.Jobs {
+		b.value(j.Ran, "repository", j.Repository, "workflow", j.Workflow, "job", j.Name, "cloud", j.Cloud, "type", j.Machine)
+	}
+	b.metric("runner_fleet_recent_job_runs", "gauge", "How many runs that rests on.")
+	for _, j := range s.Jobs {
+		b.value(float64(j.Runs), "repository", j.Repository, "workflow", j.Workflow, "job", j.Name, "cloud", j.Cloud, "type", j.Machine)
+	}
+	machines := func(name, help string, of func(history.MachineSpeed) float64, unknown bool) {
+		b.metric(name, "gauge", help)
+		for _, m := range s.Machines {
+			if v := of(m); v > 0 || unknown {
+				b.value(v, "cloud", m.Cloud, "type", m.Machine)
+			}
+		}
+	}
+	machines("runner_fleet_machine_job_time", "The setting job_time of a kind of machine.", func(m history.MachineSpeed) float64 { return m.JobTime }, false)
+	machines("runner_fleet_machine_job_time_measured", "The same as the jobs of the last 28 days show it. The machine with most jobs is right by definition.",
+		func(m history.MachineSpeed) float64 { return m.Measured }, false)
+	machines("runner_fleet_machine_job_time_runs", "How many runs that rests on.", func(m history.MachineSpeed) float64 { return float64(m.Runs) }, true)
+	machines("runner_fleet_machine_slots_used_ratio", "The part of the slots that had a job while jobs ran.", func(m history.MachineSpeed) float64 { return m.Busy }, false)
 }
 
 // exposition writes the text format. It is small enough to need no library.

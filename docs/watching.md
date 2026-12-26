@@ -154,6 +154,28 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_cloud_answered_timestamp_seconds` | `cloud`, only with two clouds | When the cloud last listed the VMs, 0 if it has not since the start. It is asked every 30 seconds, and every 10 while a VM is being deleted |
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 
+With a [database](statistics.md) there are some more, about the last 28 days. The controller calculates them every hour, so nobody who reads the metrics waits for the database.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `runner_fleet_recent_job_run_seconds` | `repository`, `workflow`, `job`, `cloud`, `type` | The middle run time of a job on a kind of machine. Only runs that succeeded count, and the parts of a matrix are one job. Only jobs with 10 runs or more there, and at most the 200 with most runs |
+| `runner_fleet_recent_job_runs` | the same | How many runs that rests on |
+| `runner_fleet_machine_job_time` | `cloud`, `type` | `job_time` of the last VM of this kind, from [the configuration](cost.md) |
+| `runner_fleet_machine_job_time_measured` | `cloud`, `type` | The same as the jobs show it: each job is compared only with itself on the machine that has had most jobs. That one is right by definition. Missing if no job ran 10 times on both |
+| `runner_fleet_machine_job_time_runs` | `cloud`, `type` | How many runs that rests on |
+| `runner_fleet_machine_slots_used_ratio` | `cloud`, `type` | The part of the slots that had a job while jobs ran, from 0 to 1 |
+| `runner_fleet_speed_measured_timestamp_seconds` | | When all of these were calculated. While the database does not answer they stay as they were |
+
+`job_time` is meant for a VM with a job in each slot. On a VM that is half empty jobs are faster, so compare two machines only if their `runner_fleet_machine_slots_used_ratio` is similar. This
+finds machines that are slower than the configuration says, where at least 50 runs show it:
+
+```
+runner_fleet_machine_job_time_measured / runner_fleet_machine_job_time > 1.15
+  and runner_fleet_machine_job_time_runs >= 50
+```
+
+If the machine with most jobs itself becomes slower, all others seem to become faster. `runner_fleet_recent_job_run_seconds` shows which of them really changed.
+
 Jobs that wait for a slot because of `wait_for_slot` or `soft_max_vms` are among the waiting ones. The page and `get_fleet` say how many and why, and the log has a line
 when it begins.
 
