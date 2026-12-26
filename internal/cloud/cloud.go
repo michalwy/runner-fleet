@@ -46,6 +46,19 @@ var (
 	ErrForbidden = errors.New("not allowed")
 )
 
+// MissingPermission is an ErrForbidden that says which permission it is.
+type MissingPermission struct {
+	Permission string
+	Err        error // the answer of the cloud
+}
+
+func (e *MissingPermission) Error() string {
+	return "it needs the permission " + e.Permission + ": " + e.Err.Error()
+}
+
+// Unwrap makes it an ErrForbidden.
+func (e *MissingPermission) Unwrap() []error { return []error{ErrForbidden, e.Err} }
+
 // Ref finds a VM.
 type Ref struct{ Zone, Name string }
 

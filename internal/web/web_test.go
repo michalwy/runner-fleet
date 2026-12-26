@@ -115,7 +115,7 @@ func TestPricesOnPage(t *testing.T) {
 	v.Candidates[1].Price, v.Candidates[1].JobTime, v.Candidates[1].TooDear, v.Candidates[1].Tier = 0.4, 1, true, 0
 	f.VMs[0].Price, f.VMs[0].JobTime, f.VMs[0].ChosenBy, f.VMs[0].Choice = 0.0512, 1.25, "cost", "the lowest cost: because"
 	f.VMs[1].ChosenBy, f.VMs[1].Choice = "order", "without a price, the only one of tier 1"
-	f.PriceProblems = []status.PriceProblem{{Cloud: "google", Reason: "it needs a permission"}}
+	f.PriceProblems = []status.PriceProblem{{Cloud: "google", Since: now.Add(-time.Hour), Reason: "it needs a permission"}}
 	h := newServer(func() status.Fleet { return f })
 	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
 	_, page := get(t, h, "/")

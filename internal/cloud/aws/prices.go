@@ -53,7 +53,7 @@ func (a *AWS) spotPrices(ctx context.Context, region string, kinds []cloud.Kind,
 		page, err := pages.NextPage(ctx)
 		if err != nil {
 			if err = explain(err); errors.Is(err, cloud.ErrForbidden) {
-				return fmt.Errorf("it needs the permission ec2:DescribeSpotPriceHistory: %w", err)
+				return &cloud.MissingPermission{Permission: "ec2:DescribeSpotPriceHistory", Err: err}
 			}
 			return err
 		}

@@ -68,7 +68,8 @@ the same way, if there is one below `max_price`.
 
 ## Where the prices come from
 
-The controller asks at the start and then every hour. This needs one more permission in each cloud. **Without it everything goes on**, only in the order of the configuration.
+The controller asks at the start and then every hour. If that fails, it asks again after 10 seconds, then less and less often, and at once when the cloud answers again. The page
+says it only after 3 minutes, or if a permission is missing, and the log has the whole error. This needs one more permission in each cloud. **Without it everything goes on**, only in the order of the configuration.
 
 | Cloud | Source | Permission of the controller |
 |---|---|---|

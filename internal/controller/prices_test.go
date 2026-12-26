@@ -2,6 +2,7 @@ package controller_test
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // byCost lets the profile fleet choose by cost. In the order of the configuration the first one is at Google in europe-west1-b.
@@ -104,5 +106,46 @@ func TestNoPrices(t *testing.T) {
 			t.Errorf("problems %+v", s.PriceProblems)
 		}
 		f.succeeded(f.check(1, time.Hour))
+	})
+}
+
+// TestPricesAfterTheKey: the key for AWS comes a little later than the controller. Its prices count as soon as it is there, and nobody is alarmed.
+func TestPricesAfterTheKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.byCost()
+		f.settings.Policy.MaxVMsIn = map[string]int{"google": 3, "aws": 2}
+		f.world.Google.Prices = func(string, string) float64 { return 0.2 }
+		f.world.AWS.Prices = func(string, string) float64 { return 0.1 }
+		known := func() bool {
+			return slices.ContainsFunc(f.status().Profiles[0].Variants[0].Candidates, func(c status.Candidate) bool { return c.Cloud == "aws" && c.Price == 0.1 })
+		}
+		calm := func() {
+			t.Helper()
+			if s := f.status(); len(s.PriceProblems) > 0 || s.Clouds[0].Problem != "" {
+				t.Errorf("people are alarmed: %+v, %+v", s.PriceProblems, s.Clouds)
+			}
+		}
+		f.takeKey("aws", true)
+		f.start()
+		time.Sleep(25 * time.Second)
+		calm()
+		f.takeKey("aws", false)
+		time.Sleep(12 * time.Second)
+		if calm(); !known() {
+			t.Error("the prices are not known soon after the key is there")
+		}
+		// Much later it is missing for long. The prices are read as soon as the cloud answers again.
+		f.takeKey("aws", true)
+		time.Sleep(2 * time.Hour)
+		if s := f.status(); len(s.PriceProblems) > 0 || s.Clouds[0].Problem == "" {
+			t.Errorf("one line must say that AWS does not answer: %+v, %+v", s.PriceProblems, s.Clouds)
+		}
+		f.world.AWS.Prices = func(string, string) float64 { return 0.15 }
+		f.takeKey("aws", false)
+		time.Sleep(35 * time.Second)
+		if calm(); f.status().Profiles[0].Variants[0].Candidates[0].Price != 0.15 {
+			t.Error("the prices are not read again when the cloud answers")
+		}
 	})
 }

@@ -147,7 +147,7 @@
 <section>
   <div class="title"><h2>Profiles</h2>{{if .CanSet}}<a href="settings">Change settings</a>{{end}}</div>
   {{range .Ignored}}<p class="bad">▲ What was saved for <code>{{.Name}}</code> does not count: {{.Problem}}</p>{{end}}
-  {{range .PriceProblems}}<p class="bad">▲ Not all prices of {{.Cloud}} can be read, so the last known ones count, and then the configuration: {{.Reason}}</p>{{end}}
+  {{range .PriceProblems}}<p class="bad">▲ Not all prices of {{.Cloud}} can be read for {{$.Ago .Since}}: {{.Reason}}. Older ones or the configuration count.</p>{{end}}
   {{template "facts" .Shared}}
   {{range $p := .Profiles}}
   <h3>{{.Name}}</h3>

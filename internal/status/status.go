@@ -70,8 +70,9 @@ type Cloud struct {
 
 // PriceProblem says why a cloud does not say what its VMs cost.
 type PriceProblem struct {
-	Cloud  string `json:"cloud"`
-	Reason string `json:"reason"`
+	Cloud  string    `json:"cloud"`
+	Since  time.Time `json:"since,omitzero"`
+	Reason string    `json:"reason"` // in a few words
 }
 
 // Setting is one that a person may change while the fleet runs.

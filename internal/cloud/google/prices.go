@@ -62,7 +62,7 @@ func (g *Google) spotPrice(ctx context.Context, machine, region string) (float64
 		"types":              []string{"PRICE"},
 	}, &reply)
 	if isStatus(err, http.StatusForbidden) {
-		return 0, fmt.Errorf("%w, it needs the permission %s: %w", cloud.ErrForbidden, permission, err)
+		return 0, &cloud.MissingPermission{Permission: permission, Err: err}
 	}
 	if err != nil {
 		return 0, err

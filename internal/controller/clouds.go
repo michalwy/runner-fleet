@@ -17,7 +17,7 @@ func (c *Controller) of(v *vm) cloud.Provider { return c.clouds[v.machine.Cloud]
 // waitFor is how long the start waits for the first answer of a cloud, if that cloud does not fail before.
 const waitFor = 30 * time.Second
 
-// silentFor is how old the last answer of a cloud must be before people are told.
+// silentFor is how old the last answer of a cloud must be before people are told. At the start its key may come a little later than the controller.
 const silentFor = 90 * time.Second
 
 // reach is what is known about the connection to a cloud. The lock must be held.
@@ -28,6 +28,7 @@ type reach struct {
 	without  bool      // the work began before its first answer
 	past     past
 	unsure   chan struct{} // a job failed on a VM that is not known
+	back     chan struct{} // it answers again, so its prices are worth a new try
 }
 
 // listed tells whether every cloud has said at least once which VMs exist. The lock must be held.
@@ -101,7 +102,7 @@ func (c *Controller) cloudsNow(now time.Time) (all []status.Cloud) {
 		r := c.reach[name]
 		one := status.Cloud{Name: name, Answered: r.answered, MaxVMs: c.settings.Policy.MaxVMsIn[name], Cost: c.spent[name]}
 		switch {
-		case r.silent(now):
+		case r.silent(now) && now.Sub(r.asked) >= silentFor:
 			one.Problem, one.Since = r.why(), r.asked
 			switch {
 			case ready:

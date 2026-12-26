@@ -155,11 +155,11 @@ type Controller struct {
 	vms         map[string]*vm    // by name
 	spans       []*policy.Span
 	blocks      map[policy.CandidateID]*block
-	prices      map[cloud.Kind]price // of Spot VMs
-	priceless   map[string]string    // why the prices of a cloud are not known or old, by cloud
-	paid        map[string]paid      // what each VM costs, by its name
-	spent       map[string]float64   // USD since the start, by cloud
-	accounted   time.Time            // up to when that is counted
+	prices      map[cloud.Kind]price  // of Spot VMs
+	priceless   map[string]*priceless // why the prices of a cloud are not known or old, by cloud
+	paid        map[string]paid       // what each VM costs, by its name
+	spent       map[string]float64    // USD since the start, by cloud
+	accounted   time.Time             // up to when that is counted
 	history     status.History
 	shares      []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs        status.Jobs
@@ -217,13 +217,13 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 	n := &Controller{
 		settings: s, clouds: clouds, log: log, reach: map[string]*reach{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
-		prices: map[cloud.Kind]price{}, priceless: map[string]string{},
+		prices: map[cloud.Kind]price{}, priceless: map[string]*priceless{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
 		paid: map[string]paid{}, spent: map[string]float64{},
 	}
 	for name := range clouds {
-		n.reach[name] = &reach{unsure: make(chan struct{}, 1)}
+		n.reach[name] = &reach{unsure: make(chan struct{}, 1), back: make(chan struct{}, 1)}
 	}
 	for _, r := range s.Repositories {
 		repo := &repository{Repository: r, opening: make(chan struct{}, 1)}
@@ -918,6 +918,12 @@ func (c *Controller) list(ctx context.Context, in string) error {
 	if r.answered.IsZero() && r.without {
 		r.past.since = time.Now() // nobody watched its VMs until now
 		c.log.Info("the cloud has answered for the first time since the start", "cloud", in)
+	}
+	if p := c.priceless[in]; p != nil && (r.answered.IsZero() || r.failed != "") {
+		select {
+		case r.back <- struct{}{}: // what kept the cloud from answering may have kept its prices too
+		default:
+		}
 	}
 	r.answered, r.failed = time.Now(), ""
 	c.tell()

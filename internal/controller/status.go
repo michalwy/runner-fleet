@@ -99,7 +99,10 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		f.Queues = append(f.Queues, q)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.priceless)) {
-		f.PriceProblems = append(f.PriceProblems, status.PriceProblem{Cloud: name, Reason: c.priceless[name]})
+		// While the cloud does not answer at all, that is what people have to know.
+		if p := c.priceless[name]; p.lasting(now) && c.reach[name].failed == "" {
+			f.PriceProblems = append(f.PriceProblems, status.PriceProblem{Cloud: name, Since: p.since, Reason: p.reason()})
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 		f.Profiles = append(f.Profiles, c.profile(name, rules.Profiles[name], known, hours))
