@@ -4,6 +4,7 @@ package status
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -291,7 +292,7 @@ func (f Fleet) Obstacles() []string {
 		for _, c := range candidates {
 			if c.AloneUntil.After(f.Now) {
 				alone++
-				say("%s: %s is not tried again until %s: %s", p.Name, c.Machine, c.AloneUntil.UTC().Format("15:04 UTC"), c.Reason)
+				say("%s: %s is not tried again for %.0f min: %s", p.Name, c.Machine, math.Ceil(c.AloneUntil.Sub(f.Now).Minutes()), c.Reason)
 			}
 		}
 		if alone == len(candidates) {

@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decisions and news · {{.Name}} · runner-fleet</title>
 <link rel="stylesheet" href="style.css">
+<script>{{script}}</script>
 </head>
-<body class="full">
+<body class="full" data-now="{{iso .Now}}">
 <header>
   <h1>Decisions and news</h1>
   <p><a href="./{{.Period.Query}}">Back to {{.Name}}</a></p>
