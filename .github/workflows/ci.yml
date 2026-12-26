@@ -54,15 +54,3 @@ jobs:
       # What needs a VM of the fleet, such as the proof what a job cannot reach. Changes the firewall and the routes of the CI machine,
       # so it is the last step.
       - run: go test -count=1 -v -run '^TestVM' -exec 'sudo env RUNNER_FLEET_TEST_VM=1' ./internal/agent
-
-  experiment:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    steps:
-      - run: |
-          for _ in 1 2 3 4; do echo "LOOK $(date +%T) $(sudo cat /etc/docker/daemon.json 2>&1 | tr -d '\n') $(ps -o lstart=,args= -C dockerd)"; sleep 30; done
-          sudo ls -la --time-style=full-iso /etc/docker
