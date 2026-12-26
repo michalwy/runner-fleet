@@ -166,9 +166,15 @@ type metadata struct {
 	Items       []metadataItem `json:"items"`
 }
 
+type scheduling struct {
+	ProvisioningModel string `json:"provisioningModel"`
+}
+
 type instance struct {
 	Name              string            `json:"name"`
-	Zone              string            `json:"zone"` // a URL
+	Zone              string            `json:"zone"`        // a URL
+	MachineType       string            `json:"machineType"` // a URL
+	Scheduling        scheduling        `json:"scheduling"`
 	Status            string            `json:"status"`
 	CreationTimestamp time.Time         `json:"creationTimestamp"`
 	Labels            map[string]string `json:"labels"`
@@ -303,6 +309,8 @@ func toVM(i instance) (cloud.VM, error) {
 	vm := cloud.VM{
 		Ref:     cloud.Ref{Zone: path.Base(i.Zone), Name: i.Name},
 		Profile: i.Labels[labelProfile],
+		Type:    path.Base(i.MachineType),
+		Spot:    i.Scheduling.ProvisioningModel == "SPOT",
 		Created: i.CreationTimestamp,
 	}
 	switch i.Status {

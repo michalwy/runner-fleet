@@ -22,6 +22,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/policy"
 	"github.com/michalwy/runner-fleet/internal/pretend"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // fleet is the whole system: the real controller and the real agents, GitHub and Google pretended.
@@ -32,15 +33,16 @@ type fleet struct {
 	log      *slog.Logger
 
 	mu       sync.Mutex
-	noBoot   func() bool // the agent of a new VM never starts
-	badStart func() bool // a container ends at once
+	status   func() status.Fleet // of the last controller
+	noBoot   func() bool         // the agent of a new VM never starts
+	badStart func() bool         // a container ends at once
 }
 
 func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet {
 	f := &fleet{
 		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
 		settings: controller.Settings{
-			Fleet: "example", Profile: "fleet", JobMemory: 6 << 30,
+			Fleet: "example", GitHubURL: "https://github.com", Repository: "example/app", Profile: "fleet", JobMemory: 6 << 30,
 			Policy: policy.Settings{Slots: 2, MaxVMs: 4, MaxVMHours: 100, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
 			Machines: []cloud.Machine{
 				{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
@@ -93,7 +95,11 @@ func (f *fleet) run(ctx context.Context) error {
 				provider := google.New(google.Settings{
 					Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c"},
 				}, w.URL+"/compute/v1", w.Client, w.Tokens())
-				err = controller.New(f.settings, provider, repo, set, f.log).Run(ctx)
+				c := controller.New(f.settings, provider, repo, set, f.log)
+				f.mu.Lock()
+				f.status = c.Status
+				f.mu.Unlock()
+				err = c.Run(ctx)
 			}
 		}
 		if err == nil || errors.Is(err, controller.ErrPublic) {

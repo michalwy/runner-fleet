@@ -1,0 +1,196 @@
+// Package status is what the controller knows at one moment, as plain data. The metrics, the status page and the MCP server read
+// only this, so none of them can change anything.
+package status
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Fleet is everything.
+type Fleet struct {
+	Name string    `json:"name"`
+	Now  time.Time `json:"now"`
+	// Active means that this controller has a session with GitHub and knows the VMs. Without it nothing is decided: it starts,
+	// another controller works, or GitHub or the cloud does not answer.
+	Active        bool      `json:"active"`
+	MaxVMs        int       `json:"max_vms"`
+	VMHours       float64   `json:"vm_hours_last_24h"` // since the start of the controller, and of the VMs that existed then
+	MaxVMHours    float64   `json:"max_vm_hours_per_day"`
+	CloudAnswered time.Time `json:"cloud_answered,omitzero"` // the last list of the VMs
+	Queues        []Queue   `json:"queues"`
+	Profiles      []Profile `json:"profiles"`
+	VMs           []VM      `json:"vms"`
+}
+
+// Queue is where the jobs of one repository for one profile arrive.
+type Queue struct {
+	Repository string `json:"repository"`
+	Profile    string `json:"profile"`
+	Listening  bool   `json:"listening"` // to GitHub
+	Paused     bool   `json:"paused"`    // because the repository is public
+	Waiting    int    `json:"waiting"`   // jobs that GitHub has assigned and that do not run yet
+	Running    int    `json:"running"`
+	// Missing are jobs whose runner is gone. GitHub still believes for some minutes that they run.
+	Missing  int       `json:"missing"`
+	Answered time.Time `json:"github_answered,omitzero"`
+	Totals   Totals    `json:"totals"`
+}
+
+// Totals count since the start of the controller.
+type Totals struct {
+	Finished map[string]int `json:"finished"` // by result
+	Lost     int            `json:"lost"`
+	Waits    Waits          `json:"-"`
+}
+
+// Finish counts one job.
+func (t *Totals) Finish(result string) {
+	if t.Finished == nil {
+		t.Finished = map[string]int{}
+	}
+	t.Finished[result]++
+}
+
+// WaitLimits are the upper limits of the counts in Waits, in seconds. There is one more count, for everything above.
+var WaitLimits = [...]float64{15, 30, 60, 120, 300, 600, 1800, 3600, 14400}
+
+// Waits is a histogram of how long jobs waited for a runner.
+type Waits struct {
+	Counts [len(WaitLimits) + 1]int
+	Sum    float64 // seconds
+}
+
+// Add counts one job.
+func (w *Waits) Add(d time.Duration) {
+	s := max(0, d.Seconds())
+	i := slices.IndexFunc(WaitLimits[:], func(limit float64) bool { return s <= limit })
+	if i < 0 {
+		i = len(WaitLimits)
+	}
+	w.Counts[i]++
+	w.Sum += s
+}
+
+// Profile is one kind of runner.
+type Profile struct {
+	Name        string        `json:"name"`
+	Slots       int           `json:"slots_per_vm"`
+	JobMemory   int64         `json:"job_memory_bytes"`
+	IdleTimeout time.Duration `json:"-"`
+	MaxAge      time.Duration `json:"-"`
+	Candidates  []Candidate   `json:"candidates"`
+}
+
+// Candidate is one way to create a VM.
+type Candidate struct {
+	Machine
+	// AloneUntil is when it may be tried again after a failure.
+	AloneUntil time.Time `json:"left_alone_until,omitzero"`
+	Reason     string    `json:"left_alone_because,omitempty"`
+}
+
+// Machine says what a VM is made of.
+type Machine struct {
+	Type string `json:"type"`
+	Zone string `json:"zone"`
+	Spot bool   `json:"spot"`
+}
+
+func (m Machine) String() string {
+	if m.Spot {
+		return fmt.Sprintf("%s Spot in %s", m.Type, m.Zone)
+	}
+	return fmt.Sprintf("%s in %s", m.Type, m.Zone)
+}
+
+// VM is one machine that exists or is being created.
+type VM struct {
+	Name    string `json:"name"`
+	Profile string `json:"profile"`
+	Machine
+	State     string    `json:"state"`
+	Created   time.Time `json:"created"`
+	IdleSince time.Time `json:"idle_since,omitzero"` // zero while a job runs
+	Slots     int       `json:"slots"`
+	Runners   []Runner  `json:"runners"`
+}
+
+// The states of a VM.
+const (
+	Starting = "starting"
+	Ready    = "ready"
+	Broken   = "broken" // gets no new runner
+	Deleting = "deleting"
+)
+
+// States are all of them, in the order in which a VM goes through them.
+var States = []string{Starting, Ready, Broken, Deleting}
+
+// Runner is good for one job.
+type Runner struct {
+	Name       string    `json:"name"`
+	Repository string    `json:"repository"`
+	Started    time.Time `json:"started"`
+	Busy       bool      `json:"busy"`
+	Job        string    `json:"job,omitempty"` // unknown for a job that began before the controller
+	URL        string    `json:"url,omitempty"` // of the workflow run
+}
+
+// Obstacles says what keeps jobs waiting now, in words for people. It is empty if no job waits.
+func (f *Fleet) Obstacles() []string {
+	var all []string
+	say := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
+	waiting := map[string]int{} // by profile
+	for _, q := range f.Queues {
+		switch {
+		case q.Paused:
+			say("%s is public, so nothing starts for it.", q.Repository)
+		case !q.Listening:
+			say("There is no session with GitHub for %s (%s).", q.Repository, q.Profile)
+		default:
+			waiting[q.Profile] += q.Waiting
+		}
+	}
+	if !f.Active {
+		say("This controller decides nothing now: it has just started, another one works, or GitHub or the cloud does not answer.")
+	}
+	limited := false
+	for _, p := range f.Profiles {
+		if waiting[p.Name] == 0 {
+			continue
+		}
+		limited = true
+		free, starting := 0, 0
+		for _, v := range f.VMs {
+			if v.Profile != p.Name {
+				continue
+			}
+			switch v.State {
+			case Starting:
+				starting++
+			case Ready:
+				free += max(0, v.Slots-len(v.Runners))
+			}
+		}
+		say("%s: %d jobs wait, %d slots are free, %d VMs are starting.", p.Name, waiting[p.Name], free, starting)
+		alone := 0
+		for _, c := range p.Candidates {
+			if c.AloneUntil.After(f.Now) {
+				alone++
+				say("%s: %s is not tried again until %s: %s", p.Name, c.Machine, c.AloneUntil.UTC().Format("15:04 UTC"), c.Reason)
+			}
+		}
+		if alone == len(p.Candidates) {
+			say("%s: no other kind of VM is left to try.", p.Name)
+		}
+	}
+	if limited && len(f.VMs) >= f.MaxVMs {
+		say("There are %d VMs, and max_vms is %d.", len(f.VMs), f.MaxVMs)
+	}
+	if f.VMHours >= f.MaxVMHours {
+		say("%.1f VM hours were used in the last 24 hours, and max_vm_hours_per_day is %g. No new VM is created.", f.VMHours, f.MaxVMHours)
+	}
+	return all
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 const (
@@ -33,11 +34,13 @@ const (
 
 // Settings are the part of the configuration that the controller needs.
 type Settings struct {
-	Fleet     string
-	Profile   string
-	Policy    policy.Settings
-	JobMemory int64
-	Machines  []cloud.Machine // the candidates, in order
+	Fleet      string
+	GitHubURL  string // for links
+	Repository string
+	Profile    string
+	Policy     policy.Settings
+	JobMemory  int64
+	Machines   []cloud.Machine // the candidates, in order
 }
 
 // Repository is the part of github.Repository that the controller needs.
@@ -51,6 +54,7 @@ type ScaleSet interface {
 	SetCapacity(n int)
 	NewRunner(ctx context.Context, name string) (id int64, config string, err error)
 	RemoveRunner(ctx context.Context, id int64) error
+	Answered() time.Time
 }
 
 // Controller runs one fleet.
@@ -65,21 +69,24 @@ type Controller struct {
 	active  chan struct{} // closed with the first session
 	workers sync.WaitGroup
 
-	mu     sync.Mutex
-	heard  bool // there is a session with GitHub, so no other controller works on this fleet
-	listed bool // the VMs are known
-	public bool // the repository; then nothing new starts
-	wanted int
-	lost   map[string]time.Time // runners that vanished with their job, and when
-	vms    map[string]*vm       // by name
-	spans  []*policy.Span
-	blocks []block // of the candidates
+	mu            sync.Mutex
+	heard         bool // there is a session with GitHub, so no other controller works on this fleet
+	listed        bool // the VMs are known
+	public        bool // the repository; then nothing new starts
+	wanted        int
+	totals        status.Totals
+	cloudAnswered time.Time
+	lost          map[string]time.Time // runners that vanished with their job, and when
+	vms           map[string]*vm       // by name
+	spans         []*policy.Span
+	blocks        []block // of the candidates
 }
 
 // block keeps a candidate that did not work alone for a while.
 type block struct {
 	until    time.Time
 	failures int
+	reason   string
 }
 
 // New returns a controller that does nothing yet.
@@ -225,14 +232,19 @@ func (c *Controller) hear(u github.Update) {
 		c.log.Info("listening to GitHub", "wanted", u.Wanted)
 	}
 	c.heard, c.wanted = true, u.Wanted
-	for _, name := range u.Started {
-		if v, r := c.runner(name); r != nil {
+	for _, s := range u.Started {
+		if s.Waited > 0 {
+			c.totals.Waits.Add(s.Waited)
+		}
+		if v, r := c.runner(s.Runner); r != nil {
+			r.job = s.Job
 			c.gotJob(v, r)
 		}
 	}
 	for _, f := range u.Finished {
 		delete(c.lost, f.Runner)
-		c.log.Info("job finished", "runner", f.Runner, "job", f.Job, "result", f.Result)
+		c.totals.Finish(f.Result)
+		c.log.Info("job finished", "runner", f.Runner, "job", f.Job.Name, "result", f.Result)
 		if v, r := c.runner(f.Runner); r != nil {
 			v.drop(r)
 			v.idleSince = later(v.idleSince, time.Now())
@@ -332,6 +344,7 @@ func (c *Controller) state(now time.Time) policy.State {
 func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time) {
 	m := c.settings.Machines[a.Candidate]
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, now)
+	v.machine = status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.span = a.Candidate, &policy.Span{From: now}
 	c.vms[v.Name] = v
 	c.spans = append(c.spans, v.span)
@@ -354,7 +367,7 @@ func (c *Controller) block(candidate int, reason string) {
 	}
 	pause := min(time.Minute<<min(b.failures, 4), 15*time.Minute)
 	b.failures++
-	b.until = time.Now().Add(pause)
+	b.until, b.reason = time.Now().Add(pause), reason
 	m := c.settings.Machines[candidate]
 	c.log.Warn("this kind of VM is left alone", "type", m.Type, "zone", m.Zone, "spot", m.Spot, "for", pause.String(), "reason", reason)
 }
@@ -410,7 +423,7 @@ func (c *Controller) list(ctx context.Context) error {
 			c.forget(v)
 		}
 	}
-	c.listed = true
+	c.listed, c.cloudAnswered = true, time.Now()
 	c.tell()
 	return nil
 }
@@ -421,6 +434,7 @@ func (c *Controller) lose(v *vm) {
 		if r.busy {
 			c.log.Error("job lost", "vm", v.Name, "runner", r.Name)
 			c.lost[r.Name] = time.Now()
+			c.totals.Lost++
 		}
 	}
 	v.runners = nil
