@@ -91,9 +91,8 @@ systemctl is-active runner-fleet-agent sysbox docker
 
 # Temporary: sizes.
 systemctl stop runner-fleet-agent
-docker history --no-trunc --format '{{.Size}} {{.CreatedBy}}' runner-fleet-job | cut -c1-120
-docker image inspect --format 'image {{.Size}}' runner-fleet-job
-mkdir -p /mnt/s && docker save runner-fleet-job | tar -x -C /mnt/s
-for b in /mnt/s/blobs/sha256/*; do n=$(stat -c %s "$b"); [ "$n" -lt 1000000 ] || echo "layer $n gzip $(gzip -1 < "$b" | wc -c)"; done
-du -sm /usr/lib/x86_64-linux-gnu 2>/dev/null || true
-docker run --rm --entrypoint bash runner-fleet-job -c 'dpkg-query -W -f "\${Installed-Size} \${Package}\n" | sort -rn | head -25'
+docker info --format '{{.Driver}} {{.DriverStatus}}'
+docker images; docker system df
+du -xsm /var/lib/docker /var/lib/containerd /var/lib/containerd/* /opt/containerd /usr/bin/docker* /usr/bin/sysbox* /usr/local/bin/runner-fleet-agent /usr/libexec/docker || true
+docker rmi runner-fleet-job; docker images --all
+du -xsm /var/lib/docker /var/lib/containerd /var/lib/containerd/* || true
