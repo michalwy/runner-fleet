@@ -83,7 +83,7 @@ func TestRequest(t *testing.T) {
 		if err := provider(w, "example").Create(t.Context(), spec("example-1")); err != nil {
 			t.Fatal(err)
 		}
-		m := w.Google.All[0]
+		m := w.Google.All()[0]
 		if _, ok := m.Body["serviceAccounts"]; ok {
 			t.Error("the VM has a cloud identity")
 		}
