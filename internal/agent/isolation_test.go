@@ -109,16 +109,32 @@ func TestIsolation(t *testing.T) {
 		t.Error("the job reaches its neighbour by way of the VM")
 	}
 
-	// It can also turn on IPv6, where the addresses of the VM on its bridges need no configuration.
-	for name, bridge := range map[string]string{"control": "docker0", "job": "runner-fleet0"} {
+	// It can also turn on IPv6, where the VM and the jobs have addresses without any configuration.
+	for _, name := range []string{"control", "job", "neighbour"} {
 		docker(t, "exec", name, "sysctl", "-w", "net.ipv6.conf.eth0.disable_ipv6=0")
-		time.Sleep(3 * time.Second) // the new address is checked for duplicates
-		t.Logf("%s: %s", name, docker(t, "exec", name, "ip", "-6", "address", "show", "dev", "eth0"))
+	}
+	time.Sleep(3 * time.Second) // new addresses are first checked for duplicates
+	linkLocal := func(bridge string) string {
 		for _, a := range addresses(t, bridge) {
-			if a.To4() == nil {
-				t.Logf("%s, %s: reaches the VM: %v", name, a, reaches(t, name, a.String()+"%eth0"))
+			if a.IsLinkLocalUnicast() {
+				return a.String() + "%eth0"
 			}
 		}
+		t.Fatalf("the test is broken: %s has no IPv6 address", bridge)
+		return ""
+	}
+	if !reaches(t, "control", linkLocal("docker0")) {
+		t.Error("the test is broken: a container without the firewall does not reach the VM over IPv6")
+	}
+	if reaches(t, "job", linkLocal("runner-fleet0")) {
+		t.Error("the job reaches the VM over IPv6")
+	}
+	neighbour6 := docker(t, "exec", "neighbour", "sh", "-c", "ip -6 address show dev eth0 | sed -n 's|.*inet6 \\(.*\\)/.*|\\1|p'")
+	if !strings.HasPrefix(neighbour6, "fe80:") {
+		t.Errorf("the test is broken: the neighbour has the IPv6 address %q", neighbour6)
+	}
+	if reaches(t, "job", neighbour6+"%eth0") {
+		t.Error("the job reaches its neighbour over IPv6")
 	}
 
 	// The internet stays open, also when the name server of the VM is in a closed network, as it is on Google Cloud.
@@ -130,9 +146,12 @@ func TestIsolation(t *testing.T) {
 		if f := strings.Fields(line); len(f) == 2 && f[0] == "nameserver" && net.ParseIP(f[1]).To4() != nil {
 			rule := []string{"DOCKER-USER", "-i", "runner-fleet0", "-d", f[1], "-j", "REJECT"}
 			command(t, "iptables", append([]string{"-w", "-I"}, rule...)...)
-			t.Cleanup(func() { _ = exec.CommandContext(context.Background(), "iptables", append([]string{"-w", "-D"}, rule...)...).Run() })
+			t.Cleanup(func() {
+				_ = exec.CommandContext(context.Background(), "iptables", append([]string{"-w", "-D"}, rule...)...).Run()
+			})
 		}
 	}
+	t.Log(string(resolvers), docker(t, "exec", "job", "cat", "/etc/resolv.conf"))
 	if out, err := exec.CommandContext(t.Context(), "docker", "exec", "job", "nc", "-z", "-w", "10", "github.com", "443").CombinedOutput(); err != nil {
 		t.Errorf("the job does not reach the internet: %v: %s\n%s", err, out, docker(t, "exec", "job", "cat", "/etc/resolv.conf"))
 	}
