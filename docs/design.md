@@ -420,6 +420,31 @@ warns about these keys and leaves them alone.
 - The policy stays a pure function: before each decision, the changes are put over its settings, also by a pure function. It checks them,
   and one that is wrong does not count.
 
+### Earlier versions
+
+**An update of the controller needs nothing else.** There is no release yet, so every commit on `main` counts as a version.
+
+- **Configuration:** a new version accepts every configuration that an earlier one accepted, unchanged. A new field is optional, and
+  without it everything is as before. No field is removed, renamed or given another meaning, and no default changes. If something has to be written in another
+  way, the old way stays too.
+- **Store of the choices:** the same. What an earlier version saved stays valid, and new keys do not disturb the old ones.
+- **VMs that exist:** a new controller takes over the VMs of the one before it, with their labels, orders and reports.
+- **Agent in an older VM image:** it works with a new controller, and a new image works with an older controller. Orders and reports only get new optional fields, and
+  each side ignores what it does not know. A feature that needs the agent has no effect until the image is built again; its manual says so,
+  and it is off by default.
+- **Permissions:** a new version runs with those of the one before. Without a new permission only the new feature is missing, and the log
+  says which permission it needs. The pull request and [the setup](setup.md) name it.
+- **The way back is not promised.** An older version refuses a configuration with fields that it does not know, instead of ignoring a limit that somebody
+  relies on. So go back with the configuration of that time. In the store it warns about keys that it does not know and leaves them alone.
+
+An exception, for example for security, needs a decision by the owner before it is built, and its pull request begins with what to do at the update.
+
+Tests keep this true: `internal/config/testdata/earlier` has configurations of earlier versions and what they mean. A pull request
+that adds a field adds it to `all-fields.yaml` there, and changes nothing else in these files.
+
+Before this was a rule, two changes broke it: repeating lost jobs came switched on (`max_retries: 3`), and `disk_gb` below 20 is
+refused since the image needs that much.
+
 ## 6. Controller and VM without a connection
 
 Neither side opens a port to the other. They leave messages in a place that the cloud provides. At Google that is the VM's

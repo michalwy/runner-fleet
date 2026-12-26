@@ -1,0 +1,51 @@
+# Every field that a version has had. A new field is added here; nothing else is changed or removed: TestEarlierVersions.
+fleet: example
+github:
+  app_id: 123456
+  private_key_file: /run/secrets/github-app.pem
+provider:
+  google:
+    project: my-ci-project
+    subnet: ci
+    image: projects/my-ci-project/global/images/family/runner-fleet
+    disk_gb: 60
+limits:
+  max_vms: 8
+  soft_max_vms: 2
+  soft_max_wait: 20m
+  max_vm_hours_per_day: 100
+profiles:
+  fleet:
+    idle_timeout: 2m
+    max_age: 6h
+    wait_for_slot: forever
+    max_retries: 0
+    default_variant: cheap
+    variants:
+      cheap:
+        slots: 2
+        job_memory: 6g
+        vms:
+          - { type: e2-standard-4, zone: europe-west1-b, spot: true }
+      fast:
+        slots: 3
+        job_memory: 5g
+        docker_memory: 3g
+        vms:
+          - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
+  fleet-release:
+    slots: 1
+    job_memory: 12g
+    docker_memory: 512m
+    wait_for_slot: 10m
+    vms:
+      - { type: e2-standard-4, zone: europe-west1-b }
+choices:
+  kubernetes: { config_map: runner-fleet-choices }
+repositories:
+  - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }
+  - { name: example/api, profiles: [fleet] }
+status:
+  listen: ":8080"
+  password_file: /run/secrets/switch-password
+  prometheus: { url: "http://prometheus:9090", selector: 'job="runner-fleet"' }
