@@ -89,6 +89,10 @@ image in one place, near the zone in which it was built. Build it near the VMs t
 
 ### Update
 
+**The configuration, the VM image and the permissions that you have keep working** with a new version. New fields are optional
+([what is promised](design.md#earlier-versions)). Going back is different: an older version refuses fields that it does not know, so update the controller
+before you add new fields, and take them out before you go back.
+
 Start the new controller first and stop the old one when the new one answers on `/healthz`. This is safe: the new one waits and changes nothing until
 the old one has given its sessions with GitHub back. Then it takes over, within about 25 seconds. Until then its status page works but says that
 it decides nothing.
