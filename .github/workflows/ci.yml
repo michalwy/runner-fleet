@@ -52,3 +52,20 @@ jobs:
       # What needs a VM of the fleet, such as the proof what a job cannot reach. Changes the firewall and the routes of the CI machine,
       # so it is the last step.
       - run: go test -count=1 -v -run '^TestVM' -exec 'sudo env RUNNER_FLEET_TEST_VM=1' ./internal/agent
+
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo images/vm/install.sh
+      - if: always()
+        run: |
+          sudo journalctl --no-pager -o short-precise -u sysbox -u sysbox-fs -u sysbox-mgr | tail -n 60
+          sudo tail -n 40 /var/log/sysbox*.log || true
