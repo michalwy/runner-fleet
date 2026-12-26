@@ -12,6 +12,15 @@ provider:
     subnet: ci                   # its name; it must exist in the region of every VM below
     image: projects/my-ci-project/global/images/family/runner-fleet
     disk_gb: 50                  # default 50, at least 20; the jobs of a VM share what the image leaves free
+  # aws:                         # beside google or instead of it. Not tried at the real AWS yet: docs/design.md, section 6a
+  #   bucket: example-runner-fleet # private; for the orders and reports of the VMs
+  #   bucket_region: eu-central-1
+  #   subnet: ci                 # its tag Name; one in the zone of every VM below
+  #   security_group: runner-fleet # its name, in the network of the subnet
+  #   image: runner-fleet        # default runner-fleet; the tag runner-fleet-image of the AMI, in the region of every VM below
+  #   instance_profile: runner-fleet-vm # its name
+  #   schedule_role: arn:aws:iam::123456789012:role/runner-fleet-schedule
+  #   disk_gb: 50                # default 50, at least 20
 
 limits:                          # both are required
   max_vms: 8
@@ -31,6 +40,7 @@ profiles:                        # each has its own VMs, but the limits are for 
     vms:                         # tried in this order; an entry is one kind of VM, or a list of which one is drawn for each new VM
       - - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
         - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }
+        # - { type: m7i.xlarge, zone: eu-central-1a, spot: true }    # AWS; disk_type: gp3
       - { type: e2-standard-4, zone: europe-west1-b }    # spot: false, disk_type: pd-balanced
   fleet-release:                 # for jobs that must not be interrupted
     slots: 1

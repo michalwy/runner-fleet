@@ -16,10 +16,14 @@ import (
 	"syscall"
 	"time"
 
+	sdk "github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"golang.org/x/oauth2"
 	googleauth "golang.org/x/oauth2/google"
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/cloud/aws"
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
@@ -70,8 +74,17 @@ func runController(args []string, out io.Writer) error {
 	if *dry {
 		to.imagined, to.labels = dryrun.New(), labels
 		log = log.With("dry_run", true)
-	} else if to.tokens, err = googleTokens(ctx); err != nil {
-		return err
+	} else {
+		if c.Provider.Google != nil {
+			if to.tokens, err = googleTokens(ctx); err != nil {
+				return err
+			}
+		}
+		if c.Provider.AWS != nil {
+			if to.aws, err = awsKeys(ctx, c.Provider.AWS.BucketRegion); err != nil {
+				return err
+			}
+		}
 	}
 	return serve(ctx, c, key, to, log)
 }
@@ -86,14 +99,26 @@ func googleTokens(ctx context.Context) (oauth2.TokenSource, error) {
 	return credentials.TokenSource, nil
 }
 
+// awsKeys takes whatever AWS's own programs find: a web identity, the role of a pod or of a VM at AWS. A web identity is exchanged in one
+// region, which the environment need not name.
+func awsKeys(ctx context.Context, region string) (sdk.Config, error) {
+	c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithHTTPClient(awshttp.NewBuildableClient().WithTimeout(time.Minute)), awsconfig.WithDefaultRegion(region))
+	if err != nil {
+		return c, fmt.Errorf("aws: %w", err)
+	}
+	return c, nil
+}
+
 // outside is what the controller talks to.
 type outside struct {
 	client *http.Client
 	github github.Address
 	google string
 	tokens oauth2.TokenSource // for Google
+	aws    sdk.Config
+	awsAt  aws.Endpoint // nil except in tests
 
-	imagined *dryrun.World     // for a dry run, in place of Google; GitHub is only asked then
+	imagined *dryrun.World     // for a dry run, in place of the clouds; GitHub is only asked then
 	labels   map[string]string // for a dry run
 }
 
@@ -117,6 +142,12 @@ func (o outside) clouds(c *config.Config, zones map[string][]string) map[string]
 		all[config.CloudGoogle] = google.New(google.Settings{
 			Fleet: c.Fleet, Project: g.Project, Subnet: g.Subnet, Image: g.Image, DiskGB: g.DiskGB, Zones: zones[config.CloudGoogle],
 		}, o.google, o.client, o.tokens)
+	}
+	if a := c.Provider.AWS; a != nil {
+		all[config.CloudAWS] = aws.New(aws.Settings{
+			Fleet: c.Fleet, Bucket: a.Bucket, BucketRegion: a.BucketRegion, Subnet: a.Subnet, SecurityGroup: a.SecurityGroup, Image: a.Image,
+			InstanceProfile: a.InstanceProfile, ScheduleRole: a.ScheduleRole, DiskGB: a.DiskGB, Zones: zones[config.CloudAWS],
+		}, o.aws, o.awsAt)
 	}
 	return all
 }

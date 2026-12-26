@@ -20,6 +20,8 @@ const (
 	tooMany = 3
 	// reportEvery joins changes that come close together.
 	reportEvery = time.Second
+	// goodbye is how long before the end of the VM the jobs are stopped. Until then they may still finish.
+	goodbye = 30 * time.Second
 )
 
 // Mailbox is how the agent hears from the controller and answers. It never opens a connection to it.
@@ -27,8 +29,8 @@ type Mailbox interface {
 	// Orders returns when there are newer orders than the last ones it returned, or with an error.
 	Orders(ctx context.Context) (cloud.Orders, error)
 	Report(ctx context.Context, r cloud.Report) error
-	// Preempted returns nil when the cloud takes the VM back.
-	Preempted(ctx context.Context) error
+	// Preempted returns when the cloud takes the VM back, and says when the VM will end.
+	Preempted(ctx context.Context) (end time.Time, err error)
 }
 
 // Runtime runs each runner in a container of its own. A container stays until it is removed, also when it has ended.
@@ -76,7 +78,7 @@ func (a *Agent) Run(ctx context.Context) {
 	defer a.watchers.Wait()
 	defer stop()
 	a.report.IdleSince, a.heard = time.Now().UTC(), time.Now()
-	if err := retry(ctx, a.log, "prepare", func() error { return a.start(ctx) }); err != nil {
+	if err := Retry(ctx, a.log, "prepare", func() error { return a.start(ctx) }); err != nil {
 		return
 	}
 	a.touch()
@@ -87,15 +89,15 @@ func (a *Agent) Run(ctx context.Context) {
 	parts.Go(func() { a.watchLoneliness(ctx) })
 	for ctx.Err() == nil {
 		var orders cloud.Orders
-		err := retry(ctx, a.log, "orders", func() (err error) { orders, err = a.mailbox.Orders(ctx); return err })
+		err := Retry(ctx, a.log, "orders", func() (err error) { orders, err = a.mailbox.Orders(ctx); return err })
 		if err == nil {
 			a.follow(ctx, orders)
 		}
 	}
 }
 
-// retry repeats something until it works or the context ends.
-func retry(ctx context.Context, log *slog.Logger, what string, f func() error) error {
+// Retry repeats something until it works or the context ends.
+func Retry(ctx context.Context, log *slog.Logger, what string, f func() error) error {
 	for pause := time.Second; ; pause = min(2*pause, 10*time.Second) {
 		err := f()
 		if err == nil || ctx.Err() != nil {
@@ -142,7 +144,7 @@ func (a *Agent) write(ctx context.Context) {
 			return
 		case <-a.changed:
 		}
-		_ = retry(ctx, a.log, "report", func() error {
+		_ = Retry(ctx, a.log, "report", func() error {
 			a.mu.Lock()
 			r := a.report
 			r.Runners = maps.Clone(r.Runners)
@@ -202,7 +204,7 @@ func (a *Agent) remove(ctx context.Context, name string, started <-chan struct{}
 	if started != nil {
 		<-started
 	}
-	_ = retry(ctx, a.log, "remove "+name, func() error { return a.runtime.Remove(ctx, name) })
+	_ = Retry(ctx, a.log, "remove "+name, func() error { return a.runtime.Remove(ctx, name) })
 }
 
 // watch follows one runner to its end.
@@ -259,22 +261,29 @@ func (a *Agent) hasJob() bool {
 // waitForPreemption uses the seconds before the end of a Spot VM: runners that stop politely tell GitHub, which would need
 // almost 10 minutes to notice it alone.
 func (a *Agent) waitForPreemption(ctx context.Context) {
-	if retry(ctx, a.log, "preemption", func() error { return a.mailbox.Preempted(ctx) }) != nil {
+	var end time.Time
+	if Retry(ctx, a.log, "preemption", func() (err error) { end, err = a.mailbox.Preempted(ctx); return err }) != nil {
 		return
 	}
-	a.log.Warn("the cloud takes this VM back")
+	a.log.Warn("the cloud takes this VM back", "at", end)
 	a.mu.Lock()
 	a.report.Preempted = true
 	a.mu.Unlock()
 	a.touch()
-	a.interruptAll(ctx)
+	a.interrupt(ctx, cloud.Waiting) // they must not get a job any more
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Until(end.Add(-goodbye))):
+		a.interrupt(ctx, cloud.Waiting, cloud.Busy)
+	}
 }
 
-func (a *Agent) interruptAll(ctx context.Context) {
+// interrupt stops the runners in some states politely.
+func (a *Agent) interrupt(ctx context.Context, which ...cloud.Status) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for name, s := range a.report.Runners {
-		if s == cloud.Done {
+		if !slices.Contains(which, s) {
 			continue
 		}
 		a.watchers.Go(func() {
@@ -300,7 +309,7 @@ func (a *Agent) watchLoneliness(ctx context.Context) {
 		a.mu.Unlock()
 		if alone {
 			a.log.Warn("no job and no sign of the controller, shutting down", "for", lonely.String())
-			a.interruptAll(ctx)
+			a.interrupt(ctx, cloud.Waiting, cloud.Busy)
 			a.shutdown()
 			return
 		}

@@ -100,6 +100,40 @@ func TestServe(t *testing.T) {
 	})
 }
 
+// TestServeAWS checks the same for a fleet that has only AWS.
+func TestServeAWS(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status, c.Provider.Google = nil, nil
+	c.Provider.AWS = &config.AWS{
+		Bucket: "my-ci-mailbox", BucketRegion: "eu-central-1", Subnet: "ci", SecurityGroup: "runner-fleet", Image: "runner-fleet",
+		InstanceProfile: "runner-fleet-vm", ScheduleRole: "arn:aws:iam::123456789012:role/runner-fleet-schedule", DiskGB: 60,
+	}
+	for name, p := range c.Profiles {
+		p.VMs = []config.Tier{{{Type: "m7i.xlarge", Zone: "eu-central-1a", Spot: true, DiskType: "gp3"}}}
+		c.Profiles[name] = p
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, aws: w.Keys(), awsAt: w.Endpoint}
+		ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer stop()
+		w.GitHub.Queue("test", "fleet", time.Minute)
+		if err := serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler)); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("ended with %v", err)
+		}
+		if len(w.AWS.All()) != 1 {
+			t.Fatalf("%d VMs, want 1; %v", len(w.AWS.All()), w.AWS.Faults)
+		}
+		if m := w.AWS.All()[0]; m.Type != "m7i.xlarge" || m.Zone != "eu-central-1a" || !m.Spot || !strings.HasPrefix(m.Name, "example-") {
+			t.Errorf("a wrong VM: %+v", m)
+		}
+		w.AWS.All()[0].Vanish()
+	})
+}
+
 // TestChosenVariant starts with a choice that somebody wrote into the file, and switches back.
 func TestChosenVariant(t *testing.T) {
 	c, err := config.Load(example)

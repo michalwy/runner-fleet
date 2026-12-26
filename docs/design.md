@@ -512,7 +512,7 @@ as Google, but several things that Google gives have to be put together from oth
 | Mailbox | Metadata and guest attributes of the VM | Two objects for each VM in a private **S3** bucket |
 | The VM may use only its own mailbox | By itself | A role for the VMs that reaches nothing but `${aws:userid}` in the bucket, which contains the id of the VM |
 | The cloud deletes the VM after its maximum run time | `maxRunDuration` | A one-time schedule of **EventBridge Scheduler** that terminates it, and a `shutdown` that the VM plans at its first start |
-| VMs that are gone, for the VM hours and for lost jobs | Finished operations | Empty objects in the same bucket, one when a VM is seen first and one when it has ended |
+| VMs that are gone, for the VM hours and for lost jobs | Finished operations | Empty objects in the same bucket, one when a VM is seen first, one when it has ended and one when AWS takes it back |
 | Notice before a Spot VM is taken back | 30 seconds | 2 minutes; the agent asks for it every 5 seconds |
 | Keys of the controller | A key or an exchanged identity | Short-lived ones only: a web identity (OIDC) from Kubernetes, or whatever else AWS's own library finds |
 

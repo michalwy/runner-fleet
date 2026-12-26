@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,9 +24,27 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	mailbox := agent.NewGoogle(agent.GoogleMetadata, &http.Client{Transport: &http.Transport{}}) // never through a proxy
+	mailbox, err := open(ctx, log)
+	if err != nil {
+		return // somebody stops the agent
+	}
 	docker := &agent.Docker{Image: *image, Runtime: *runtime, Network: "runner-fleet"}
 	agent.New(mailbox, docker, func() { shutdown(log) }, log).Run(ctx)
+}
+
+// open finds the mailbox of the cloud that this VM is in. The firmware names the maker of the VM.
+func open(ctx context.Context, log *slog.Logger) (agent.Mailbox, error) {
+	client := &http.Client{Transport: &http.Transport{}} // never through a proxy
+	maker, err := os.ReadFile("/sys/class/dmi/id/sys_vendor")
+	if err != nil {
+		log.Warn("it is not known which cloud this is, so it must be Google", "error", err)
+	}
+	if strings.TrimSpace(string(maker)) != "Amazon EC2" {
+		return agent.NewGoogle(agent.GoogleMetadata, client), nil
+	}
+	client.Timeout = time.Minute
+	mailbox := agent.NewAWS(client, nil)
+	return mailbox, agent.Retry(ctx, log, "mailbox", func() error { return mailbox.Open(ctx) })
 }
 
 // shutdown gives the runners some seconds to say goodbye.

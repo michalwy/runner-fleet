@@ -10,6 +10,7 @@ import (
 
 	"github.com/michalwy/runner-fleet/internal/agent"
 	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/cloud/aws"
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/pretend"
@@ -19,19 +20,38 @@ import (
 type bench struct {
 	t          *testing.T
 	world      *pretend.World
-	cloud      *google.Google
+	cloud      cloud.Provider
+	aws        bool
 	set        *github.ScaleSet
 	vm         cloud.Ref
-	machine    *pretend.Machine
+	machine    machine
 	containers *pretend.Containers
 	restart    func() // of the agent
 	orders     cloud.Orders
 }
 
-func newBench(t *testing.T) *bench {
-	b := &bench{t: t, world: pretend.NewWorld(t, nil), vm: cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}}
+// both runs a test on a VM of each cloud.
+func both(t *testing.T, test func(*testing.T, *bench)) {
+	for name, atAWS := range map[string]bool{"google": false, "aws": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { test(t, newBench(t, atAWS)) })
+		})
+	}
+}
+
+func newBench(t *testing.T, atAWS bool) *bench {
+	b := &bench{t: t, aws: atAWS, world: pretend.NewWorld(t, nil), vm: cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}}
 	w := b.world
 	b.cloud = google.New(google.Settings{Fleet: "example", Project: "my-ci-project", Subnet: "ci"}, w.URL+"/compute/v1", w.Client, w.Tokens())
+	kind := cloud.Machine{Type: "e2-standard-4", Zone: b.vm.Zone}
+	if atAWS {
+		b.vm.Zone = "eu-central-1a"
+		kind = cloud.Machine{Type: "m7a.xlarge", Zone: b.vm.Zone, Spot: true, DiskType: "gp3"}
+		b.cloud = aws.New(aws.Settings{
+			Fleet: "example", Bucket: "my-ci-mailbox", BucketRegion: "eu-central-1", Subnet: "ci", SecurityGroup: "ci", Image: "runner-fleet",
+			InstanceProfile: "runner-fleet-vm", DiskGB: 50, Zones: []string{b.vm.Zone},
+		}, w.Keys(), w.Endpoint)
+	}
 	log := slog.New(slog.DiscardHandler)
 	r, err := github.Open(t.Context(), github.Address{Web: w.URL, API: w.URL + "/api/v3"}, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", w.Client, log)
 	if err != nil {
@@ -46,14 +66,14 @@ func newBench(t *testing.T) *bench {
 	go func() { defer close(ended); _ = b.set.Listen(listening, func(github.Update) {}) }()
 
 	booted := make(chan struct{})
-	w.Google.Boot = func(vm context.Context, m *pretend.Machine) {
+	boot := func(vm context.Context, m machine, open func(context.Context) agent.Mailbox) {
 		b.machine, b.containers = m, pretend.NewContainers(vm, w.GitHub)
 		run := func() func() {
 			ctx, cancel := context.WithCancel(vm)
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				agent.New(agent.NewGoogle(m.MetadataURL(w.URL), w.Client), b.containers, m.Shutdown, log).Run(ctx)
+				agent.New(open(ctx), b.containers, m.Shutdown, log).Run(ctx)
 			}()
 			return func() { cancel(); <-done }
 		}
@@ -61,9 +81,19 @@ func newBench(t *testing.T) *bench {
 		b.restart = func() { stop(); stop = run() }
 		close(booted)
 	}
+	w.Google.Boot = func(vm context.Context, m *pretend.Machine) {
+		boot(vm, m, func(context.Context) agent.Mailbox { return agent.NewGoogle(m.MetadataURL(w.URL), w.Client) })
+	}
+	w.AWS.Boot = func(vm context.Context, m *pretend.Instance) {
+		boot(vm, m, func(ctx context.Context) agent.Mailbox {
+			mailbox := agent.NewAWS(m.Client(w), w.Endpoint)
+			_ = agent.Retry(ctx, log, "mailbox", func() error { return mailbox.Open(ctx) })
+			return mailbox
+		})
+	}
 	b.orders = cloud.Orders{Seq: 1, Limits: cloud.JobLimits{Memory: 1 << 30}}
 	err = b.cloud.Create(t.Context(), cloud.Spec{
-		Name: b.vm.Name, MaxRunTime: 10 * time.Hour, Orders: b.orders, Machine: cloud.Machine{Type: "e2-standard-4", Zone: b.vm.Zone},
+		Name: b.vm.Name, MaxRunTime: 10 * time.Hour, Orders: b.orders, Machine: kind,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +104,9 @@ func newBench(t *testing.T) *bench {
 		<-ended
 		b.machine.Vanish()
 		time.Sleep(time.Hour) // GitHub notices everything
+		if len(b.world.AWS.Faults) > 0 {
+			t.Errorf("faults: %v", b.world.AWS.Faults)
+		}
 	})
 	return b
 }
@@ -112,11 +145,16 @@ func (b *bench) expect(runners map[string]cloud.Status) cloud.Report {
 // job is what GitHub says about the only job.
 func (b *bench) job() pretend.Job { return b.world.GitHub.Jobs()[0] }
 
+type machine interface {
+	Vanish()
+	Preempt()
+	Shutdown()
+}
+
 type status = map[string]cloud.Status
 
 func TestLifeOfARunner(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
+	both(t, func(t *testing.T, b *bench) {
 		booted := b.expect(status{}).IdleSince
 		b.add("a")
 		b.add("b")
@@ -144,8 +182,7 @@ func TestLifeOfARunner(t *testing.T) {
 func other(name string) string { return map[string]string{"a": "b", "b": "a"}[name] }
 
 func TestAgentRestarts(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
+	both(t, func(t *testing.T, b *bench) {
 		b.world.GitHub.Queue("test", "fleet", 5*time.Minute)
 		b.add("a")
 		b.send()
@@ -163,13 +200,18 @@ func TestAgentRestarts(t *testing.T) {
 }
 
 func TestPreemption(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
+	both(t, func(t *testing.T, b *bench) {
 		b.world.GitHub.Queue("test", "fleet", time.Hour)
 		b.add("a")
 		b.send()
 		b.expect(status{"a": cloud.Busy})
 		b.machine.Preempt()
+		if b.aws { // two minutes are worth waiting for
+			if r := b.expect(status{"a": cloud.Busy}); !r.Preempted {
+				t.Error("the report does not say soon that the VM is taken back")
+			}
+			time.Sleep(75 * time.Second)
+		}
 		if r := b.expect(status{"a": cloud.Done}); !r.Preempted {
 			t.Error("the report does not say that the VM is taken back")
 		}
@@ -179,9 +221,29 @@ func TestPreemption(t *testing.T) {
 	})
 }
 
-func TestBroken(t *testing.T) {
+// TestJobEndsAfterTheNotice: at AWS a short job still succeeds, and a runner without a job goes at once.
+func TestJobEndsAfterTheNotice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
+		b := newBench(t, true)
+		b.world.GitHub.Queue("test", "fleet", time.Minute)
+		b.add("a")
+		b.send()
+		b.expect(status{"a": cloud.Busy})
+		b.add("b")
+		b.send()
+		b.expect(status{"a": cloud.Busy, "b": cloud.Waiting})
+		b.machine.Preempt()
+		b.expect(status{"a": cloud.Busy, "b": cloud.Done})
+		time.Sleep(50 * time.Second)
+		b.expect(status{"a": cloud.Done, "b": cloud.Done})
+		if job := b.job(); job.Result != "succeeded" {
+			t.Errorf("the job %s", job.Result)
+		}
+	})
+}
+
+func TestBroken(t *testing.T) {
+	both(t, func(t *testing.T, b *bench) {
 		b.containers.Bad = func() bool { return true }
 		for i, name := range []string{"a", "b", "c"} {
 			b.add(name)
@@ -196,14 +258,13 @@ func TestBroken(t *testing.T) {
 }
 
 func TestLonelyVMShutsDown(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
+	both(t, func(t *testing.T, b *bench) {
 		stopped := func() bool {
 			vms, err := b.cloud.List(t.Context())
-			if err != nil || len(vms) != 1 {
-				t.Fatalf("%+v, %v", vms, err)
+			if err != nil {
+				t.Fatal(err)
 			}
-			return vms[0].Stopped
+			return len(vms) == 0 || vms[0].Stopped
 		}
 		b.world.GitHub.Queue("test", "fleet", time.Hour)
 		b.add("a")
