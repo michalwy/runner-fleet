@@ -57,7 +57,7 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .log + p { margin-top: 8px; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0; }
 .pair > section { display: flex; flex-direction: column; max-height: 580px; margin: 0; }
-.scroll { flex: 1; min-height: 0; margin-bottom: 8px; overflow: auto; }
+.scroll { flex: 1; min-height: 0; margin: 0 -10px 8px 0; padding-right: 14px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--quiet) transparent; }
 .scroll .wide { overflow: visible; }
 .scroll table { border-collapse: separate; border-spacing: 0; }
 .scroll th { position: sticky; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }

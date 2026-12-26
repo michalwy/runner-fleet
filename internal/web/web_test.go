@@ -83,7 +83,7 @@ func get(t *testing.T, h http.Handler, path string) (int, string) {
 	return w.Code, string(b)
 }
 
-var times = regexp.MustCompile(`</?time[^>]*>`)
+var times = regexp.MustCompile(`</?time[^>]*>| data-at="[^>]*`)
 
 // untimed leaves out the marks around the times, so only their text is left.
 func untimed(page string) string { return times.ReplaceAllString(page, "") }

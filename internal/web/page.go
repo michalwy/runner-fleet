@@ -34,6 +34,7 @@ var functions = template.FuncMap{
 	"script":   func() template.JS { return script },
 	"at":       func(v status.Variant, now time.Time) variantAt { return variantAt{v, now} },
 	"stamp":    stamp,
+	"when":     when,
 	"iso":      iso,
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
@@ -56,6 +57,20 @@ func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z")
 // stamp writes how far away a time is, with the time itself for whoever points at it. The script of the page keeps it right.
 func stamp(t, now time.Time) template.HTML {
 	return template.HTML(fmt.Sprintf(`<time datetime="%s" title="%s">%s</time>`, iso(t), t.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), span(now.Sub(t).Abs()))) //nolint:gosec // no text of others
+}
+
+// when is a cell of a list with the time of something: how long ago it was, and after an hour the time itself, with the date if that
+// is another one. The script of the page does the same as time goes on.
+func when(t, now time.Time) template.HTML {
+	t, now = t.UTC(), now.UTC()
+	full, text := t.Format("2 Jan, 15:04"), span(max(0, now.Sub(t)))+" ago"
+	if now.Sub(t) >= time.Hour {
+		text = full
+		if t.Format(time.DateOnly) == now.Format(time.DateOnly) {
+			text = t.Format("15:04")
+		}
+	}
+	return template.HTML(fmt.Sprintf(`<td data-at="%s" data-full="%s" title="%s">%s</td>`, iso(t), full, t.Format("Mon 2 Jan, 15:04:05 UTC"), text)) //nolint:gosec // no text of others
 }
 
 // span writes a duration for people: 45s, 5m, 2h 10m.

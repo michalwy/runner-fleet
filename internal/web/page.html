@@ -154,10 +154,10 @@
 
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>When</th><th>State</th><th><span class="hidden">Cloud</span></th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
+  <thead><tr><th>When (UTC)</th><th>State</th><th><span class="hidden">Cloud</span></th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
   <tbody>
   {{range .Rows}}
-  <tr><td>{{$.Ago .Ended}} ago</td>
+  <tr>{{when .Ended $.Now}}
     <td>{{if eq .Result "waiting"}}<span class="quiet">○ waiting</span>{{else if eq .Result "running"}}<span class="runs">● running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
       {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}</td>
     <td>{{template "cloud" .Cloud}}</td>
@@ -170,10 +170,10 @@
 {{end}}
 {{define "log"}}
 <table class="log">
-  <thead><tr><th>When</th><th>What</th><th>VM</th><th>Repository</th><th>Why, and the rest</th></tr></thead>
+  <thead><tr><th>When (UTC)</th><th>What</th><th>VM</th><th>Repository</th><th>Why, and the rest</th></tr></thead>
   <tbody>
   {{range .}}
-  <tr><td>{{stamp .Time .Now}} ago</td><td>{{if ne .Level "INFO"}}<span class="bad">▲ {{.Message}}</span>{{else}}{{.Message}}{{end}}</td>
+  <tr>{{when .Time .Now}}<td>{{if ne .Level "INFO"}}<span class="bad">▲ {{.Message}}</span>{{else}}{{.Message}}{{end}}</td>
     <td>{{.VM}}</td><td>{{.Repository}}</td><td>{{plain .Reason}}{{range .Rest}} <span>{{.Key}}: {{.Value}}</span>{{end}}</td></tr>
   {{end}}
   </tbody>
