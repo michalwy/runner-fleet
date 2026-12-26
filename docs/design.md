@@ -172,7 +172,7 @@ image does not create one VM after the other.
 
 ### Variants: switching a profile to other VMs
 
-*Milestone 3, not built yet.* A profile can have several **variants**, for example a cheap one and a fast one, and exactly one of
+A profile can have several **variants**, for example a cheap one and a fast one, and exactly one of
 them is active. The status page switches between them (section 8). Workflows do not notice: the label in `runs-on` is the
 profile, whatever variant is active.
 
@@ -215,8 +215,10 @@ The policy stays a pure function: the choice is one more input, and with the tim
    GitHub allows 50 attempts of a run.
 7. After 24 hours the controller stops waiting for the end of a run.
 
-A loss while no controller runs is not repeated, and neither is one that the controller had not yet repeated when it was restarted
-(section 12).
+After a start the controller asks the cloud once which VMs it took back in the last 24 hours (at Google the operations
+`compute.instances.preempted`, the only trace of such a VM), and GitHub for the jobs that they had. So a loss while no controller ran
+is repeated too, and one that an earlier controller had not come to. It needs one more permission, `compute.zoneOperations.list`.
+Without it, a loss around a restart stays a failure, and the log says so.
 
 Repeating a job also repeats the jobs that depend on it. That is right for tests and wrong for a job that publishes
 something halfway. Such jobs belong in a profile without Spot.
@@ -239,8 +241,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ## 5. Configuration
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
-their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: not yet `variants` and
-`choices`. What it does not understand, it refuses. This is the goal:
+their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands, without variants, which
+have [a page of their own](variants.md). What it does not understand, it refuses. This is the goal:
 
 ```yaml
 fleet: example
@@ -289,6 +291,7 @@ repositories:
   - { name: example/api, profiles: [fleet] }
 status:                        # without it the controller listens nowhere
   listen: ":8080"
+  password_file: /run/secrets/switch-password    # needed to switch a variant on the page
 ```
 
 Not every machine type accepts every type of disk, so a candidate can name one; `pd-balanced` is the default.
@@ -297,7 +300,7 @@ Profiles do not share VMs in the first version. That is simple and safe, and cos
 
 ### Where the chosen variant is kept
 
-*Milestone 3, not built yet.* The controller can move to another machine at any time, so a file beside it is not enough in a
+The controller can move to another machine at any time, so a file beside it is not enough in a
 cluster. The first store is therefore a Kubernetes **ConfigMap**. The rest of the program does not know that. It sees only this:
 
 ```go
@@ -320,13 +323,16 @@ type Choice struct {
 
 - **Another place is one more implementation and one more key below `choices`**, exactly one of which may be set. Checking names,
   the end of a choice and the default are outside of the store, so no implementation repeats them. All implementations pass the
-  same tests, also the pretended one.
+  same tests, the ConfigMap against a pretended Kubernetes.
 - The second one is a file (`choices: { file: { path: ... } }`), for those who run the controller without Kubernetes.
 - **Save first, then switch.** If saving fails, the status page says so and nothing changes. It never shows a choice that a restart
   would forget. After `ErrConflict` the controller loads the choices again and the person sees the new state.
 - **If the store does not answer**, the last known choice stays. After a start there is none yet: then the default variant is
   used, no VM is drained because of its variant, and the controller keeps asking. Jobs do not wait for the store.
 - A choice of a variant that the configuration does not have counts as no choice. The log and the status page say so.
+
+A choice is one line of text, `fast` or `fast until 2026-12-01T18:00:00Z`, so a person can write it too. Choosing the default removes the
+line. The controller reads the store every minute.
 
 The ConfigMap is in the controller's own namespace and has one key per profile. It holds nothing secret. The controller needs `get`
 and `update` for this one name. Kubernetes cannot limit `create` to a name, so there are two ways: allow `create` for ConfigMaps in the
@@ -409,21 +415,23 @@ second provider.
   ([list](watching.md)). They are written without Prometheus' library: they are few, and all come from one copy of the state.
 - **Log:** one JSON line per decision, with its reason ("create: 3 jobs, 1 free slot").
 - **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
-  the active variant of each profile and until
-  when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
+  the active variant of each profile and until when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
   the port may read it.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
   job. It cannot edit them.
 - **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
-  a sign-in; without both, the page is read-only. Requests that another web page sends are refused. Every switch is a line in the log,
-  with the old and the new variant and the end. *Open:* which kind of sign-in (section 12).
+  a password from a file; without both, the page is read-only. **The password is asked with each switch.** So there is no session that
+  could be stolen or that ends with a restart, and nothing else to run. A proxy that signs people in can still stand in front. After a
+  wrong password nobody can switch for two seconds. Requests that another web page sends are refused. Every switch is a line in the
+  log, with the old and the new variant and the end.
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything. It refuses what another web page sends through
   somebody's browser.
 - **Nothing listens** without `status` in the configuration. There is no script on the page and no encryption, so it belongs on an
   internal network.
-- **Dry run:** `--dry-run` decides and logs, and changes nothing. (Milestone 3: learning the demand needs a scale set and its only
-  session, so this is more than a switch.)
+- **Dry run:** `run -dry-run` is the real controller with an imagined cloud and imagined runners ([manual](dry-run.md)). A scale set has only
+  one session, and creating one changes the repository, so the demand comes from GitHub's REST API: the jobs that wait or run and have a
+  label. An imagined runner keeps its job until the real one ends. It needs only the right to read, and no account in the cloud.
 - **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it.
 - **If it fails**, jobs wait at GitHub. The way back is the label: `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}`. Jobs that
   already wait have to be started again.
@@ -506,12 +514,7 @@ real VMs. What a real fleet shows is fixed when it shows.
    of a job container, but no real workflow.
 3. How does somebody else get the VM image? For now with a build script for their own project (`images/vm/build.sh`). A public image
    would be easier for them.
-4. How does the controller still know which jobs were lost when it restarts before it repeated them? It has no database (section 4).
-   The store for the chosen variant (section 5) could keep that too, but then everybody would need one.
-5. Does "repeat all failed jobs" include the jobs of a matrix that GitHub cancelled because another one failed (`fail-fast`)? GitHub's
+4. Does "repeat all failed jobs" include the jobs of a matrix that GitHub cancelled because another one failed (`fail-fast`)? GitHub's
    documentation does not say it, and we have not tried. If not, they stay cancelled, and a person has to repeat them.
-6. How does a person sign in to switch a variant? Proposal: a password from a file, like the other secrets, because it needs nothing
-   else. The alternative is a proxy in front of the page that signs people in and passes the name on; then the controller must be
-   sure that nobody reaches it around the proxy.
-7. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
+5. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
    releases often needs no variants at all.

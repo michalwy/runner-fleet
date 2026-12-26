@@ -6,6 +6,9 @@ Read [what is missing](#what-is-missing) first.
 You need one or more **private** repositories, a Google Cloud project, and a place where one small container runs all the time. That place
 needs no open port.
 
+To see first what a fleet would do with your jobs, start with a [dry run](dry-run.md). It needs only the GitHub App with less
+permissions, and no cloud.
+
 ## 1. Google Cloud
 
 Take a project for this alone: the controller may delete VMs in it.
@@ -19,8 +22,10 @@ Take a project for this alone: the controller may delete VMs in it.
   compute.instances.delete          compute.instances.setLabels           compute.disks.setLabels
   compute.instances.get             compute.instances.getGuestAttributes  compute.images.useReadOnly
   compute.instances.list            compute.subnetworks.use               compute.zoneOperations.get
-                                    compute.subnetworks.useExternalIp
+                                    compute.subnetworks.useExternalIp     compute.zoneOperations.list
   ```
+
+  The last one only finds jobs that were lost with a Spot VM around a restart of the controller. Without it they are not repeated.
 
   The VMs themselves have no service account.
 - A quota that fits `max_vms`, and a budget alert. The limits of runner-fleet do not replace it.
@@ -89,7 +94,12 @@ Every repository in the configuration names the profiles that its jobs may use. 
 - Profiles do not share VMs. At `max_vms`, a profile that needs a VM gets one from another profile when the jobs there are done. So
   `max_vms` should be at least the number of profiles, better twice as much.
 
-## 6. Workflows
+## 6. Several kinds of VMs
+
+A profile can have several variants, for example cheap VMs and fast ones, and you switch between them on the status page:
+[Variants](variants.md).
+
+## 7. Workflows
 
 ```yaml
 jobs:
@@ -116,8 +126,7 @@ minutes, but **its disk stays and costs money** until a controller or you delete
 
 ## What is missing
 
-- A job that is lost with a Spot VM starts again from its beginning, when its workflow run has ended (up to `max_retries` times). If the
-  controller restarts in between, repeat the job by hand. Jobs that must not be interrupted halfway, for example because they
-  publish something, belong in a profile with `spot: false`.
+- A job that is lost with a Spot VM starts again from its beginning, when its workflow run has ended (up to `max_retries` times).
+  Jobs that must not be interrupted halfway, for example because they publish something, belong in a profile with `spot: false`.
 - Jobs of one VM share its kernel. Use the fleet only for code that you trust
   ([design, section 7](design.md#7-security)).

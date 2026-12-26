@@ -17,7 +17,7 @@ limits:                          # both are required
   max_vms: 8
   max_vm_hours_per_day: 100      # in the last 24 hours; above it no new VM is created, and those that exist go on
 
-profiles:                        # each has its own VMs, but the limits are for all together
+profiles:                        # each has its own VMs, but the limits are for all together. Several kinds of VMs to switch between: docs/variants.md
   fleet:                         # the label in runs-on
     slots: 2                     # jobs at once on one VM
     job_memory: 6g
@@ -36,9 +36,13 @@ profiles:                        # each has its own VMs, but the limits are for 
     vms:
       - { type: e2-standard-4, zone: europe-west1-b }
 
+# choices:                       # where the variants that somebody chose are kept; only with variants
+#   kubernetes: { config_map: runner-fleet-choices }
+
 repositories:                    # private ones only; they share the VMs of a profile
   - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }    # default 0; the higher one goes first
   - { name: example/api, profiles: [fleet] }
 
 status:                          # status page, /metrics for Prometheus, /mcp for AI assistants, /healthz; without it nothing listens
   listen: ":8080"                # everybody who reaches it may read it, so never open it to the internet
+  # password_file: /run/secrets/switch-password    # lets people switch variants on the page

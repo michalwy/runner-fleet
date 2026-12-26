@@ -1,0 +1,73 @@
+package github
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"time"
+)
+
+// Live is a job that waits or runs.
+type Live struct {
+	ID int64
+	Job
+	Labels []string // in runs-on
+	Queued time.Time
+}
+
+// pageSize is GitHub's maximum.
+const pageSize = 100
+
+// Live asks which jobs wait or run now. It only reads, unlike a scale set. It needs one call for each workflow run that goes on, so it
+// is for looking, not for running a fleet.
+func (r *Repository) Live(ctx context.Context) ([]Live, error) {
+	var runs []int64
+	for _, status := range []string{"queued", "in_progress"} {
+		for page := 1; ; page++ {
+			var reply struct {
+				Runs []struct {
+					ID int64 `json:"id"`
+				} `json:"workflow_runs"`
+			}
+			path := fmt.Sprintf("/actions/runs?status=%s&per_page=%d&page=%d", status, pageSize, page)
+			if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
+				return nil, fmt.Errorf("workflow runs of %s: %w", r.name, err)
+			}
+			for _, run := range reply.Runs {
+				runs = append(runs, run.ID)
+			}
+			if len(reply.Runs) < pageSize {
+				break
+			}
+		}
+	}
+	slices.Sort(runs)
+	var live []Live
+	for _, run := range slices.Compact(runs) { // one may have begun between the two questions
+		for page := 1; ; page++ {
+			var reply struct {
+				Jobs []struct {
+					ID      int64     `json:"id"`
+					Name    string    `json:"name"`
+					Status  string    `json:"status"`
+					Labels  []string  `json:"labels"`
+					Created time.Time `json:"created_at"`
+				} `json:"jobs"`
+			}
+			path := fmt.Sprintf("/actions/runs/%d/jobs?per_page=%d&page=%d", run, pageSize, page)
+			if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
+				return nil, fmt.Errorf("jobs of run %d of %s: %w", run, r.name, err)
+			}
+			for _, j := range reply.Jobs {
+				if j.Status == "queued" || j.Status == "in_progress" {
+					live = append(live, Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Labels: j.Labels, Queued: j.Created})
+				}
+			}
+			if len(reply.Jobs) < pageSize {
+				break
+			}
+		}
+	}
+	return live, nil
+}

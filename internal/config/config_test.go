@@ -76,7 +76,6 @@ func TestRefused(t *testing.T) {
 		{"profiles: [fleet]", "profiles: [fleet, fleet]", "twice"},
 		{"slots: 1", "slots: 33", "profiles.fleet-release.slots"},
 		{"max_retries: 3", "max_retries: -1", "profiles.fleet.max_retries"},
-		{"slots: 2", "variants: {}", "variants"}, // planned, and not silently ignored until then
 	} {
 		text := strings.Replace(string(b), test.old, test.replacement, 1)
 		if text == string(b) {

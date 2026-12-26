@@ -14,6 +14,7 @@
   <p class="quiet">{{clock .Now}}, a new page every 10 seconds</p>
 </header>
 <main>
+{{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.</p>{{end}}
 <section class="figures">
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
@@ -36,8 +37,8 @@
     <tbody>
     {{range .VMs}}
     <tr>
-      <td>{{.Name}}<br><small>{{.Profile}}</small></td>
-      <td>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{if and (eq .State "ready") (not .IdleSince.IsZero)}}<br><small>no job for {{$.Ago .IdleSince}}</small>{{end}}</td>
+      <td>{{.Name}}<br><small>{{.Profile}}{{with .Variant}}, {{.}}{{end}}</small></td>
+      <td>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{with .Drained}}<br><small>gets no new job: {{.}}</small>{{end}}{{if and (eq .State "ready") (not .IdleSince.IsZero)}}<br><small>no job for {{$.Ago .IdleSince}}</small>{{end}}</td>
       <td>{{.Type}}{{if .Spot}} Spot{{end}}<br><small>{{.Zone}}</small></td>
       <td>{{$.Ago .Created}}</td>
       <td>{{.Busy}} of {{.Slots}} slots
@@ -74,10 +75,13 @@
   <h2>Profiles</h2>
   {{range .Profiles}}
   <h3>{{.Name}}</h3>
-  <p>{{.Slots}} jobs per VM, {{size .JobMemory}} each. A VM goes after {{span .IdleTimeout}} without a job and gets no new one after {{span .MaxAge}}.</p>
-  <ol>
-    {{range .Candidates}}<li>{{.Machine}}{{if not .AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock .AloneUntil}}</span>{{end}}</li>{{end}}
-  </ol>
+  <p>A VM goes after {{span .IdleTimeout}} without a job, and gets no new one after {{span .MaxAge}}.</p>
+  {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
+  {{if .Default}}
+  <p>Active: <b>{{.Active}}</b>{{if not .Until.IsZero}} until {{day .Until}}, for {{$.Left .Until}} more. Then {{.Default}} again{{end}}.
+    {{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</p>
+  {{range .Variants}}<h4>{{.Name}} <small>{{hours .VMHours}} VM hours in 24 hours</small></h4>{{template "machines" .}}{{end}}
+  {{else}}{{range .Variants}}{{template "machines" .}}{{end}}{{end}}
   {{end}}
 </section>
 
@@ -93,3 +97,7 @@
 </main>
 </body>
 </html>
+{{define "machines"}}
+<span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
+{{range $i, $c := .Candidates}}<br>{{inc $i}}. {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock $c.AloneUntil}}</span>{{end}}{{end}}</span>
+{{end}}

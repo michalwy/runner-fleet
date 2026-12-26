@@ -12,8 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/michalwy/runner-fleet/internal/choices"
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
+	"github.com/michalwy/runner-fleet/internal/dryrun"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/pretend"
 	"github.com/michalwy/runner-fleet/internal/status"
@@ -60,9 +62,9 @@ func TestServe(t *testing.T) {
 	c.Status = nil // a real port stops the pretended clock; it has a test of its own
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
-		at := places{github.Address{Web: w.URL, API: w.URL + "/api/v3"}, w.URL + "/compute/v1"}
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, google: w.URL + "/compute/v1", tokens: w.Tokens()}
 		serve := func(ctx context.Context) error {
-			return serve(ctx, c, pretend.AppKey(), at, w.Client, w.Tokens(), slog.New(slog.DiscardHandler))
+			return serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler))
 		}
 		ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer stop()
@@ -88,6 +90,103 @@ func TestServe(t *testing.T) {
 			t.Errorf("a public repository: %v", err)
 		}
 	})
+}
+
+// TestChosenVariant starts with a choice that somebody wrote into the file, and switches back.
+func TestChosenVariant(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status = nil
+	p := c.Profiles["fleet"]
+	fast := p.Variant
+	fast.VMs = fast.VMs[2:]
+	p.Variants, p.DefaultVariant, p.Variant = map[string]config.Variant{"cheap": p.Variant, "fast": fast}, "cheap", config.Variant{}
+	c.Profiles["fleet"] = p
+	place := choices.File{Path: filepath.Join(t.TempDir(), "choices")}
+	c.Choices = new(config.Choices)
+	c.Choices.File = &struct {
+		Path string `yaml:"path"`
+	}{place.Path}
+	if err := place.Save(t.Context(), choices.Choices{Profiles: map[string]choices.Choice{"fleet": {Variant: "fast"}}}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, google: w.URL + "/compute/v1", tokens: w.Tokens()}
+		ended := make(chan error)
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			ended <- serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler))
+		}()
+		w.GitHub.Queue("test", "fleet", 10*time.Minute)
+		time.Sleep(2 * time.Minute)
+		if err := os.WriteFile(place.Path, []byte("{}"), 0o600); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(2 * time.Minute) // the file is read every minute
+		w.GitHub.Queue("test", "fleet", time.Minute)
+		time.Sleep(2 * time.Minute)
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		all := w.Google.All()
+		if len(all) != 2 || all[0].Type != "e2-standard-4" || all[1].Type != "n4d-standard-4" {
+			t.Errorf("want a VM of the variant fast and then one of the default: %d VMs", len(all))
+		}
+		for _, m := range all {
+			m.Vanish()
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
+// TestDryRun needs neither Google nor a status page of GitHub's scale sets. What it does with jobs is tested in its package.
+func TestDryRun(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status = nil
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, func(r *http.Request) pretend.Trouble {
+			if r.Method != http.MethodGet && !strings.HasSuffix(r.URL.Path, "/access_tokens") || strings.HasPrefix(r.URL.Path, "/compute") {
+				t.Errorf("a dry run changes something: %s %s", r.Method, r.URL.Path)
+			}
+			return pretend.None
+		})
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, imagined: dryrun.New()}
+		w.GitHub.Queue("test", "fleet", time.Minute)
+		ctx, stop := context.WithTimeout(t.Context(), 5*time.Minute)
+		defer stop()
+		var lines strings.Builder
+		if err := serve(ctx, c, pretend.AppKey(), to, slog.New(slog.NewTextHandler(&lines, nil))); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			t.Error(err)
+		}
+		if !strings.Contains(lines.String(), "create VM") || strings.Contains(lines.String(), "level=ERROR") {
+			t.Errorf("the log:\n%s", lines.String())
+		}
+	})
+	if err := start([]string{"run", "-config", example, "-label", "fleet=ubuntu-24.04"}, new(strings.Builder)); err == nil || !strings.Contains(err.Error(), "-dry-run") {
+		t.Errorf("a label without a dry run: %v", err)
+	}
+}
+
+func TestPassword(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "password")
+	for content, want := range map[string]string{"correct horse battery\n": "correct horse battery", "short\n": "", " with spaces 12 ": " with spaces 12 "} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := readPassword(path); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", content, got, err)
+		}
+	}
+	if _, err := readPassword(path + "-missing"); err == nil {
+		t.Error("no error without a file")
+	}
 }
 
 func TestListen(t *testing.T) {

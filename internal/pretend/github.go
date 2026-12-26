@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/actions/scaleset"
@@ -77,6 +78,7 @@ type Job struct {
 	Attempts int   // how often it was started
 
 	run      *WorkflowRun
+	ended    time.Time
 	assigned time.Time
 	tries    int
 	over     chan struct{} // closed when it is completed
@@ -89,12 +91,24 @@ type WorkflowRun struct {
 
 	id        int64
 	repo      string
+	created   time.Time
 	cancelled bool
 	before    [][]Job // the earlier attempts
 }
 
 // in tells whether the job waits in a scale set.
 func (j *Job) in(s *set) bool { return j.Repo == s.repo && j.Label == s.name }
+
+// shown is the state in the REST API.
+func (j *Job) shown() string {
+	switch j.Status {
+	case "running":
+		return "in_progress"
+	case "completed":
+		return "completed"
+	}
+	return "queued"
+}
 
 // NewGitHub returns one without scale sets and jobs. It must get its URL before the first request.
 func NewGitHub() *GitHub {
@@ -127,7 +141,7 @@ func (g *GitHub) Start(repo string, r *WorkflowRun) {
 	g.Lock()
 	defer g.Unlock()
 	g.runs = append(g.runs, r)
-	r.id, r.repo = int64(len(g.runs)), repo
+	r.id, r.repo, r.created = int64(len(g.runs)), repo, time.Now()
 	for _, j := range r.Jobs {
 		j.Repo, j.run = repo, r
 		g.enqueue(j)
@@ -138,7 +152,7 @@ func (g *GitHub) Start(repo string, r *WorkflowRun) {
 
 func (g *GitHub) enqueue(j *Job) {
 	j.ID, j.Queued, j.Status, j.over = g.id(), time.Now(), "queued", make(chan struct{})
-	j.Result, j.Runner, j.Started, j.assigned, j.tries = "", "", time.Time{}, time.Time{}, 0
+	j.Result, j.Runner, j.Started, j.ended, j.assigned, j.tries = "", "", time.Time{}, time.Time{}, time.Time{}, 0
 	j.Attempts++
 }
 
@@ -154,6 +168,24 @@ func (g *GitHub) Cancel(j *Job) {
 
 func (r *WorkflowRun) done() bool {
 	return !slices.ContainsFunc(r.Jobs, func(j *Job) bool { return j.Status != "completed" })
+}
+
+func (r *WorkflowRun) status() string {
+	switch {
+	case r.done():
+		return "completed"
+	case !slices.ContainsFunc(r.Jobs, func(j *Job) bool { return j.shown() != "queued" }):
+		return "queued"
+	}
+	return "in_progress"
+}
+
+// now returns a copy of the jobs of the current attempt.
+func (r *WorkflowRun) now() (all []Job) {
+	for _, j := range r.Jobs {
+		all = append(all, *j)
+	}
+	return all
 }
 
 func (r *WorkflowRun) conclusion() any {
@@ -181,11 +213,7 @@ func (g *GitHub) repeat(r *WorkflowRun, again func(j *Job) bool) (int, any) {
 	if !slices.ContainsFunc(r.Jobs, again) {
 		return 403, map[string]any{"message": "This workflow run cannot be retried"}
 	}
-	var old []Job
-	for _, j := range r.Jobs {
-		old = append(old, *j)
-	}
-	r.before, r.cancelled = append(r.before, old), false
+	r.before, r.cancelled = append(r.before, r.now()), false
 	for _, j := range r.Jobs {
 		if again(j) {
 			g.enqueue(j)
@@ -296,7 +324,7 @@ func (g *GitHub) complete(j *Job, result string) {
 		return
 	}
 	seen := j.Status != "queued"
-	j.Status, j.Result = "completed", result
+	j.Status, j.Result, j.ended = "completed", result, time.Now()
 	close(j.over)
 	for id, r := range g.runners {
 		if r.job == j {
@@ -408,39 +436,58 @@ func (g *GitHub) Handler() http.Handler {
 		return nil
 	}
 	missing := map[string]any{"message": "Not Found"}
+	describe := func(w *WorkflowRun) map[string]any {
+		return map[string]any{"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1}
+	}
+	answer("GET "+repo+"/actions/runs", func(r *http.Request) (int, any) {
+		since, _ := time.Parse(time.RFC3339, strings.TrimPrefix(r.FormValue("created"), ">="))
+		status := r.FormValue("status")
+		var runs []*WorkflowRun
+		for _, w := range slices.Backward(g.runs) {
+			if w.repo == name(r) && !w.created.Before(since) && (status == "" || status == w.status()) {
+				runs = append(runs, w)
+			}
+		}
+		list := []any{}
+		for _, w := range page(r, runs) {
+			list = append(list, describe(w))
+		}
+		return 200, map[string]any{"total_count": len(runs), "workflow_runs": list}
+	})
 	answer("GET "+repo+"/actions/runs/{run}", func(r *http.Request) (int, any) {
 		w := run(r)
 		if w == nil {
 			return 404, missing
 		}
-		status := "in_progress"
-		if w.done() {
-			status = "completed"
+		return 200, describe(w)
+	})
+	jobs := func(r *http.Request, all []Job) (int, any) {
+		list := []any{}
+		for _, j := range page(r, all) {
+			result := map[string]any{"succeeded": "success", "failed": "failure", "canceled": "cancelled"}[j.Result]
+			var ended any
+			if !j.ended.IsZero() {
+				ended = j.ended
+			}
+			list = append(list, map[string]any{
+				"id": j.ID, "name": j.Name, "status": j.shown(), "conclusion": result, "runner_name": j.Runner,
+				"labels": []string{j.Label}, "created_at": j.Queued, "completed_at": ended,
+			})
 		}
-		return 200, map[string]any{"id": w.id, "status": status, "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1}
+		return 200, map[string]any{"total_count": len(all), "jobs": list}
+	}
+	answer("GET "+repo+"/actions/runs/{run}/jobs", func(r *http.Request) (int, any) {
+		if w := run(r); w != nil {
+			return jobs(r, w.now())
+		}
+		return 404, missing
 	})
 	answer("GET "+repo+"/actions/runs/{run}/attempts/{attempt}/jobs", func(r *http.Request) (int, any) {
 		w, n := run(r), int(number(r, "attempt"))
 		if w == nil || n < 1 || n > len(w.before)+1 {
 			return 404, missing
 		}
-		var jobs []Job
-		if n <= len(w.before) {
-			jobs = w.before[n-1]
-		} else {
-			for _, j := range w.Jobs {
-				jobs = append(jobs, *j)
-			}
-		}
-		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		from := min((page-1)*size, len(jobs))
-		list := []any{}
-		for _, j := range jobs[from:min(from+size, len(jobs))] {
-			result := map[string]any{"succeeded": "success", "failed": "failure", "canceled": "cancelled"}[j.Result]
-			list = append(list, map[string]any{"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": result, "runner_name": j.Runner})
-		}
-		return 200, map[string]any{"total_count": len(jobs), "jobs": list}
+		return jobs(r, append(slices.Clone(w.before), w.now())[n-1])
 	})
 	answer("POST "+repo+"/actions/runs/{run}/rerun-failed-jobs", func(r *http.Request) (int, any) {
 		w := run(r)
@@ -576,6 +623,14 @@ func (g *GitHub) poll(w http.ResponseWriter, r *http.Request) {
 		}
 		over = time.Until(end) <= 0
 	}
+}
+
+// page returns the part of a list that a request asks for.
+func page[T any](r *http.Request, all []T) []T {
+	size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+	n, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	from := min((n-1)*size, len(all))
+	return all[from:min(from+size, len(all))]
 }
 
 func number(r *http.Request, name string) int64 {

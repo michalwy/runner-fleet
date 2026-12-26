@@ -15,7 +15,8 @@ status:
 | `/healthz` | `200` while the program runs, for whatever starts it again. It says nothing about GitHub or the cloud: the metrics do |
 
 **Everybody who reaches the port may read all of it**, names of repositories and jobs included, and there is no encryption. Keep it
-on an internal network, and never open it to the internet. All of it only reads.
+on an internal network, and never open it to the internet. All of it only reads, except the switch between [variants](variants.md), if
+you allow it.
 
 Without `status` nothing listens. The log says the same as the page, one JSON line for each decision.
 
@@ -24,6 +25,7 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 | Name | Labels | Meaning |
 |---|---|---|
 | `runner_fleet_active` | | 1 if this controller has the session with GitHub, knows the VMs and decides |
+| `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
 | `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned: `waiting`, `running`, or `missing`, whose runner is gone |
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job |
 | `runner_fleet_jobs_finished_total` | `repository`, `profile`, `result` | Jobs that ended |
@@ -31,8 +33,10 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 | `runner_fleet_jobs_repeated_total` | `repository`, `profile` | Lost jobs that were started again |
 | `runner_fleet_jobs_given_up_total` | `repository`, `profile` | Jobs that were lost more often than `max_retries` allows |
 | `runner_fleet_paused` | `repository`, `profile` | 1 if nothing starts for a repository because it is public |
-| `runner_fleet_vms`, `runner_fleet_vms_limit` | `profile`, `state` | VMs: `starting`, `ready`, `broken`, `deleting`. The limit is `max_vms` and has no labels |
+| `runner_fleet_vms`, `runner_fleet_vms_limit` | `profile`, `variant`, `state` | VMs: `starting`, `ready`, `broken`, `deleting`. The limit is `max_vms` and has no labels |
 | `runner_fleet_vm_hours`, `runner_fleet_vm_hours_limit` | | VM hours of the last 24 hours, and `max_vm_hours_per_day` |
+| `runner_fleet_variant_active` | `profile`, `variant` | 1 if new VMs are of this [variant](variants.md) |
+| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours |
 | `runner_fleet_slots` | `profile`, `state` | Slots of the VMs that are ready: `busy` or `free` |
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
 | `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds |

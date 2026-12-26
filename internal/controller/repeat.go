@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/policy"
 )
@@ -115,6 +116,102 @@ func (v *vm) doubt(now time.Time) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// recover finds the jobs that were lost while no controller ran, or that an earlier one had not repeated yet.
+func (c *Controller) recover(ctx context.Context) {
+	since := time.Now().Add(-repeatFor)
+	var taken map[string]time.Time
+	todo := slices.Clone(c.repos)
+	for len(todo) > 0 && pause(ctx, repeatTick) {
+		// A repository can work much later than the others.
+		c.mu.Lock()
+		i := slices.IndexFunc(todo, func(r *repository) bool {
+			return slices.ContainsFunc(c.queues, func(q *queue) bool { return q.repo == r && q.heard }) && !r.public
+		})
+		var source Source
+		if i >= 0 {
+			source = todo[i].source
+		}
+		c.mu.Unlock()
+		if source == nil {
+			continue
+		}
+		if taken == nil {
+			c.persist(ctx, "VMs that the cloud took back", func(ctx context.Context) (err error) {
+				taken, err = c.cloud.Taken(ctx, since)
+				return err
+			})
+			if len(taken) == 0 {
+				return
+			}
+			c.mu.Lock()
+			for name, at := range taken {
+				if _, ok := c.lostVMs[name]; !ok {
+					c.lostVMs[name] = at
+				}
+			}
+			c.mu.Unlock()
+		}
+		repo := todo[i]
+		c.recoverIn(ctx, repo, source, since, taken)
+		todo = slices.Delete(todo, i, i+1)
+	}
+}
+
+// persist tries something some times, because it is only done once. It returns whether it worked.
+func (c *Controller) persist(ctx context.Context, what string, do func(context.Context) error) bool {
+	for wait := failPause; ctx.Err() == nil; wait *= 2 {
+		call, cancel := context.WithTimeout(ctx, callTime)
+		err := do(call)
+		cancel()
+		if err == nil {
+			return true
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+		if last := wait > 10*time.Minute; last || errors.Is(err, cloud.ErrForbidden) {
+			c.log.Warn("jobs lost before this start are not repeated", "unknown", what, "error", err)
+			return false
+		}
+		pause(ctx, wait)
+	}
+	return false
+}
+
+// recoverIn looks for the jobs of the taken VMs in one repository.
+func (c *Controller) recoverIn(ctx context.Context, repo *repository, at Source, since time.Time, taken map[string]time.Time) {
+	var runs []github.Run
+	c.persist(ctx, "runs of "+repo.Name, func(ctx context.Context) (err error) {
+		runs, err = at.Runs(ctx, since)
+		return err
+	})
+	for _, run := range runs {
+		if run.Done() && run.Conclusion != github.Failure {
+			continue
+		}
+		var jobs []github.RunJob
+		if !c.persist(ctx, fmt.Sprintf("jobs of run %d of %s", run.ID, repo.Name), func(ctx context.Context) (err error) {
+			jobs, err = at.Jobs(ctx, run.ID, run.Attempt)
+			return err
+		}) {
+			return // the next one would hardly work better
+		}
+		c.mu.Lock()
+		for _, j := range jobs {
+			gone, ok := taken[vmOf(j.Runner)]
+			// What failed long before the VM was taken back is a real failure.
+			if !ok || j.Conclusion != "" && (j.Conclusion != github.Failure || j.Completed.Before(gone.Add(-notice))) {
+				continue
+			}
+			i := slices.IndexFunc(c.queues, func(q *queue) bool { return q.repo == repo && slices.Contains(j.Labels, q.profile) })
+			if i >= 0 {
+				c.jobLost(c.queues[i], run.ID, j.Runner)
+			}
+		}
+		c.mu.Unlock()
+	}
 }
 
 // repeatLost looks after all runs with lost jobs, one after the other.
@@ -226,7 +323,7 @@ func (c *Controller) repeat(ctx context.Context, at Source, id runID, runners ma
 		if err != nil {
 			return nil, err
 		}
-		if most := c.settings.Profiles[q.profile].MaxRetries; n > most {
+		if most := c.settings.MaxRetries[q.profile]; n > most {
 			log.Error("job given up", "job", j.Name, "losses", n, "max_retries", most)
 			c.mu.Lock()
 			q.totals.GivenUp++

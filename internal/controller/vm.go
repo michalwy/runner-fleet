@@ -34,6 +34,7 @@ type vm struct {
 	cloud.Ref
 	machine   status.Machine
 	profile   string
+	variant   string
 	slots     int
 	limits    cloud.JobLimits    // of its jobs, since it was created
 	candidate policy.CandidateID // none if it was created before the last start of the controller
@@ -71,8 +72,11 @@ type runner struct {
 	job          github.Job // empty if it began before the controller
 }
 
-func newVM(ref cloud.Ref, profile string, created time.Time) *vm {
-	return &vm{Ref: ref, profile: profile, created: created, idleSince: created, bell: make(chan struct{}, 1)}
+func newVM(ref cloud.Ref, profile, variant string, created time.Time) *vm {
+	return &vm{
+		Ref: ref, profile: profile, variant: variant, created: created, idleSince: created, bell: make(chan struct{}, 1),
+		span: &policy.Span{Profile: profile, Variant: variant, From: created},
+	}
 }
 
 func (v *vm) wake() {
@@ -91,14 +95,14 @@ func (v *vm) drop(r *runner) {
 
 // adopt takes over a VM that an earlier controller created.
 func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
-	v := newVM(found.Ref, found.Profile, found.Created)
+	v := newVM(found.Ref, found.Profile, found.Variant, found.Created)
 	v.seen = time.Now()
 	v.limits, v.slots = found.Orders.Limits, len(found.Orders.Runners)
-	if p, ok := c.settings.Policy.Profiles[v.profile]; ok {
-		v.slots = p.Slots
+	if n, ok := c.settings.Policy.Profiles[v.profile].SlotsOf(v.variant); ok && n > 0 {
+		v.slots = n
 	}
 	v.machine = status.Machine{Type: found.Type, Zone: found.Zone, Spot: found.Spot}
-	v.exists, v.span = time.Now(), &policy.Span{From: found.Created}
+	v.exists = time.Now()
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
 	for _, r := range found.Orders.Runners {
 		if r.Repository == "" && len(c.repos) > 0 {
@@ -123,7 +127,7 @@ func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 			c.mu.Unlock()
 		}
 	}
-	c.log.Info("VM taken over", "vm", v.Name, "profile", v.profile, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
+	c.log.Info("VM taken over", "vm", v.Name, "profile", v.profile, "variant", v.variant, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
 	return v, nil
 }
 
@@ -132,7 +136,7 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	call, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
 	err := c.cloud.Create(call, cloud.Spec{
-		Name: v.Name, Profile: v.profile, Machine: m,
+		Name: v.Name, Profile: v.profile, Variant: v.variant, Machine: m,
 		MaxRunTime: c.settings.Policy.Profiles[v.profile].MaxAge + jobTime,
 		Orders:     cloud.Orders{Limits: v.limits},
 	})

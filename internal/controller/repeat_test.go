@@ -27,10 +27,7 @@ func (f *fleet) machine(j *pretend.Job) *pretend.Machine {
 }
 
 func (f *fleet) retries(n int) {
-	for name, p := range f.settings.Profiles {
-		p.MaxRetries = n
-		f.settings.Profiles[name] = p
-	}
+	f.settings.MaxRetries["fleet"] = n
 }
 
 func TestLostJobIsRepeated(t *testing.T) {
@@ -154,6 +151,42 @@ func TestJobIsGivenUp(t *testing.T) {
 				}
 				if s := f.status().Queues[0].Totals; j.Result != "failed" || s.Repeated != retries || s.GivenUp != 1 {
 					t.Errorf("%s: %+v", j.Result, s)
+				}
+			})
+		})
+	}
+}
+
+func TestLossAroundARestart(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		stop      time.Duration // after the loss
+		restart   time.Duration // after that
+		secretive bool
+		attempts  int
+	}{
+		{"lost without a controller", -time.Minute, 5 * time.Minute, false, 2},
+		{"GitHub noticed it without a controller", -time.Minute, 30 * time.Minute, false, 2},
+		{"the first controller knew it", time.Minute, time.Minute, false, 2},
+		{"not allowed to ask the cloud", -time.Minute, 5 * time.Minute, true, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFleet(t, nil)
+				f.world.Google.Secretive = test.secretive
+				stop := f.start()
+				broken := &pretend.Job{Name: "broken", Label: "fleet", Duration: time.Minute, Fails: true}
+				long := &pretend.Job{Name: "long", Label: "fleet", Duration: 30 * time.Minute}
+				f.world.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: []*pretend.Job{broken, long}})
+				time.Sleep(10 * time.Minute)
+				time.AfterFunc(5*time.Minute, f.machine(long).Preempt)
+				time.Sleep(5*time.Minute + test.stop)
+				_ = stop()
+				time.Sleep(test.restart)
+				f.start()
+				f.check(2, 3*time.Hour)
+				if long.Attempts != test.attempts || broken.Attempts != 1 {
+					t.Errorf("attempts: long %d, broken %d; want %d and 1", long.Attempts, broken.Attempts, test.attempts)
 				}
 			})
 		})

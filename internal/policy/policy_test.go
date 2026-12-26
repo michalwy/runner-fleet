@@ -84,7 +84,7 @@ func TestDecide(t *testing.T) {
 		{"did not start", state{Wanted: 1, VMs: []VM{machine("a", Starting, StartTimeout)}}, want{create: []int{0}, delete: []string{"a"}, capacity: 8}},
 		{"broken", state{Wanted: 1, VMs: []VM{machine("a", Broken, hour)}}, want{create: []int{0}, delete: []string{"a"}, capacity: 8}},
 		{"broken, so not the same candidate again", state{Wanted: 1, VMs: []VM{
-			{Name: "a", Profile: "fleet", Candidate: CandidateID{"fleet", 0}, Slots: 2, Phase: Broken, Created: ago(hour)},
+			{Name: "a", Profile: "fleet", Candidate: CandidateID{Profile: "fleet"}, Slots: 2, Phase: Broken, Created: ago(hour)},
 		}}, want{create: []int{1}, delete: []string{"a"}, capacity: 8}},
 		{"next candidate", state{Wanted: 1, Blocked: []time.Time{noon.Add(time.Second), noon}}, want{create: []int{1}, capacity: 8}},
 		{"no candidate", state{Wanted: 1, Blocked: []time.Time{noon.Add(time.Second)}}, want{capacity: 8}},
@@ -101,7 +101,7 @@ func TestDecide(t *testing.T) {
 			}
 			now := State{Now: noon, VMHours: s.VMHours, VMs: s.VMs, Queues: []Queue{{Profile: "fleet", Wanted: s.Wanted, Lost: s.Lost}}}
 			for i, until := range s.Blocked {
-				now.Candidates = append(now.Candidates, Candidate{ID: CandidateID{"fleet", i}, Blocked: until})
+				now.Candidates = append(now.Candidates, Candidate{ID: CandidateID{Profile: "fleet", Index: i}, Blocked: until})
 			}
 			d := Decide(settings, now)
 			got := want{capacity: d.Capacity[0]}
@@ -174,7 +174,7 @@ func TestShare(t *testing.T) {
 			[]VM{full("a", 0), machine("b", Ready, hour, q(0, busy)), release(machine("c", Ready, hour, q(1, busy))), release(machine("d", Ready, hour, q(1, busy)))}, "start 0 on b"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			now := State{Now: noon, Queues: test.queues, VMs: test.vms, Candidates: []Candidate{{ID: CandidateID{"fleet", 0}}, {ID: CandidateID{"release", 0}}}}
+			now := State{Now: noon, Queues: test.queues, VMs: test.vms, Candidates: []Candidate{{ID: CandidateID{Profile: "fleet"}}, {ID: CandidateID{Profile: "release"}}}}
 			settings := settings
 			if strings.HasPrefix(test.name, "max_vms 1,") {
 				settings.MaxVMs = 1
@@ -203,8 +203,8 @@ func TestShare(t *testing.T) {
 // A queue with an unlucky job asks for a VM that nobody takes back.
 func TestOrdinary(t *testing.T) {
 	candidates := []Candidate{
-		{ID: CandidateID{"fleet", 0}, Spot: true, Blocked: noon.Add(time.Minute)}, {ID: CandidateID{"fleet", 1}, Spot: true},
-		{ID: CandidateID{"release", 0}}, {ID: CandidateID{"fleet", 2}},
+		{ID: CandidateID{Profile: "fleet", Index: 0}, Spot: true, Blocked: noon.Add(time.Minute)}, {ID: CandidateID{Profile: "fleet", Index: 1}, Spot: true},
+		{ID: CandidateID{Profile: "release", Index: 0}}, {ID: CandidateID{Profile: "fleet", Index: 2}},
 	}
 	for _, test := range []struct {
 		name       string
@@ -220,7 +220,7 @@ func TestOrdinary(t *testing.T) {
 			d := Decide(settings, State{
 				Now: noon, Queues: []Queue{{Profile: "fleet", Wanted: 1, Ordinary: test.ordinary}}, Candidates: test.candidates,
 			})
-			if len(d.Create) != 1 || d.Create[0].Candidate != (CandidateID{"fleet", test.want}) {
+			if len(d.Create) != 1 || d.Create[0].Candidate != (CandidateID{Profile: "fleet", Index: test.want}) {
 				t.Errorf("got %+v, want candidate %d", d.Create, test.want)
 			}
 		})
@@ -229,10 +229,10 @@ func TestOrdinary(t *testing.T) {
 
 func TestHours(t *testing.T) {
 	spans := []Span{
-		{ago(30 * time.Hour), ago(25 * time.Hour)},   // too long ago
-		{ago(30 * time.Hour), ago(22 * time.Hour)},   // 2 hours of it count
-		{ago(3 * time.Hour), ago(150 * time.Minute)}, // half an hour
-		{From: ago(time.Hour)},                       // lives
+		{From: ago(30 * time.Hour), Until: ago(25 * time.Hour)},   // too long ago
+		{From: ago(30 * time.Hour), Until: ago(22 * time.Hour)},   // 2 hours of it count
+		{From: ago(3 * time.Hour), Until: ago(150 * time.Minute)}, // half an hour
+		{From: ago(time.Hour)}, // lives
 	}
 	if got := Hours(spans, noon); got != 3.5 {
 		t.Errorf("got %v hours, want 3.5", got)

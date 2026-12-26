@@ -31,7 +31,9 @@ func TestLifeOfAVM(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
 		g, ctx := provider(w, "example"), t.Context()
-		if err := g.Create(ctx, spec("example-1")); err != nil {
+		s := spec("example-1")
+		s.Variant = "cheap"
+		if err := g.Create(ctx, s); err != nil {
 			t.Fatal(err)
 		}
 		if err := provider(w, "other").Create(ctx, spec("other-1")); err != nil {
@@ -42,7 +44,7 @@ func TestLifeOfAVM(t *testing.T) {
 			t.Fatalf("want only the VM of this fleet, got %+v, %v", vms, err)
 		}
 		vm := vms[0]
-		if vm.Ref != (cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}) || vm.Profile != "fleet" || vm.Type != "n4d-standard-4" || !vm.Spot || vm.Stopped || vm.Orders.Seq != 1 {
+		if vm.Ref != (cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}) || vm.Profile != "fleet" || vm.Variant != "cheap" || vm.Type != "n4d-standard-4" || !vm.Spot || vm.Stopped || vm.Orders.Seq != 1 {
 			t.Errorf("read wrongly: %+v", vm)
 		}
 
@@ -144,6 +146,35 @@ func TestNoCapacity(t *testing.T) {
 		err := provider(w, "example").Create(t.Context(), spec("example-1"))
 		if !errors.Is(err, cloud.ErrNoCapacity) || !strings.Contains(err.Error(), "EXHAUSTED") {
 			t.Errorf("got %v", err)
+		}
+	})
+}
+
+func TestTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		g, ctx := provider(w, "example"), t.Context()
+		for _, name := range []string{"example-old", "example-new", "example-deleted"} {
+			if err := g.Create(ctx, spec(name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		all := w.Google.All()
+		all[0].Vanish()
+		time.Sleep(time.Hour)
+		since := time.Now()
+		all[1].Preempt()
+		if err := g.Delete(ctx, cloud.Ref{Zone: "europe-west1-b", Name: "example-deleted"}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute)
+		taken, err := g.Taken(ctx, since)
+		if at, ok := taken["example-new"]; err != nil || len(taken) != 1 || !ok || !at.Equal(since) {
+			t.Errorf("got %v, %v", taken, err)
+		}
+		w.Google.Secretive = true
+		if _, err := g.Taken(ctx, since); !errors.Is(err, cloud.ErrForbidden) {
+			t.Errorf("without the permission: %v", err)
 		}
 	})
 }

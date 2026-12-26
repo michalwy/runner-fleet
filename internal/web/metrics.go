@@ -20,6 +20,9 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	b.metric("runner_fleet_active", "gauge", "Whether this controller has the session with GitHub, knows the VMs and decides.")
 	b.value(number(f.Active))
 
+	b.metric("runner_fleet_dry_run", "gauge", "Whether the VMs and the runners are only imagined.")
+	b.value(number(f.DryRun))
+
 	b.metric("runner_fleet_jobs", "gauge", "Jobs that GitHub has assigned, by state. Missing: the runner is gone and GitHub has not noticed.")
 	for _, q := range f.Queues {
 		b.value(float64(q.Waiting), "repository", q.Repository, "profile", q.Profile, "state", "waiting")
@@ -55,14 +58,28 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 
 	b.metric("runner_fleet_vms", "gauge", "VMs that exist or are being created, by state.")
 	for _, p := range f.Profiles {
-		for _, state := range status.States {
-			n := 0
-			for _, v := range f.VMs {
-				if v.Profile == p.Name && v.State == state {
-					n++
+		for _, variant := range p.Variants {
+			for _, state := range status.States {
+				n := 0
+				for _, v := range f.VMs {
+					if v.Profile == p.Name && v.Variant == variant.Name && v.State == state {
+						n++
+					}
 				}
+				b.value(float64(n), "profile", p.Name, "variant", variant.Name, "state", state)
 			}
-			b.value(float64(n), "profile", p.Name, "state", state)
+		}
+	}
+	b.metric("runner_fleet_variant_active", "gauge", "Whether new VMs of the profile are of this variant.")
+	for _, p := range f.Profiles {
+		for _, variant := range p.Variants {
+			b.value(number(variant.Name == p.Active), "profile", p.Name, "variant", variant.Name)
+		}
+	}
+	b.metric("runner_fleet_variant_vm_hours", "gauge", "The part of a variant in the VM hours of the last 24 hours.")
+	for _, p := range f.Profiles {
+		for _, variant := range p.Variants {
+			b.value(variant.VMHours, "profile", p.Name, "variant", variant.Name)
 		}
 	}
 	b.metric("runner_fleet_vms_limit", "gauge", "The setting max_vms.")
@@ -76,7 +93,11 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 		all, used := 0, 0
 		for _, v := range f.VMs {
 			if v.Profile == p.Name && v.State == status.Ready {
-				all += v.Slots
+				if v.Drained == "" {
+					all += v.Slots
+				} else {
+					all += v.Busy() // its free slots are of no use
+				}
 				used += v.Busy()
 			}
 		}

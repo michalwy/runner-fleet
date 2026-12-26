@@ -19,6 +19,8 @@ type Provider interface {
 	Send(ctx context.Context, vm Ref, orders Orders) error
 	// Report reads what the agent wrote last, or nil if it has not written anything.
 	Report(ctx context.Context, vm Ref) (*Report, error)
+	// Taken names the VMs that the cloud took back since then, and when. There may be some of other fleets.
+	Taken(ctx context.Context, since time.Time) (map[string]time.Time, error)
 }
 
 var (
@@ -26,6 +28,8 @@ var (
 	ErrNoCapacity = errors.New("no capacity")
 	// ErrNotFound means that the VM is gone.
 	ErrNotFound = errors.New("no such VM")
+	// ErrForbidden means that the controller lacks a permission.
+	ErrForbidden = errors.New("not allowed")
 )
 
 // Ref finds a VM.
@@ -45,6 +49,7 @@ type Machine struct {
 type Spec struct {
 	Name    string
 	Profile string
+	Variant string // of the profile, or nothing
 	Machine Machine
 	// MaxRunTime is when the cloud itself deletes the VM, whatever happened to the controller.
 	MaxRunTime time.Duration
@@ -55,6 +60,7 @@ type Spec struct {
 type VM struct {
 	Ref
 	Profile string
+	Variant string
 	Type    string // of the machine
 	Spot    bool
 	Created time.Time
