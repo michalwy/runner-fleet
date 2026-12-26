@@ -241,7 +241,7 @@ func (c *Controller) recoverIn(ctx context.Context, repo *repository, at Source,
 func (c *Controller) repeatLost(ctx context.Context) {
 	c.mu.Lock()
 	now := time.Now()
-	for _, old := range []map[string]time.Time{c.lostVMs, c.lostRunners, c.givenUp} {
+	for _, old := range []map[string]time.Time{c.lostVMs, c.lostRunners, c.givenUp, c.repeated} {
 		for name, since := range old {
 			if now.Sub(since) > repeatFor {
 				delete(old, name)
@@ -388,6 +388,7 @@ func (c *Controller) repeat(ctx context.Context, at Source, id runID, runners ma
 	for _, j := range lost {
 		log.Info("lost job repeated", "job", j.Name, "losses", losses[j.ID])
 		runners[j.Runner].totals.Repeated++
+		c.repeated[j.Runner] = time.Now()
 		left = slices.DeleteFunc(left, func(name string) bool { return name == j.Runner })
 	}
 	return left, nil

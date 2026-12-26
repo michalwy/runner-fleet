@@ -72,7 +72,9 @@ func TestOneJob(t *testing.T) {
 		if err := s.RemoveRunner(t.Context(), id); !errors.Is(err, github.ErrBusy) {
 			t.Errorf("removing a runner with a job: %v", err)
 		}
-		if u := <-news; u.Wanted != 0 || len(u.Finished) != 1 || u.Finished[0] != (github.Finished{Runner: "example-1", Job: github.Job{Name: "test", Run: 1}, Result: "succeeded"}) {
+		if u := <-news; u.Wanted != 0 || len(u.Finished) != 1 || u.Finished[0] != (github.Finished{
+			Runner: "example-1", Job: github.Job{Name: "test", Run: 1}, Result: "succeeded", At: time.Now().UTC(), Waited: 3 * time.Second, Ran: 10 * time.Minute,
+		}) {
 			t.Errorf("after the end: %+v", u)
 		}
 		if err := s.RemoveRunner(t.Context(), id); err != nil {

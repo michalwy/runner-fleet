@@ -31,7 +31,7 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	}
 	b.metric("runner_fleet_jobs_finished_total", "counter", "Jobs that ended, by the result that GitHub reports.")
 	for _, q := range f.Queues {
-		for _, result := range slices.Sorted(maps.Keys(q.Totals.Finished)) {
+		for _, result := range status.AllResults(q.Totals.Finished) { // from 0, or increase() misses the first one
 			b.value(float64(q.Totals.Finished[result]), "repository", q.Repository, "profile", q.Profile, "result", result)
 		}
 	}
@@ -50,6 +50,10 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	b.metric("runner_fleet_job_wait_seconds", "histogram", "Time from the queue at GitHub until a runner had the job.")
 	for _, q := range f.Queues {
 		b.histogram(q.Totals.Waits, "repository", q.Repository, "profile", q.Profile)
+	}
+	b.metric("runner_fleet_job_run_seconds", "histogram", "Time from then until the job ended.")
+	for _, q := range f.Queues {
+		b.histogram(q.Totals.Runs, "repository", q.Repository, "profile", q.Profile)
 	}
 	b.metric("runner_fleet_job_wait_recent_max_seconds", "gauge", "The longest wait of the jobs that got a runner in the last 10 minutes.")
 	b.value(f.LongestWait.Seconds())

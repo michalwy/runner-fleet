@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs that ended · {{.Name}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="full">
+<header>
+  <h1>Jobs that ended</h1>
+  <p><a href="./">Back to {{.Name}}</a></p>
+</header>
+<main>
+<section>
+  <p class="quiet">{{len .Ended}} jobs of the last 24 hours, the newest first.{{with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
+  {{template "jobs" .}}
+</section>
+</main>
+</body>
+</html>

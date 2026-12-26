@@ -59,3 +59,26 @@ func TestRepeat(t *testing.T) {
 		}
 	})
 }
+
+// Each run needs a call, so there is a limit, and the answer says since when it is complete.
+func TestEndedInTooManyRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		r, err := open(t, w, "example/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		begin := time.Now()
+		for range 310 {
+			w.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: []*pretend.Job{{Name: "test", Label: "elsewhere"}}})
+			time.Sleep(time.Minute)
+		}
+		_, from, err := r.Ended(t.Context(), begin, func(string) bool { return true })
+		if want := begin.Add(10 * time.Minute); err != nil || !from.Equal(want) {
+			t.Errorf("complete since %s, want %s: %v", from, want, err)
+		}
+		if _, from, err = r.Ended(t.Context(), begin.Add(4*time.Hour), func(string) bool { return true }); err != nil || !from.Equal(begin.Add(4*time.Hour)) {
+			t.Errorf("complete since %s: %v", from, err)
+		}
+	})
+}

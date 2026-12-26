@@ -39,7 +39,7 @@ func (s *Server) mcp(version string) http.Handler {
 	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "get_fleet", Annotations: reads("State of the fleet"),
-		Description: "Queues with waiting and running jobs, VMs and what runs on them, profiles, limits, and what keeps jobs waiting.",
+		Description: "Queues with waiting and running jobs, VMs and what runs on them, profiles, limits, and what keeps jobs waiting. Also how the jobs of the last 24 hours ended.",
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, fleetReply, error) {
 		f := s.fleet()
 		// The schema wants lists, also when they are empty.

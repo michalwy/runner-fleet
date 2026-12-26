@@ -79,6 +79,37 @@ func full() (status.Fleet, *status.Log) {
 		}
 		f.VMs = append(f.VMs, v)
 	}
+	for i := range 230 {
+		ago := time.Duration(i*i*27/1000+3*i) * time.Minute * 24 / 36
+		if ago >= 24*time.Hour {
+			break
+		}
+		repo := f.Queues[[]int{0, 0, 1, 0, 1, 0, 2}[i%7]].Repository
+		j := status.Job{
+			Name: jobs[(i*5)%len(jobs)], Repository: repo, Profile: "fleet", Runner: fmt.Sprintf("example-fleet-%08x-%04x", 0x3fa9c1b7+i/4, i), Result: "succeeded",
+			URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, 900-i/3), Ended: now.Add(-ago - 20*time.Second),
+			Waited: time.Duration(6+i*37%90) * time.Second, Ran: time.Duration(50+i*i*13%1100) * time.Second,
+		}
+		switch {
+		case i%41 == 4:
+			j.Result, j.Lost, j.Repeated = "failed", true, true
+		case i%17 == 2:
+			j.Result = "failed"
+		case i%23 == 7:
+			j.Result, j.Ran = "canceled", 0
+		}
+		f.Ended = append(f.Ended, j)
+	}
+	for i := range f.Queues {
+		var own []status.Job
+		for _, j := range f.Ended {
+			if j.Repository == f.Queues[i].Repository {
+				own = append(own, j)
+			}
+		}
+		f.Queues[i].Day = status.CountJobs(own)
+	}
+	f.EndedFrom = now.Add(-24 * time.Hour)
 	l.Warn("this kind of VM is left alone", "profile", "fleet", "variant", "cheap", "type", spot.Type, "zone", spot.Zone, "spot", true, "for", "5m0s", "reason", "ZONE_RESOURCE_POOL_EXHAUSTED")
 	l.Info("job finished", "repository", "example/app", "runner", f.VMs[2].Name+"-4", "job", "test (2/4)", "result", "succeeded")
 	return f, log
@@ -94,12 +125,12 @@ func TestFullPage(t *testing.T) {
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/full.html", []byte(page), 0o600)
 	}
-	if n := strings.Count(page, "/actions/runs/"); n != 22 {
-		t.Errorf("%d links to runs, want one for each of the 22 jobs", n)
+	if n := strings.Count(page, "/actions/runs/"); n != 22+12 {
+		t.Errorf("%d links to runs, want one for each of the 22 running and of the last 12 jobs", n)
 	}
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
-		`<small title="example/shop-frontend">shop-frontend</small>`, "212 succeeded, 13 other",
+		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
@@ -107,6 +138,19 @@ func TestFullPage(t *testing.T) {
 	}
 	if strings.Contains(page, "Warnings and errors before") || strings.Count(page, "<td>create VM") != 2 {
 		t.Error("the page has more of the log than the last lines")
+	}
+	if n := strings.Count(page, `target="_blank"`); n != 22+12 {
+		t.Errorf("%d links open a new tab, want all to GitHub and no other", n)
+	}
+	if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "▲ Complete only") {
+		t.Errorf("%d charts, or a note about missing jobs", n)
+	}
+	if code, all := get(t, h, "/jobs"); code != 200 || strings.Count(all, "/actions/runs/") != len(f.Ended) {
+		t.Errorf("status %d, %d of %d jobs", code, strings.Count(all, "/actions/runs/"), len(f.Ended))
+	}
+	f.EndedFrom, f.EndedProblem = now.Add(-time.Hour), "GitHub is being asked for the earlier ones"
+	if _, page := get(t, h, "/"); !strings.Contains(page, "Complete only since Tue 11:00 UTC. GitHub is being asked for the earlier ones.") {
+		t.Error("the page does not say that jobs are missing")
 	}
 	if code, all := get(t, h, "/log"); code != 200 || strings.Count(all, "<td>create VM") != 8 {
 		t.Errorf("status %d, %d VMs in the whole log", code, strings.Count(all, "<td>create VM"))

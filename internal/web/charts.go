@@ -41,7 +41,7 @@ type line struct {
 
 type box struct {
 	X, Y, Width, Height float64
-	Text                string
+	Text, Class         string
 }
 
 type series struct {
@@ -178,6 +178,59 @@ func (d drawing) waits(title string) chart {
 		}
 		return fmt.Sprintf("Longest wait: %s\nJobs that got a runner: %d", wait, p.Started)
 	})
+	return c
+}
+
+// endedChart draws a column for each hour in which jobs ended.
+func endedChart(f status.Fleet) chart {
+	const hour = time.Hour
+	d := drawing{now: f.Now}
+	type bar struct{ good, bad int }
+	bars := map[time.Time]bar{}
+	most := 1
+	for _, j := range f.Ended {
+		start := j.Ended.UTC().Truncate(hour)
+		b := bars[start]
+		if j.Result == "succeeded" || !slices.Contains(status.Results, j.Result) {
+			b.good++
+		} else {
+			b.bad++
+		}
+		bars[start] = b
+		most = max(most, b.good+b.bad)
+	}
+	highest := round(float64(most))
+	c := d.chart("Per hour", highest, func(v float64) string { return fmt.Sprintf("%g", v) })
+	if most == 1 {
+		c.Ticks = slices.Delete(c.Ticks, 1, 2) // there is no half job
+	}
+	day := status.CountJobs(f.Ended)
+	good := "Succeeded"
+	if day.Others() > 0 { // in a dry run
+		good = "Succeeded or not known"
+	}
+	c.Lines = []line{{Name: good, Class: "first"}, {Name: "Failed or cancelled", Class: "second"}}
+	c.Summary = fmt.Sprintf("%d jobs ended, %d of them failed. At most %d in an hour.", day.Ended(), day.Of("failed"), most)
+	for start := f.Now.UTC().Truncate(hour); f.Now.Sub(start) < status.Remembered+hour; start = start.Add(-hour) {
+		from, to, b := d.x(start), d.x(start.Add(hour)), bars[start]
+		if to <= from {
+			continue
+		}
+		middle, end := y(float64(b.good), highest), y(float64(b.good+b.bad), highest)
+		width := max(1, to-from-6)
+		if b.good > 0 {
+			c.Columns = append(c.Columns, box{X: from + 3, Y: middle, Width: width, Height: bottom - middle, Class: "first"})
+		}
+		if b.bad > 0 {
+			gap := 0.0
+			if b.good > 0 && middle-end > 3 {
+				gap = 1.5
+			}
+			c.Columns = append(c.Columns, box{X: from + 3, Y: end, Width: width, Height: middle - end - gap, Class: "second"})
+		}
+		c.Spots = append(c.Spots, box{X: from, Y: top, Width: to - from, Height: bottom - top, Text: fmt.Sprintf(
+			"%s to %s UTC\n%s: %d\nFailed or cancelled: %d", start.Format("15:04"), start.Add(hour).Format("15:04"), good, b.good, b.bad)})
+	}
 	return c
 }
 

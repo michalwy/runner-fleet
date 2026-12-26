@@ -1,0 +1,123 @@
+package status
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+)
+
+// Results are those that GitHub usually reports.
+var Results = []string{"succeeded", "failed", "canceled"}
+
+// AllResults returns the usual results and those that occurred besides.
+func AllResults(finished map[string]int) []string {
+	unusual := slices.DeleteFunc(slices.Sorted(maps.Keys(finished)), func(r string) bool { return slices.Contains(Results, r) })
+	return slices.Concat(Results, unusual)
+}
+
+// Job is one that ended.
+type Job struct {
+	Name       string
+	Repository string
+	Profile    string
+	Runner     string // only this job had it
+	URL        string // of the workflow run
+	Result     string
+	Ended      time.Time
+	Waited     time.Duration // for a runner; 0 if it is not known
+	Ran        time.Duration // the same
+	Lost       bool          // with its VM. GitHub calls most of these failed
+	Repeated   bool          // because it was lost
+	GivenUp    bool          // lost more often than max_retries
+}
+
+// Jobs are those that ended in the last 24 hours.
+type Jobs struct {
+	byRunner map[string]Job
+}
+
+// Finish adds a job that this controller saw. It knows better than what somebody else remembered.
+func (j *Jobs) Finish(job Job) {
+	if j.byRunner == nil {
+		j.byRunner = map[string]Job{}
+	}
+	j.byRunner[job.Runner] = job
+}
+
+// Fill adds jobs that are not known yet.
+func (j *Jobs) Fill(jobs []Job) {
+	for _, job := range jobs {
+		if _, known := j.byRunner[job.Runner]; !known {
+			j.Finish(job)
+		}
+	}
+}
+
+// Last returns all, the newest first.
+func (j *Jobs) Last(now time.Time) []Job {
+	var all []Job
+	for name, job := range j.byRunner {
+		if now.Sub(job.Ended) >= Remembered {
+			delete(j.byRunner, name)
+			continue
+		}
+		all = append(all, job)
+	}
+	slices.SortFunc(all, func(a, b Job) int { return cmp.Or(b.Ended.Compare(a.Ended), cmp.Compare(a.Runner, b.Runner)) })
+	return all
+}
+
+// Count is what happened to some jobs.
+type Count struct {
+	Finished map[string]int `json:"finished,omitempty"` // by result
+	Lost     int            `json:"lost"`               // with their VM; most of them are in failed too
+	Repeated int            `json:"repeated"`           // because they were lost
+	GivenUp  int            `json:"given_up"`           // lost more often than max_retries
+	// The averages are in seconds, and 0 if nothing is known.
+	Waited float64 `json:"average_wait_seconds"`
+	Ran    float64 `json:"average_run_seconds"`
+}
+
+// CountJobs counts.
+func CountJobs(jobs []Job) Count {
+	c := Count{Finished: map[string]int{}}
+	waited, ran := 0, 0
+	for _, j := range jobs {
+		c.Finished[j.Result]++
+		c.Lost += one(j.Lost)
+		c.Repeated += one(j.Repeated)
+		c.GivenUp += one(j.GivenUp)
+		c.Waited, waited = c.Waited+j.Waited.Seconds(), waited+one(j.Waited > 0)
+		c.Ran, ran = c.Ran+j.Ran.Seconds(), ran+one(j.Ran > 0)
+	}
+	c.Waited, c.Ran = c.Waited/float64(max(1, waited)), c.Ran/float64(max(1, ran))
+	return c
+}
+
+func one(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Ended counts the jobs with any result.
+func (c Count) Ended() (n int) {
+	for _, m := range c.Finished {
+		n += m
+	}
+	return n
+}
+
+// Of counts the jobs with one result.
+func (c Count) Of(result string) int { return c.Finished[result] }
+
+// Others counts the jobs with an unusual result.
+func (c Count) Others() int {
+	n := c.Ended()
+	for _, result := range Results {
+		n -= c.Of(result)
+	}
+	return n
+}

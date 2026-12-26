@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -24,6 +25,8 @@ type Run struct {
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	Attempt    int    `json:"run_attempt"`
+
+	Created time.Time `json:"created_at"`
 }
 
 // Done tells whether the current attempt has ended. Before that GitHub repeats nothing.
@@ -91,6 +94,89 @@ func (r *Repository) Jobs(ctx context.Context, run int64, attempt int) ([]RunJob
 			return all, nil
 		}
 	}
+}
+
+// EndedJob is a job that a runner has had.
+type EndedJob struct {
+	RunJob
+	Run      int64     `json:"run_id"`
+	Attempt  int       `json:"run_attempt"`
+	Created  time.Time `json:"created_at"`
+	Started  time.Time `json:"started_at"`
+	Repeated bool      `json:"-"` // it has run again in a later attempt
+}
+
+// Waited is the time until it began, or 0 if GitHub does not say it.
+func (j EndedJob) Waited() time.Duration { return between(j.Created, j.Started) }
+
+// Ran is the time from then to its end, or 0 if GitHub does not say it.
+func (j EndedJob) Ran() time.Duration { return between(j.Started, j.Completed) }
+
+func between(a, b time.Time) time.Duration {
+	if a.IsZero() || b.IsZero() {
+		return 0
+	}
+	return max(0, b.Sub(a))
+}
+
+// mostRuns limits how many runs Ended looks at, because each needs a call of its own. GitHub allows 5000 calls per hour.
+const mostRuns = 300
+
+// Ended returns the jobs that ended since then and whose runner is wanted, whatever attempt of a run they were in. If there are too many
+// runs, the jobs of the oldest ones are missing, and from is later than since.
+func (r *Repository) Ended(ctx context.Context, since time.Time, wanted func(runner string) bool) (ended []EndedJob, from time.Time, err error) {
+	runs, err := r.Runs(ctx, since.Add(-time.Hour)) // a run can begin long before its jobs end
+	if err != nil {
+		return nil, from, err
+	}
+	from = since
+	slices.SortFunc(runs, func(a, b Run) int { return b.Created.Compare(a.Created) })
+	if len(runs) > mostRuns {
+		runs = runs[:mostRuns]
+		if oldest := runs[mostRuns-1].Created; oldest.After(from) {
+			from = oldest
+		}
+	}
+	for _, run := range runs {
+		jobs, err := r.endedIn(ctx, run, since, wanted)
+		if err != nil {
+			return nil, from, err
+		}
+		ended = append(ended, jobs...)
+	}
+	return ended, from, nil
+}
+
+func (r *Repository) endedIn(ctx context.Context, run Run, since time.Time, wanted func(string) bool) ([]EndedJob, error) {
+	// A job that was not repeated is in the later attempts too, with the same runner.
+	first, last := map[string]EndedJob{}, map[string]int{}
+	for page := 1; ; page++ {
+		var reply struct {
+			Jobs []EndedJob `json:"jobs"`
+		}
+		path := fmt.Sprintf("/actions/runs/%d/jobs?filter=all&per_page=%d&page=%d", run.ID, pageSize, page)
+		if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
+			return nil, fmt.Errorf("jobs of run %d of %s: %w", run.ID, r.name, err)
+		}
+		for _, j := range reply.Jobs {
+			if j.Completed.Before(since) || !wanted(j.Runner) {
+				continue
+			}
+			last[j.Runner] = max(last[j.Runner], j.Attempt)
+			if known, ok := first[j.Runner]; !ok || j.Attempt < known.Attempt {
+				first[j.Runner] = j
+			}
+		}
+		if len(reply.Jobs) < pageSize {
+			break
+		}
+	}
+	var ended []EndedJob
+	for name, j := range first {
+		j.Repeated = last[name] < run.Attempt
+		ended = append(ended, j)
+	}
+	return ended, nil
 }
 
 // RepeatJob runs one job again, and the jobs that depend on it.
