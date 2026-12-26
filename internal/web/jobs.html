@@ -11,6 +11,7 @@
   <h1>Jobs</h1>
   <p><a href="./{{.Period.Query}}">Back to {{.Name}}</a></p>
 </header>
+{{template "clouds"}}
 <main>
 <section>
   <p class="quiet">Those that wait or run now, and the {{len .Ended}} that ended in the last 24 hours, the newest first.{{with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>

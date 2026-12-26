@@ -80,7 +80,7 @@ func TestPeriods(t *testing.T) {
 		"":           {"<h2>Last 24 hours</h2>", `<a href="?last=24h" aria-current="true">`, "within 10m,", ">06:00</text>", "11:50 to 12:00 UTC"},
 		"?last=year": {"<h2>Last 24 hours</h2>"},
 		"?last=6h":   {"<h2>Last 6 hours</h2>", `<a href="?last=6h" aria-current="true">`, "within 2m,", ">11:00</text>", "11:58 to 12:00 UTC", `href="history?last=6h"`},
-		"?last=1h":   {"<h2>Last hour</h2>", `<a href="?last=1h" aria-current="true">`, "within 1m,", ">11:50</text>", "11:59 to 12:00 UTC", `href="log?last=1h"`},
+		"?last=1h":   {"<h2>Last hour</h2>", `<a href="?last=1h" aria-current="true">`, "within 1m,", ">11:50</text>", "<h3>VM hours, rolling 24 hours</h3>", "11:59 to 12:00 UTC", `href="log?last=1h"`},
 	} {
 		_, page := get(t, h, "/"+query)
 		for _, text := range want {

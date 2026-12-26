@@ -113,7 +113,7 @@ func (c *Controller) profile(name string, known policy.State) status.Profile {
 		}
 		v.VMHours = policy.Hours(spans, now)
 		for i, m := range own.Machines {
-			candidate := status.Candidate{Machine: status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
+			candidate := status.Candidate{Machine: status.Machine{Cloud: c.settings.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
 				candidate.AloneUntil, candidate.Reason = b.until, b.reason
 			}

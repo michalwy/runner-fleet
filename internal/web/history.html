@@ -16,7 +16,7 @@
 <section>
   <p class="quiet">The highest values within {{plain .Period.Step.String}}, the newest first. Times are in UTC. A row is missing or empty if the controller decided nothing then.</p>
   <div class="wide"><table>
-    <thead><tr><th>Time</th><th class="n">VMs</th><th class="n">Jobs running</th><th class="n">Jobs waiting</th><th class="n">Jobs that got a runner</th><th class="n">Longest wait of these</th><th class="n">VM hours in 24 hours</th></tr></thead>
+    <thead><tr><th>Time</th><th class="n">VMs</th><th class="n">Jobs running</th><th class="n">Jobs waiting</th><th class="n">Jobs that got a runner</th><th class="n">Longest wait of these</th><th class="n">VM hours, rolling 24 hours</th></tr></thead>
     <tbody>
     {{range .Newest}}
     <tr><td>{{.Start.Format "Mon 15:04"}} to {{until .Start $.Period.Step}}</td>{{if .Seen}}<td class="n">{{.VMs}}</td><td class="n">{{.Running}}</td><td class="n">{{.Waiting}}</td>{{else}}<td></td><td></td><td></td>{{end}}

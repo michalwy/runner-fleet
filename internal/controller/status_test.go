@@ -35,7 +35,7 @@ func TestStatus(t *testing.T) {
 		}
 		jobs := map[string]bool{}
 		for _, v := range s.VMs {
-			if v.State != status.Ready || v.Type != "n4d-standard-4" || !v.Spot || !v.IdleSince.IsZero() {
+			if v.State != status.Ready || v.Cloud != "google" || v.Type != "n4d-standard-4" || !v.Spot || !v.IdleSince.IsZero() {
 				t.Errorf("while the jobs run: %+v", v)
 			}
 			for _, r := range v.Runners {

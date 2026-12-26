@@ -191,6 +191,7 @@ func (c *Controller) runs(r *runner) status.Current {
 	repo := r.queue.repo
 	job := status.Current{
 		Name: r.known().Name, Repository: repo.Name, Profile: r.queue.profile, Runner: r.Name, URL: c.runURL(repo.Name, r.known().Run), Started: r.since,
+		Cloud: c.settings.Cloud,
 	}
 	if !r.live.Started.IsZero() {
 		job.Queued, job.Started, job.Waited = r.live.Queued, r.live.Started, max(0, r.live.Started.Sub(r.live.Queued))

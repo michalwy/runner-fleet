@@ -44,7 +44,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	f := &fleet{
 		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
 		settings: controller.Settings{
-			Fleet: "example", GitHubURL: "https://github.com",
+			Fleet: "example", GitHubURL: "https://github.com", Cloud: "google",
 			Policy: policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{
 				"fleet":   {Slots: 2, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
 				"release": {Slots: 1, IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour},

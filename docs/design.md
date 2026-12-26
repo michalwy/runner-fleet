@@ -410,7 +410,7 @@ type Provider interface {
 ```
 
 A cloud without such a mailbox can use an object store or let the agent call the controller. That is decided with the
-second provider.
+second provider. It also needs a name and an icon for the status page, which marks everything with its cloud.
 
 ## 7. Security
 

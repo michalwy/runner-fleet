@@ -16,18 +16,18 @@ import (
 // full is a fleet at its limit: three repositories, eight VMs, a day of history and a long log.
 func full() (status.Fleet, *status.Log) {
 	f := busyDay(26)
-	spot := status.Machine{Type: "n4d-standard-8", Zone: "europe-west1-b", Spot: true}
-	other := status.Machine{Type: "e2-standard-8", Zone: "europe-west1-c", Spot: true}
+	spot := status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-b", Spot: true}
+	other := status.Machine{Cloud: "google", Type: "e2-standard-8", Zone: "europe-west1-c", Spot: true}
 	f.MaxVMs, f.MaxVMHours, f.VMHours = 8, 40, 31.4
 	f.Profiles = []status.Profile{{
 		Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, Active: "cheap", Default: "cheap",
 		Variants: []status.Variant{
 			{Name: "cheap", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 27.1, Candidates: []status.Candidate{
 				{Machine: other}, {Machine: spot, AloneUntil: now.Add(4 * time.Minute), Reason: "ZONE_RESOURCE_POOL_EXHAUSTED"},
-				{Machine: status.Machine{Type: "e2-standard-8", Zone: "europe-west1-d"}},
+				{Machine: status.Machine{Cloud: "google", Type: "e2-standard-8", Zone: "europe-west1-d"}},
 			}},
 			{Name: "fast", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 4.3, Candidates: []status.Candidate{
-				{Machine: spot}, {Machine: status.Machine{Type: "n4d-standard-8", Zone: "europe-west1-c"}},
+				{Machine: spot}, {Machine: status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-c"}},
 			}},
 		},
 	}}
@@ -74,7 +74,7 @@ func full() (status.Fleet, *status.Log) {
 			l.Info("job started", "vm", v.Name, "repository", repo, "runner", r.Name)
 			v.Runners = append(v.Runners, r)
 			f.Current = append(f.Current, status.Current{
-				Name: r.Job, Repository: repo, Profile: "fleet", Runner: r.Name, URL: r.URL, Started: r.Started, Waited: time.Duration(40+n) * time.Second,
+				Name: r.Job, Repository: repo, Profile: "fleet", Runner: r.Name, Cloud: "google", URL: r.URL, Started: r.Started, Waited: time.Duration(40+n) * time.Second,
 			})
 			n++
 		}
@@ -95,7 +95,7 @@ func full() (status.Fleet, *status.Log) {
 		}
 		repo := f.Queues[[]int{0, 0, 1, 0, 1, 0, 2}[i%7]].Repository
 		j := status.Job{
-			Name: jobs[(i*5)%len(jobs)], Repository: repo, Profile: "fleet", Runner: fmt.Sprintf("example-fleet-%08x-%04x", 0x3fa9c1b7+i/4, i), Result: "succeeded",
+			Name: jobs[(i*5)%len(jobs)], Repository: repo, Profile: "fleet", Runner: fmt.Sprintf("example-fleet-%08x-%04x", 0x3fa9c1b7+i/4, i), Result: "succeeded", Cloud: "google",
 			URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, 900-i/3), Ended: now.Add(-ago - 20*time.Second),
 			Waited: time.Duration(6+i*37%90) * time.Second, Ran: time.Duration(50+i*i*13%1100) * time.Second,
 		}
@@ -152,11 +152,18 @@ func TestFullPage(t *testing.T) {
 	if n := strings.Count(page, `target="_blank"`); n != 22+20 {
 		t.Errorf("%d links open a new tab, want all to GitHub and no other", n)
 	}
+	if n := strings.Count(page, `<use href="#google"/>`); n != 8+5+15 || strings.Count(page, `<symbol id="google"`) != 1 {
+		t.Errorf("%d icons of the cloud, want one for each VM, each candidate and each job in the list that has or had a runner", n)
+	}
 	if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "▲ Complete only") {
 		t.Errorf("%d charts, or a note about missing jobs", n)
 	}
 	if code, all := get(t, h, "/jobs"); code != 200 || strings.Count(all, "/actions/runs/") != len(f.Ended)+7+22 {
 		t.Errorf("status %d, %d jobs, %d of them ended", code, strings.Count(all, "/actions/runs/"), len(f.Ended))
+	}
+	f.VMs[0].Cloud = "other"
+	if _, page := get(t, h, "/"); !strings.Contains(page, `<small>other</small> n4d-standard-8`) {
+		t.Error("the page does not name a cloud without an icon")
 	}
 	f.EndedFrom, f.EndedProblem = now.Add(-time.Hour), "GitHub is being asked for the earlier ones"
 	if _, page := get(t, h, "/"); !strings.Contains(page, "Complete only since Tue 11:00 UTC. GitHub is being asked for the earlier ones.") {
