@@ -143,7 +143,8 @@ profile, whatever variant is active.
 - A variant has its own `vms`, `slots` and `job_memory`, and any later setting that depends on the machine. Everything else belongs
   to the profile, and `limits` count the VMs of all variants together. A switch can never raise a limit.
 - **The configuration defines the variants, the status page only chooses one.** The choice is kept outside of the configuration
-  (section 5), so that a deployment does not undo it.
+  (section 5), so that a deployment does not undo it. The controller only reads the configuration. A wrong definition costs money
+  or stops jobs, and in a file every change can be reviewed and taken back.
 - A choice can have an end ("fast, for 4 hours"). Then the default variant is active again. The end is stored as a point in time, so
   a restart does not prolong it.
 - **A switch counts for new VMs.** A VM of another variant is drained like one that is too old: it gets no new runner, its jobs
@@ -362,6 +363,8 @@ second provider.
 - **Status page:** on the internal port: queue, VMs, what runs where, links to the jobs, the active variant of each profile and until
   when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
   the port may read it.
+- **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
+  job. It cannot edit them.
 - **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
   a sign-in; without both, the page is read-only. Requests that another web page sends are refused. Every switch is a line in the log,
   with the old and the new variant and the end. *Open:* which kind of sign-in (section 12).
