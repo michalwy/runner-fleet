@@ -43,7 +43,7 @@ status:
 - The controller asks at its start and every 10 minutes, with `GET /api/v1/query_range` only and without a password.
 - Nothing waits for Prometheus. While it does not answer, the log says so and the charts show what is in memory.
 - It should collect at least once a minute. What it did not collect stays a gap.
-- The history is only for the page. No decision depends on it, and the limit of VM hours still counts from the start of the controller.
+- The history is only for the page. No decision depends on it. The limit of VM hours is counted from what the cloud says.
 - A [dry run](dry-run.md) does not read it.
 
 ## Metrics
@@ -62,14 +62,18 @@ status:
 | `runner_fleet_paused` | `repository`, `profile` | 1 if nothing starts for a repository because it is public |
 | `runner_fleet_vms`, `runner_fleet_vms_limit` | `profile`, `variant`, `state` | VMs: `starting`, `ready`, `broken`, `deleting`. The limit is `max_vms` and has no labels |
 | `runner_fleet_vm_hours`, `runner_fleet_vm_hours_limit` | | VM hours of the last 24 hours, and `max_vm_hours_per_day` |
+| `runner_fleet_vm_hours_assumed` | | Hours that count for the limit too, for a time before the start of which nothing is known. 0 if the VM hours are complete |
 | `runner_fleet_variant_active` | `profile`, `variant` | 1 if new VMs are of this [variant](variants.md) |
-| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours |
+| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours, without VMs that were deleted before the start |
 | `runner_fleet_slots` | `profile`, `state` | Slots of the VMs that are ready: `busy` or `free` |
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
 | `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds, and every 10 while a VM is being deleted |
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 
-Counters begin at zero when the controller starts. After a restart the VM hours lack the VMs that were deleted before.
+Counters begin at zero when the controller starts. The VM hours do not: the controller asks the cloud for
+the VMs that were there before. If it does not get them, or not for the whole day, the tile with the VM hours says so,
+with the reason when you point at it
+([why, and what happens then](design.md#vm-hours-after-a-restart)).
 
 Worth an alert:
 
@@ -82,6 +86,9 @@ groups:
         for: 10m
       - alert: RunnerFleetVMHours        # above the limit no new VM is created
         expr: runner_fleet_vm_hours > 0.8 * runner_fleet_vm_hours_limit
+      - alert: RunnerFleetVMHoursUnknown # new VMs may have to wait
+        expr: runner_fleet_vm_hours_assumed > 0
+        for: 30m
       - alert: RunnerFleetJobsWait
         expr: sum(runner_fleet_jobs{state="waiting"}) > 0 and sum(runner_fleet_jobs{state="running"}) == 0
         for: 15m

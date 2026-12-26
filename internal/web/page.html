@@ -19,7 +19,8 @@
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
-  <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small></p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
+  <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small></p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter>
+    {{with .HoursProblem}}<small class="bad" title="{{.}}">▲ incomplete, +{{hours $.AssumedHours}} assumed</small>{{end}}</div>
   {{range .Profiles}}{{if .Default}}
   <div><h2>Active for {{.Name}}</h2><p>{{.Active}} <small>{{if not .Until.IsZero}}for {{$.Left .Until}} more {{end}}{{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</small></p></div>
   {{end}}{{end}}

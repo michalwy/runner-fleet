@@ -101,6 +101,11 @@ func (w *World) Send(_ context.Context, ref cloud.Ref, orders cloud.Orders) erro
 // Taken is part of cloud.Provider. An imagined VM is never taken back.
 func (w *World) Taken(context.Context, time.Time) (map[string]time.Time, error) { return nil, nil }
 
+// Lives is part of cloud.Provider. The imagined VMs end with the program, so there were none before.
+func (w *World) Lives(context.Context) (map[string]cloud.Life, time.Time, error) {
+	return nil, time.Time{}, nil
+}
+
 // Report is part of cloud.Provider.
 func (w *World) Report(_ context.Context, ref cloud.Ref) (*cloud.Report, error) {
 	w.mu.Lock()
@@ -347,6 +352,9 @@ func (q *queue) RemoveRunner(_ context.Context, id int64) error {
 	}
 	return nil
 }
+
+// Created is not known.
+func (q *queue) Created() time.Time { return time.Time{} }
 
 // Answered is when GitHub last said which jobs there are.
 func (q *queue) Answered() time.Time {

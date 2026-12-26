@@ -32,10 +32,13 @@ type Google struct {
 	Silent string
 	// Secretive refuses to list the operations.
 	Secretive bool
+	// Forgets is after what time an operation is not listed any more. Zero means never.
+	Forgets time.Duration
 
 	state
 	vms    map[string]*Machine // by zone/name
 	ops    map[string]*op
+	events []event
 	last   int
 	all    []*Machine // also those that are gone
 	Faults []string   // what the caller did wrong
@@ -44,6 +47,17 @@ type Google struct {
 type op struct {
 	done time.Time
 	err  map[string]any
+}
+
+// event is an operation of the past. The operations that somebody waits for are in ops.
+type event struct {
+	kind, zone, vm string
+	at, end        time.Time
+	err            map[string]any
+}
+
+func (c *Google) note(kind string, m *Machine, after time.Duration, err map[string]any) {
+	c.events = append(c.events, event{kind, m.Zone, m.Name, time.Now(), time.Now().Add(after), err})
 }
 
 // Machine is a VM.
@@ -147,19 +161,38 @@ func (c *Google) Handler() http.Handler {
 		if c.Secretive {
 			return refuse(403, "forbidden", "Required 'compute.zoneOperations.list' permission")
 		}
-		if r.URL.Query().Get("filter") != `operationType="compute.instances.preempted"` {
+		kind, ok := strings.CutPrefix(r.URL.Query().Get("filter"), "operationType=")
+		if !ok {
 			return refuse(400, "invalid", "Invalid value for field 'filter'")
 		}
-		items := []any{}
-		for _, m := range c.all {
-			if m.Zone == r.PathValue("zone") && !m.taken.IsZero() {
-				items = append(items, map[string]any{
-					"operationType": "compute.instances.preempted", "insertTime": m.taken,
-					"targetLink": "https://www.googleapis.com/compute/v1/projects/my-ci-project/zones/" + m.Zone + "/instances/" + m.Name,
-				})
+		kind = strings.Trim(kind, `"`)
+		var found []any
+		for _, e := range c.events {
+			if e.kind != kind || e.zone != r.PathValue("zone") || c.Forgets > 0 && time.Since(e.at) > c.Forgets {
+				continue
 			}
+			o := map[string]any{
+				"operationType": kind, "insertTime": e.at, "status": "RUNNING",
+				"targetLink": "https://www.googleapis.com/compute/v1/projects/my-ci-project/zones/" + e.zone + "/instances/" + e.vm,
+			}
+			if !e.end.After(time.Now()) {
+				o["status"], o["endTime"] = "DONE", e.end
+				if e.err != nil {
+					o["error"] = map[string]any{"errors": []any{e.err}}
+				}
+			}
+			found = append(found, o)
 		}
-		return 200, map[string]any{"items": items}
+		// Two on each page. The first page is empty, which Google's filters can do too.
+		page, _ := strconv.Atoi(r.URL.Query().Get("pageToken"))
+		reply := map[string]any{}
+		if page > 0 {
+			reply["items"] = found[min(2*(page-1), len(found)):min(2*page, len(found))]
+		}
+		if 2*page < len(found) {
+			reply["nextPageToken"] = strconv.Itoa(page + 1)
+		}
+		return 200, reply
 	})
 	answer("POST "+zone+"/instances", c.create)
 	answer("GET "+project+"/aggregated/instances", func(r *http.Request) (int, any) {
@@ -183,6 +216,7 @@ func (c *Google) Handler() http.Handler {
 	answer("GET "+zone+"/instances/{name}", withVM(func(_ *http.Request, m *Machine) (int, any) { return 200, m.json() }))
 	answer("DELETE "+zone+"/instances/{name}", withVM(func(_ *http.Request, m *Machine) (int, any) {
 		m.end(deleteTime)
+		c.note("delete", m, deleteTime, nil)
 		return c.operation(deleteTime, nil)
 	}))
 	answer("POST "+zone+"/instances/{name}/setMetadata", withVM(func(r *http.Request, m *Machine) (int, any) {
@@ -244,10 +278,13 @@ func (c *Google) create(r *http.Request) (int, any) {
 		return refuse(409, "alreadyExists", "The resource already exists")
 	}
 	if c.Full != nil && c.Full(m.Zone, m.Type, m.Spot) {
-		return c.operation(createTime, map[string]any{
+		full := map[string]any{
 			"code": "ZONE_RESOURCE_POOL_EXHAUSTED", "message": "The zone does not have enough resources available.",
-		})
+		}
+		c.note("insert", m, createTime, full)
+		return c.operation(createTime, full)
 	}
+	c.note("insert", m, createTime, nil)
 	c.vms[key] = m
 	c.all = append(c.all, m)
 	ctx, stop := context.WithCancel(context.Background())
@@ -256,6 +293,9 @@ func (c *Google) create(r *http.Request) (int, any) {
 	limit := time.AfterFunc(time.Duration(seconds)*time.Second, func() {
 		c.Lock()
 		defer c.Unlock()
+		if m.status != "STOPPING" {
+			c.note("compute.instances.deferredDelete", m, deleteTime, nil)
+		}
 		m.end(deleteTime)
 	})
 	context.AfterFunc(ctx, func() { limit.Stop() })
@@ -310,6 +350,7 @@ func (m *Machine) Vanish() {
 	defer m.google.Unlock()
 	if m.taken.IsZero() && m.Gone.IsZero() {
 		m.taken = time.Now()
+		m.google.note("compute.instances.preempted", m, 0, nil)
 	}
 	m.end(0)
 }
@@ -329,6 +370,7 @@ func (m *Machine) Preempt() {
 	m.google.Lock()
 	defer m.google.Unlock()
 	m.preempted, m.taken = true, time.Now()
+	m.google.note("compute.instances.preempted", m, 30*time.Second, nil)
 	m.google.change()
 	time.AfterFunc(30*time.Second, m.Vanish)
 }

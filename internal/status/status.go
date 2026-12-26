@@ -14,10 +14,14 @@ type Fleet struct {
 	Now  time.Time `json:"now"`
 	// Active means that this controller has a session with GitHub and knows the VMs. Without it nothing is decided: it starts,
 	// another controller works, or GitHub or the cloud does not answer.
-	Active        bool      `json:"active"`
-	DryRun        bool      `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
-	MaxVMs        int       `json:"max_vms"`
-	VMHours       float64   `json:"vm_hours_last_24h"` // since the start of the controller, and of the VMs that existed then
+	Active  bool    `json:"active"`
+	DryRun  bool    `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
+	MaxVMs  int     `json:"max_vms"`
+	VMHours float64 `json:"vm_hours_last_24h"` // of all VMs that are known
+	// AssumedHours count for the limit too. They stand for a time of which nobody knows which VMs existed.
+	AssumedHours float64 `json:"vm_hours_assumed,omitempty"`
+	// HoursProblem says why VMHours may lack some, or nothing if they are complete.
+	HoursProblem  string    `json:"vm_hours_incomplete_because,omitempty"`
 	MaxVMHours    float64   `json:"max_vm_hours_per_day"`
 	CloudAnswered time.Time `json:"cloud_answered,omitzero"` // the last list of the VMs
 	Queues        []Queue   `json:"queues"`
@@ -260,7 +264,12 @@ func (f Fleet) Obstacles() []string {
 	if limited && len(f.VMs) >= f.MaxVMs {
 		say("There are %d VMs, and max_vms is %d.", len(f.VMs), f.MaxVMs)
 	}
-	if f.VMHours >= f.MaxVMHours {
+	switch {
+	case f.VMHours+f.AssumedHours < f.MaxVMHours:
+	case f.AssumedHours > 0:
+		say("%s %.1f VM hours were used in the last 24 hours, %.1f more are assumed, and max_vm_hours_per_day is %g. No new VM is created.",
+			f.HoursProblem, f.VMHours, f.AssumedHours, f.MaxVMHours)
+	default:
 		say("%.1f VM hours were used in the last 24 hours, and max_vm_hours_per_day is %g. No new VM is created.", f.VMHours, f.MaxVMHours)
 	}
 	return all

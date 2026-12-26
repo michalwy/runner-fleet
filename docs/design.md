@@ -219,11 +219,36 @@ The policy stays a pure function: the choice is one more input, and with the tim
 After a start the controller asks the cloud which VMs it took back in the last 24 hours (at Google the operations
 `compute.instances.preempted`, the only trace of such a VM), and GitHub for the jobs that they had. So a loss while no controller ran
 is repeated too, and one that an earlier controller had not come to. It asks once more when GitHub calls a job failed whose VM the
-controller does not know: after a restart a VM can be taken back before the controller has taken it over. All this needs one more
-permission, `compute.zoneOperations.list`. Without it, such a loss stays a failure, and the log says so.
+controller does not know: after a restart a VM can be taken back before the controller has taken it over. All this needs the
+permission `compute.zoneOperations.list`. Without it, such a loss stays a failure, and the log says so.
 
 Repeating a job also repeats the jobs that depend on it. That is right for tests and wrong for a job that publishes
 something halfway. Such jobs belong in a profile without Spot.
+
+### VM hours after a restart
+
+The VM hours of the last 24 hours must survive a restart, or a day with restarts could pass the limit. A Prometheus would know them,
+but the limit must not depend on a service that is optional. So the cloud says it: after its first list of the VMs, the controller
+reads which VMs were created and deleted before (at Google the operations `insert`, `delete`, `compute.instances.preempted` and
+`compute.instances.deferredDelete`, with the permission `compute.zoneOperations.list`). It knows its own VMs by their names, and it does
+not matter which version created them, or how often it was restarted.
+
+If a part is not known, the limit rather stops too much than too little, but never for good:
+
+- **While the past cannot be read, no VM is created for the first 10 minutes.** VMs that exist go on and take jobs. The controller
+  keeps trying, at least every 15 minutes, for a day.
+- **After that, the unknown time counts as if the limit had been used up evenly in it.** At a limit of 48 that is 2 hours for each unknown
+  hour. It passes out of the last 24 hours bit by bit, so new VMs are possible again, at about the pace that the limit allows on
+  average. Once the past can be read, the real number takes its place.
+- **Google promises to keep finished operations for one hour only**, and usually keeps them for up to 14 days. The oldest operation in the
+  list shows how far back it goes. What is before that counts as unknown too, except the time before the first scale set of the fleet was
+  created, when there were no VMs. So a fleet that did nothing for weeks may start its first day with an incomplete count.
+- A VM that is gone without a known end counts until now, or for its maximum run time if that is shorter.
+- The status page, the metrics and the log say when the count is incomplete, why, and how many hours are assumed.
+
+What stays: without the permission, a controller that is restarted again and again after more than 10 minutes can still pass the limit,
+because each one only guesses. A zone that was removed from the configuration is not asked. The cloud's operations do not name the
+variant, so VMs that were deleted before the start are in the total and not in the hours of a variant.
 
 ### Never forget a VM
 
@@ -232,8 +257,6 @@ something halfway. Such jobs belong in a profile without Spot.
   wish of a person and can be read nowhere else. The orders in the VM's metadata name its runners.
 - A VM whose creation failed for any reason but missing capacity may exist all the same. The controller deletes it, and counts it
   until it is missing in the cloud's list. The controller asks for that list every 30 seconds, and every 10 after an order to delete.
-- The VM hours of the last 24 hours are only in the controller's memory. After a restart it counts the VMs that exist, but not
-  those that were deleted before. `max_vms` holds in any case.
 - A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
 - Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us: `max_age` and
   6 hours, which is how long a job may take by GitHub's default.
@@ -417,7 +440,7 @@ second provider.
   ([list](watching.md)). They are written without Prometheus' library: they are few, and all come from one copy of the state.
 - **Log:** one JSON line per decision, with its reason ("create: 3 jobs, 1 free slot").
 - **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
-  the active variant of each profile and until when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
+  the active variant of each profile and until when, VMs that are still drained after a switch, the VM hours of each variant in the last 24 hours, and whether the VM hours are complete. Everybody who reaches
   the port may read it.
 - **The page is for one look:** jobs and VMs first, side by side on a wide screen. Charts, decisions and definitions are below. A VM that is
   broken or goes says why and since when.

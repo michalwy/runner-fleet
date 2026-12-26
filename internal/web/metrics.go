@@ -86,8 +86,10 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	}
 	b.metric("runner_fleet_vms_limit", "gauge", "The setting max_vms.")
 	b.value(float64(f.MaxVMs))
-	b.metric("runner_fleet_vm_hours", "gauge", "VM hours of the last 24 hours. After a restart those of deleted VMs are missing.")
+	b.metric("runner_fleet_vm_hours", "gauge", "VM hours of the last 24 hours, as far as they are known.")
 	b.value(f.VMHours)
+	b.metric("runner_fleet_vm_hours_assumed", "gauge", "Hours that count for the limit too, for a time before the start of which nothing is known.")
+	b.value(f.AssumedHours)
 	b.metric("runner_fleet_vm_hours_limit", "gauge", "The setting max_vm_hours_per_day.")
 	b.value(f.MaxVMHours)
 	b.metric("runner_fleet_slots", "gauge", "Slots of the VMs that are ready, by what they do.")

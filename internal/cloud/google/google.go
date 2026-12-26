@@ -330,18 +330,34 @@ func toVM(i instance) (cloud.VM, error) {
 	return vm, nil
 }
 
-// Taken asks for Google's operations. They are the only trace of a Spot VM that is gone.
-func (g *Google) Taken(ctx context.Context, since time.Time) (map[string]time.Time, error) {
-	taken := map[string]time.Time{}
+// The types of Google's operations that begin or end a VM. The last two are Google's own: it takes a Spot VM back, and it deletes a VM after
+// its maximum run time.
+const (
+	opInsert    = "insert"
+	opDelete    = "delete"
+	opPreempted = "compute.instances.preempted"
+	opDeferred  = "compute.instances.deferredDelete"
+)
+
+// kept is how long Google keeps finished operations at least. Usually it is up to 14 days.
+const kept = time.Hour
+
+type pastOperation struct {
+	operation
+	Target string    `json:"targetLink"` // a URL
+	At     time.Time `json:"insertTime"`
+	End    time.Time `json:"endTime"`
+}
+
+// operations lists those of one type in the zones of the fleet.
+func (g *Google) operations(ctx context.Context, kind string) ([]pastOperation, error) {
+	var all []pastOperation
 	for _, zone := range g.settings.Zones {
-		q := url.Values{"filter": {`operationType="compute.instances.preempted"`}}
+		q := url.Values{"filter": {fmt.Sprintf("operationType=%q", kind)}}
 		for {
 			var reply struct {
-				Items []struct {
-					Target string    `json:"targetLink"` // a URL
-					At     time.Time `json:"insertTime"`
-				} `json:"items"`
-				NextPageToken string `json:"nextPageToken"`
+				Items         []pastOperation `json:"items"`
+				NextPageToken string          `json:"nextPageToken"`
 			}
 			err := g.call(ctx, http.MethodGet, "/zones/"+zone+"/operations?"+q.Encode(), nil, &reply)
 			if isStatus(err, http.StatusForbidden) {
@@ -350,18 +366,72 @@ func (g *Google) Taken(ctx context.Context, since time.Time) (map[string]time.Ti
 			if err != nil {
 				return nil, fmt.Errorf("list the operations of %s: %w", zone, err)
 			}
-			for _, o := range reply.Items {
-				if !o.At.Before(since) {
-					taken[path.Base(o.Target)] = o.At
-				}
-			}
+			all = append(all, reply.Items...)
 			if reply.NextPageToken == "" {
 				break
 			}
 			q.Set("pageToken", reply.NextPageToken)
 		}
 	}
+	return all, nil
+}
+
+// Taken asks for Google's operations. They are the only trace of a Spot VM that is gone.
+func (g *Google) Taken(ctx context.Context, since time.Time) (map[string]time.Time, error) {
+	all, err := g.operations(ctx, opPreempted)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]time.Time{}
+	for _, o := range all {
+		if !o.At.Before(since) {
+			taken[path.Base(o.Target)] = o.At
+		}
+	}
 	return taken, nil
+}
+
+// Lives puts the VMs together from Google's operations. Google promises to keep these for an hour only, so the oldest one of any VM or disk
+// shows how far back the list goes.
+func (g *Google) Lives(ctx context.Context) (map[string]cloud.Life, time.Time, error) {
+	lives, since := map[string]cloud.Life{}, time.Now().Add(-kept)
+	failed := map[string]bool{}
+	for _, kind := range []string{opInsert, opDelete, opPreempted, opDeferred} {
+		all, err := g.operations(ctx, kind)
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		for _, o := range all {
+			if o.At.Before(since) {
+				since = o.At
+			}
+			if !strings.Contains(o.Target, "/instances/") {
+				continue
+			}
+			name := path.Base(o.Target)
+			wrong := o.Error != nil && len(o.Error.Errors) > 0
+			life := lives[name]
+			switch {
+			case kind == opInsert && wrong:
+				failed[name] = true // no VM, except if something ended it
+				continue
+			case kind == opInsert:
+				life.From = o.At
+			case wrong || o.Status != "DONE":
+				continue // it does not say when the VM was gone
+			case o.End.After(life.Until):
+				life.Until = o.End
+			}
+			lives[name] = life
+		}
+	}
+	for name := range failed {
+		// The controller deletes what may be left of a failed creation within minutes.
+		if lives[name].From.IsZero() {
+			delete(lives, name)
+		}
+	}
+	return lives, since, nil
 }
 
 // Send replaces the orders. Google knows no change of a single key, so everything else is written back as it is.
