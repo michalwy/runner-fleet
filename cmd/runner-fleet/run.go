@@ -104,14 +104,21 @@ func (o outside) source(r *github.Repository) controller.Source {
 	return controller.GitHub(r)
 }
 
-func (o outside) cloud(c *config.Config, zones []string) cloud.Provider {
+// clouds returns those of the configuration by name. The zones are those of all candidates, by cloud.
+func (o outside) clouds(c *config.Config, zones map[string][]string) map[string]cloud.Provider {
+	all := map[string]cloud.Provider{}
 	if o.imagined != nil {
-		return o.imagined
+		for _, name := range c.Provider.Names() {
+			all[name] = o.imagined.Cloud(name)
+		}
+		return all
 	}
-	g := c.Provider.Google
-	return google.New(google.Settings{
-		Fleet: c.Fleet, Project: g.Project, Subnet: g.Subnet, Image: g.Image, DiskGB: g.DiskGB, Zones: zones,
-	}, o.google, o.client, o.tokens)
+	if g := c.Provider.Google; g != nil {
+		all[config.CloudGoogle] = google.New(google.Settings{
+			Fleet: c.Fleet, Project: g.Project, Subnet: g.Subnet, Image: g.Image, DiskGB: g.DiskGB, Zones: zones[config.CloudGoogle],
+		}, o.google, o.client, o.tokens)
+	}
+	return all
 }
 
 // serve runs the fleet of a checked configuration.
@@ -123,16 +130,16 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		return err
 	}
 	settings := controller.Settings{
-		Fleet: c.Fleet, GitHubURL: to.github.Web, Cloud: c.Provider.Name(), Policy: c.Policy(), Profiles: map[string]controller.Profile{}, MaxRetries: map[string]int{},
+		Fleet: c.Fleet, GitHubURL: to.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}, MaxRetries: map[string]int{},
 	}
-	var zones []string
+	zones := map[string][]string{}
 	for name, p := range c.Profiles {
 		settings.Profiles[name], settings.MaxRetries[name] = controller.Profile{}, *p.MaxRetries
 		for variant, v := range p.All() {
 			own := controller.Variant{Limits: cloud.JobLimits{Memory: int64(v.JobMemory), DockerMemory: int64(v.DockerMemory)}}
 			for _, m := range v.VMs {
-				own.Machines = append(own.Machines, cloud.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType})
-				zones = append(zones, m.Zone)
+				own.Machines = append(own.Machines, cloud.Machine{Cloud: m.Cloud(), Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType})
+				zones[m.Cloud()] = append(zones[m.Cloud()], m.Zone)
 			}
 			settings.Profiles[name][variant] = own
 		}
@@ -158,7 +165,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 	if keeper != nil {
 		settings.Choices, settings.Changes = chosen(keeper), changes(keeper)
 	}
-	fleet = controller.New(settings, to.cloud(c, zones), log)
+	fleet = controller.New(settings, to.clouds(c, zones), log)
 	if keeper != nil {
 		defer beside(ctx, keeper.Run)()
 	}

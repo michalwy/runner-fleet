@@ -46,7 +46,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	rules, wrong := c.rules()
 	known := c.state(now)
 	f := status.Fleet{
-		Name: s.Fleet, Now: now, Active: c.leads() && c.listed, CloudAnswered: c.cloudAnswered,
+		Name: s.Fleet, Now: now, Active: c.leads() && c.listed(), CloudAnswered: c.cloudAnswered(),
 		SoftMaxVMs: rules.SoftMaxVMs, SoftMaxWait: rules.SoftMaxWait,
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
 		AssumedHours: known.AssumedHours, HoursProblem: c.pastProblem(now),
@@ -131,7 +131,7 @@ func (c *Controller) profile(name string, rules policy.Profile, known policy.Sta
 		v.Slots, _ = rules.SlotsOf(variant)
 		v.VMHours = hours[kind{name, variant}]
 		for i, m := range own.Machines {
-			candidate := status.Candidate{Machine: status.Machine{Cloud: c.settings.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
+			candidate := status.Candidate{Machine: status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
 				candidate.AloneUntil, candidate.Reason = b.until, b.reason
 			}

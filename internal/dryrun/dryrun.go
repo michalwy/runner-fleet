@@ -24,7 +24,7 @@ const (
 	askEvery   = 30 * time.Second
 )
 
-// World is an imagined cloud. It is a cloud.Provider.
+// World has all imagined VMs, whatever cloud they belong to.
 type World struct {
 	mu     sync.Mutex
 	vms    map[cloud.Ref]*vm
@@ -33,14 +33,36 @@ type World struct {
 }
 
 type vm struct {
+	in string // the name of its cloud
 	cloud.VM
 	ready     time.Time
 	idleSince time.Time
 	seen      map[string]time.Time // since when a runner is ordered
 }
 
-// New returns a cloud without VMs.
+// New returns a world without VMs.
 func New() *World { return &World{vms: map[cloud.Ref]*vm{}} }
+
+// Cloud returns the part of the world that is one cloud.
+func (w *World) Cloud(name string) cloud.Provider { return part{w, name} }
+
+type part struct {
+	*World
+	name string
+}
+
+// List is part of cloud.Provider.
+func (p part) List(context.Context) ([]cloud.VM, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all []cloud.VM
+	for _, v := range p.vms {
+		if v.in == p.name {
+			all = append(all, v.VM)
+		}
+	}
+	return all, nil
+}
 
 // Create is part of cloud.Provider.
 func (w *World) Create(ctx context.Context, spec cloud.Spec) error {
@@ -54,6 +76,7 @@ func (w *World) Create(ctx context.Context, spec cloud.Spec) error {
 	defer w.mu.Unlock()
 	ref := cloud.Ref{Zone: spec.Machine.Zone, Name: spec.Name}
 	w.vms[ref] = &vm{
+		in: spec.Machine.Cloud,
 		VM: cloud.VM{
 			Ref: ref, Profile: spec.Profile, Variant: spec.Variant, Type: spec.Machine.Type, Spot: spec.Machine.Spot, Created: now, Orders: spec.Orders,
 		},
@@ -68,17 +91,6 @@ func (w *World) Delete(_ context.Context, ref cloud.Ref) error {
 	defer w.mu.Unlock()
 	delete(w.vms, ref)
 	return nil
-}
-
-// List is part of cloud.Provider.
-func (w *World) List(context.Context) ([]cloud.VM, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	var all []cloud.VM
-	for _, v := range w.vms {
-		all = append(all, v.VM)
-	}
-	return all, nil
 }
 
 // Send is part of cloud.Provider.

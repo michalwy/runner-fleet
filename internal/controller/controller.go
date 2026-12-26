@@ -43,7 +43,6 @@ const (
 type Settings struct {
 	Fleet        string
 	GitHubURL    string // for links
-	Cloud        string // where the VMs are, for the status
 	Policy       policy.Settings
 	Profiles     map[string]Profile
 	MaxRetries   map[string]int // by profile: how often a job is repeated that was lost with its VM
@@ -120,7 +119,7 @@ func GitHub(r *github.Repository) Source { return source{r} }
 // Controller runs one fleet.
 type Controller struct {
 	settings   Settings
-	cloud      cloud.Provider
+	clouds     map[string]cloud.Provider // by name, as in cloud.Machine
 	log        *slog.Logger
 	repos      []*repository
 	queues     []*queue
@@ -129,26 +128,26 @@ type Controller struct {
 	news    chan struct{} // something changed, decide
 	workers sync.WaitGroup
 
-	mu            sync.Mutex
-	active        chan struct{} // closed when no other controller works on this fleet
-	listed        bool          // the VMs are known
-	cloudAnswered time.Time
-	vms           map[string]*vm // by name
-	spans         []*policy.Span
-	past          past
-	blocks        map[policy.CandidateID]*block
-	history       status.History
-	shares        []status.Share // the VMs of each variant, as somebody else remembers them
-	jobs          status.Jobs
-	waits         map[string]wait      // of jobs that got a runner, by its name
-	begun         map[string]*begun    // runners whose job waited nobody knows how long yet
-	since         time.Time            // the first session with GitHub
-	repeated      map[string]time.Time // runners whose lost job was started again
-	lostVMs       map[string]time.Time // that the cloud took, and when
-	lostRunners   map[string]time.Time // that had a job then
-	givenUp       map[string]time.Time // runners whose lost job is not repeated any more
-	unsure        chan struct{}        // a job failed on a VM that is not known
-	lostRuns      map[runID]*lostRun
+	mu          sync.Mutex
+	active      chan struct{}        // closed when no other controller works on this fleet
+	answered    map[string]time.Time // when each cloud last said which VMs exist
+	homes       map[string]string    // the cloud of every VM that this controller has heard of, by its name
+	vms         map[string]*vm       // by name
+	spans       []*policy.Span
+	past        past
+	blocks      map[policy.CandidateID]*block
+	history     status.History
+	shares      []status.Share // the VMs of each variant, as somebody else remembers them
+	jobs        status.Jobs
+	waits       map[string]wait      // of jobs that got a runner, by its name
+	begun       map[string]*begun    // runners whose job waited nobody knows how long yet
+	since       time.Time            // the first session with GitHub
+	repeated    map[string]time.Time // runners whose lost job was started again
+	lostVMs     map[string]time.Time // that the cloud took, and when
+	lostRunners map[string]time.Time // that had a job then
+	givenUp     map[string]time.Time // runners whose lost job is not repeated any more
+	unsure      chan struct{}        // a job failed on a VM that is not known
+	lostRuns    map[runID]*lostRun
 }
 
 type repository struct {
@@ -189,9 +188,9 @@ type block struct {
 }
 
 // New returns a controller that does nothing yet.
-func New(s Settings, c cloud.Provider, log *slog.Logger) *Controller {
+func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Controller {
 	n := &Controller{
-		settings: s, cloud: c, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
+		settings: s, clouds: clouds, log: log, answered: map[string]time.Time{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{}, unsure: make(chan struct{}, 1),
@@ -276,25 +275,31 @@ func (c *Controller) work(ctx context.Context) error {
 		return ending(ctx)
 	case <-c.active:
 	}
-	c.workers.Go(func() {
-		var last time.Time
-		counting := false
-		every(ctx, listSoon, func() {
-			now := time.Now()
-			if now.Sub(last) < listEvery-listSoon/2 && !c.deletes(now) {
-				return
-			}
-			last = now
-			err := c.list(ctx)
-			switch {
-			case err != nil && ctx.Err() == nil:
-				c.log.Error("the cloud does not say which VMs exist", "error", err)
-			case err == nil && !counting:
-				counting = true // now the VMs that exist can be told from the others
-				c.workers.Go(func() { c.countPast(ctx) })
-			}
+	count := sync.OnceFunc(func() { c.workers.Go(func() { c.countPast(ctx) }) })
+	for name := range c.clouds {
+		c.workers.Go(func() {
+			var last time.Time
+			every(ctx, listSoon, func() {
+				now := time.Now()
+				if now.Sub(last) < listEvery-listSoon/2 && !c.deletes(name, now) {
+					return
+				}
+				last = now
+				if err := c.list(ctx, name); err != nil {
+					if ctx.Err() == nil {
+						c.log.Error("the cloud does not say which VMs exist", "cloud", name, "error", err)
+					}
+					return
+				}
+				c.mu.Lock()
+				listed := c.listed()
+				c.mu.Unlock()
+				if listed {
+					count() // now the VMs that exist can be told from the others
+				}
+			})
 		})
-	})
+	}
 	c.workers.Go(func() {
 		every(ctx, privateEvery, func() {
 			for _, r := range c.repos {
@@ -578,7 +583,7 @@ func (c *Controller) finish(q *queue, f github.Finished) {
 	}
 	c.jobs.Finish(status.Job{
 		Name: f.Job.Name, Repository: q.repo.Name, Profile: q.profile, Runner: f.Runner, URL: c.runURL(q.repo.Name, f.Job.Run), Result: f.Result,
-		Ended: f.At, Waited: c.waitedAt(q, f), Ran: f.Ran, Cloud: c.settings.Cloud,
+		Ended: f.At, Waited: c.waitedAt(q, f), Ran: f.Ran, Cloud: c.home(vmOf(f.Runner)),
 	})
 }
 
@@ -623,7 +628,7 @@ func (c *Controller) rules() (policy.Settings, map[string]error) {
 func (c *Controller) decide(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.leads() || !c.listed || ctx.Err() != nil {
+	if !c.leads() || !c.listed() || ctx.Err() != nil {
 		return
 	}
 	now := time.Now()
@@ -737,15 +742,15 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	variant := c.settings.Profiles[id.Profile][id.Variant]
 	m := variant.Machines[id.Index]
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, id.Profile, id.Variant, now)
-	v.machine = status.Machine{Cloud: c.settings.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
+	v.machine = status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.limits = id, variant.Limits
 	v.slots, _ = c.settings.Policy.Profiles[id.Profile].SlotsOf(id.Variant)
-	c.vms[v.Name] = v
+	c.vms[v.Name], c.homes[v.Name] = v, m.Cloud
 	c.spans = append(c.spans, v.span)
 	if !m.Spot {
 		c.anOrdinaryOne(id)
 	}
-	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason)
+	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "cloud", m.Cloud, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason)
 	c.workers.Go(func() {
 		if c.build(ctx, v, m) {
 			c.tend(ctx, v)
@@ -783,23 +788,23 @@ func random(n int) string {
 
 // deletes says whether a VM was ordered to be deleted a short time ago, so that it is worth asking more often whether it is gone. It
 // counts for the limits until then.
-func (c *Controller) deletes(now time.Time) bool {
+func (c *Controller) deletes(in string, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, v := range c.vms {
-		if v.phase == policy.Deleting && now.Sub(v.deleted) < deleteAgain {
+		if v.machine.Cloud == in && v.phase == policy.Deleting && now.Sub(v.deleted) < deleteAgain {
 			return true
 		}
 	}
 	return false
 }
 
-// list compares the cloud's list with what the controller knows.
-func (c *Controller) list(ctx context.Context) error {
+// list compares the list of one cloud with what the controller knows.
+func (c *Controller) list(ctx context.Context, in string) error {
 	began := time.Now()
 	call, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
-	vms, err := c.cloud.List(call)
+	vms, err := c.clouds[in].List(call)
 	if err != nil {
 		return err
 	}
@@ -810,11 +815,11 @@ func (c *Controller) list(ctx context.Context) error {
 		v := c.vms[found.Name]
 		c.mu.Unlock()
 		if v == nil {
-			if v, err = c.adopt(call, found); err != nil {
+			if v, err = c.adopt(call, in, found); err != nil {
 				return fmt.Errorf("take over %s: %w", found.Ref, err)
 			}
 			c.mu.Lock()
-			c.vms[v.Name] = v
+			c.vms[v.Name], c.homes[v.Name] = v, in
 			c.replace(v)
 			c.mu.Unlock()
 			c.workers.Go(func() { c.tend(ctx, v) })
@@ -837,13 +842,13 @@ func (c *Controller) list(ctx context.Context) error {
 	defer c.mu.Unlock()
 	for name, v := range c.vms {
 		// A VM that was created while the cloud made its list may be missing in it.
-		if !seen[name] && !v.exists.IsZero() && v.exists.Before(began) {
+		if v.machine.Cloud == in && !seen[name] && !v.exists.IsZero() && v.exists.Before(began) {
 			c.log.Info("the VM is gone", "vm", name)
 			c.lose(v)
 			c.forget(v)
 		}
 	}
-	c.listed, c.cloudAnswered = true, time.Now()
+	c.answered[in] = time.Now()
 	c.tell()
 	return nil
 }

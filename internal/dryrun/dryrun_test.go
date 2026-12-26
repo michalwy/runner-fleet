@@ -55,7 +55,7 @@ func TestDryRun(t *testing.T) {
 		defer stop()
 		all, world := &jobs{}, dryrun.New()
 		profile := policy.Profile{Slots: 2, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour}
-		own := controller.Profile{"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{{Type: "e2-standard-4", Zone: "europe-west1-b"}}}}
+		own := controller.Profile{"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{{Cloud: "google", Type: "e2-standard-4", Zone: "europe-west1-b"}}}}
 		c := controller.New(controller.Settings{
 			Fleet:    "example",
 			Policy:   policy.Settings{MaxVMs: 2, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": profile, "release": profile}},
@@ -66,7 +66,7 @@ func TestDryRun(t *testing.T) {
 					return world.Source(all, map[string]string{"fleet": "ubuntu-24.04"}), nil
 				},
 			}},
-		}, world, slog.New(slog.DiscardHandler))
+		}, map[string]cloud.Provider{"google": world.Cloud("google"), "aws": world.Cloud("aws")}, slog.New(slog.DiscardHandler))
 		done := make(chan error, 1)
 		go func() { done <- c.Run(ctx) }()
 
