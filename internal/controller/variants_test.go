@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -44,14 +45,12 @@ func TestSwitch(t *testing.T) {
 		active.Store("")
 		f.variants(func() (string, bool) { return active.Load().(string), true })
 		choose := func(variant string) { active.Store(variant); f.tell() }
-		types := func() (all [2]int) { // living VMs: cheap, fast
-			for _, m := range f.world.Google.All() {
-				if m.Gone.IsZero() {
-					if m.Type == "c4d-standard-8" {
-						all[1]++
-					} else {
-						all[0]++
-					}
+		living := func() (all [2]int) { // cheap, fast; they are in different zones
+			for _, vm := range f.world.Google.VMs() {
+				if strings.HasPrefix(vm, "europe-west1-c/") {
+					all[1]++
+				} else {
+					all[0]++
 				}
 			}
 			return all
@@ -59,14 +58,14 @@ func TestSwitch(t *testing.T) {
 		stop := f.start()
 		f.queue(3, 20*time.Minute) // on two VMs, so one slot is free
 		time.Sleep(4 * time.Minute)
-		if got := types(); got != [2]int{2, 0} {
+		if got := living(); got != [2]int{2, 0} {
 			t.Fatalf("before the switch: %v", got)
 		}
 
 		choose("fast")
 		f.queue(1, 10*time.Minute)
 		time.Sleep(4 * time.Minute)
-		if got := types(); got != [2]int{2, 1} {
+		if got := living(); got != [2]int{2, 1} {
 			t.Errorf("the new job needs a fast VM, though an old one has room: %v", got)
 		}
 		s := f.status()
@@ -84,7 +83,7 @@ func TestSwitch(t *testing.T) {
 		_ = stop()
 		f.start()
 		time.Sleep(2 * time.Minute)
-		if got := types(); got != [2]int{2, 1} {
+		if got := living(); got != [2]int{2, 1} {
 			t.Errorf("after a restart: %v", got)
 		}
 		if p := f.status().Profiles[0]; p.Active != "fast" || p.Variants[0].VMHours == 0 {
@@ -95,14 +94,14 @@ func TestSwitch(t *testing.T) {
 		choose("cheap")
 		f.queue(1, 5*time.Minute)
 		time.Sleep(3 * time.Minute)
-		if got := types(); got != [2]int{2, 1} {
+		if got := living(); got != [2]int{2, 1} {
 			t.Errorf("after the switch back: %v", got)
 		}
 		if n := f.status().Queues[0].Waiting; n != 0 {
 			t.Errorf("%d jobs wait, but an old VM has room", n)
 		}
 		time.Sleep(8 * time.Minute)
-		if got := types(); got[1] != 0 {
+		if got := living(); got[1] != 0 {
 			t.Errorf("the fast VM is still there after its job: %v", got)
 		}
 		f.succeeded(f.check(5, time.Hour))
