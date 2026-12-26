@@ -239,19 +239,8 @@ func (p *Postgres) report(ctx context.Context, tx pgx.Tx, q Query) (*Report, err
 	f.Last = jobs(ctx, r, args, "ended DESC")
 	f.compare(q, middles(ctx, r, args), middles(ctx, r, before))
 	if q.By == ByMachine {
-		r.all(ctx, `SELECT DISTINCT ON (cloud, type) cloud, type, job_time FROM vms
-WHERE fleet = @fleet AND seen >= @from AND created < @to AND job_time IS NOT NULL ORDER BY cloud, type, seen DESC`, args, func(scan func(...any) error) error {
-			var in, machine string
-			var t float64
-			err := scan(&in, &machine, &t)
-			for i := range f.Groups {
-				if g := &f.Groups[i]; g.Cloud == in && g.Machine == machine {
-					g.JobTime = t
-				}
-			}
-			return err
-		})
-		f.measure()
+		configured(ctx, r, args, f.Groups)
+		measure(f.Groups, f.places, enough)
 	}
 	if q.All() {
 		one(`SELECT coalesce(sum(price * extract(epoch FROM least(seen, @to) - greatest(created, @from)) / 3600), 0)::double precision, count(*) FILTER (WHERE price IS NULL)
@@ -275,6 +264,22 @@ FROM vms WHERE fleet = @fleet AND seen >= @from AND created < @to AND @cloud IN 
 		return err
 	})
 	return f, r.err
+}
+
+// configured adds the last job_time of each machine.
+func configured(ctx context.Context, r *reader, args pgx.NamedArgs, machines []Group) {
+	r.all(ctx, `SELECT DISTINCT ON (cloud, type) cloud, type, job_time FROM vms
+WHERE fleet = @fleet AND seen >= @from AND created < @to AND job_time IS NOT NULL ORDER BY cloud, type, seen DESC`, args, func(scan func(...any) error) error {
+		var in, machine string
+		var t float64
+		err := scan(&in, &machine, &t)
+		for i := range machines {
+			if g := &machines[i]; g.Cloud == in && g.Machine == machine {
+				g.JobTime = t
+			}
+		}
+		return err
+	})
 }
 
 // trends adds the run time of each group in each step.
@@ -392,27 +397,30 @@ func (f *Report) compare(q Query, now, before map[place]middle) {
 	f.places = now
 }
 
-// measure compares the machines by the jobs that ran on them and on the one that has had most jobs.
-func (f *Report) measure() {
+// measure compares the machines by the jobs that ran on them and on the one that has had most jobs. It returns how many jobs each comparison rests on.
+func measure(machines []Group, places map[place]middle, least int) []int {
+	runs := make([]int, len(machines))
 	most := -1
-	for i, g := range f.Groups {
-		if g.Machine != "" && (most < 0 || cmp.Or(cmp.Compare(g.Jobs, f.Groups[most].Jobs), cmp.Compare(f.Groups[most].Cloud+f.Groups[most].Machine, g.Cloud+g.Machine)) > 0) {
+	for i, g := range machines {
+		if g.Machine != "" && (most < 0 || cmp.Or(cmp.Compare(g.Jobs, machines[most].Jobs), cmp.Compare(machines[most].Cloud+machines[most].Machine, g.Cloud+g.Machine)) > 0) {
 			most = i
 		}
 	}
 	if most < 0 {
-		return
+		return runs
 	}
-	of := f.Groups[most]
-	for i := range f.Groups {
-		g := &f.Groups[i]
+	of := machines[most]
+	for i := range machines {
+		g := &machines[i]
 		var m mean
-		for at, n := range f.places {
-			with := f.places[place{at.JobID, of.Cloud, of.Machine}]
-			if at.Cloud == g.Cloud && at.Machine == g.Machine && g.Machine != "" && n.jobs >= enough && with.jobs >= enough {
+		for at, n := range places {
+			with := places[place{at.JobID, of.Cloud, of.Machine}]
+			if at.Cloud == g.Cloud && at.Machine == g.Machine && g.Machine != "" && n.jobs >= least && with.jobs >= least {
 				m.add(n.ran/with.ran, n.jobs)
+				runs[i] += n.jobs
 			}
 		}
 		g.Measured = m.value() * cmp.Or(of.JobTime, 1)
 	}
+	return runs
 }

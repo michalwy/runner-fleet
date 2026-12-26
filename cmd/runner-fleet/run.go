@@ -244,6 +244,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		defer beside(ctx, keeper.Run)()
 	}
 	var past web.Past
+	var speed func() *history.Speed
 	if h := c.History; h != nil && to.imagined == nil { // what is imagined is no history
 		store, err := history.OpenPostgres(ctx, c.Fleet, h.Postgres.URLFile)
 		if err != nil {
@@ -253,6 +254,9 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		recorder := history.Recorder{Store: store, Fleet: fleet.Status, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
 		defer beside(ctx, recorder.Run)()
 		past = store
+		meter := history.Meter{Store: store, Leads: func() bool { return fleet.Status().Active }, Log: log}
+		defer beside(ctx, meter.Run)()
+		speed = meter.Speed
 	}
 	if c.Status != nil {
 		server := web.New(func() status.Fleet {
@@ -260,7 +264,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 			f.DryRun = to.imagined != nil
 			return f
 		}, lines, version())
-		server.Past = past
+		server.Past, server.Speed = past, speed
 		if c.Status.PasswordFile != "" && to.imagined == nil {
 			if server.Password, err = readPassword(c.Status.PasswordFile); err != nil {
 				return err

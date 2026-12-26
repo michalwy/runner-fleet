@@ -68,7 +68,7 @@ func TestRecorder(t *testing.T) {
 			Store: store, Keep: 90 * 24 * time.Hour, Log: slog.New(slog.NewTextHandler(&log, nil)),
 			Fleet: func() status.Fleet { store.Lock(); defer store.Unlock(); f.Now = time.Now(); return f },
 		}
-		pass := func(d time.Duration) { store.Unlock(); time.Sleep(d); store.Lock() }
+		pass := func(d time.Duration) { store.Unlock(); time.Sleep(d); synctest.Wait(); store.Lock() }
 		store.Lock()
 		ctx, stop := context.WithCancel(t.Context())
 		done := make(chan struct{})

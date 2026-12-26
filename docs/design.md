@@ -653,7 +653,7 @@ What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
 - **Jobs that ended in the last 24 hours:** results, losses and repeats for each repository, average waiting and running time, and a list with
   links. A new controller asks GitHub for them, because GitHub is the only one who knows the jobs that ended while none ran. It recognises
   its own by the names of their runners, which no other job ever had, so none counts twice. Names of jobs do not go into metrics: each
-  would be a new series.
+  would be a new series. The only exception needs a database and has a limit: the run time of the jobs that run often (below).
 - **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours, or of the last 6 hours or the last hour. The history is in memory. Still no
   database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
   The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus, and
@@ -668,6 +668,9 @@ What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
     only with itself on the same kind of machine: otherwise a faster machine would look like a faster job.
   - **The page of the statistics** exists only with a database. It is written by the controller like the others, and each choice is an address. It has the middle value and not the average,
     because a few very slow jobs would hide what is usual.
+  - **Whether `job_time` is still right** is in the metrics, calculated from the history of 28 days: the run time of the jobs that run often, at most 200 series, and the speed of each machine
+    next to its setting. The controller that leads calculates it once an hour, with a limit of a minute, and `/metrics` only shows the last result. No decision uses it: whoever sees that a
+    machine has changed changes the setting.
   - **The address with the password** is in a file, and never in the log or in an error.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is a metric for each VM, which the controller reads back from

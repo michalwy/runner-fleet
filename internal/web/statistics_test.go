@@ -198,3 +198,30 @@ func TestStatisticsWithoutAnswer(t *testing.T) {
 		t.Error("a link to a page that is not there")
 	}
 }
+
+func TestSpeedMetrics(t *testing.T) {
+	h := withPast(&past{})
+	var speed *history.Speed
+	h.Speed = func() *history.Speed { return speed }
+	if _, all := get(t, h, "/metrics"); strings.Contains(all, "runner_fleet_recent") || strings.Contains(all, "runner_fleet_machine") {
+		t.Error("metrics about something that was not measured")
+	}
+	speed = &history.Speed{
+		At:       now,
+		Jobs:     []history.JobSpeed{{JobID: history.JobID{Repository: "example/app", Workflow: "CI", Name: `test "a"`}, Cloud: "google", Machine: "n4d-standard-8", Ran: 262.5, Runs: 31}},
+		Machines: []history.MachineSpeed{{Cloud: "google", Machine: "n4d-standard-8", JobTime: 1, Measured: 1.25, Runs: 31, Busy: 0.5}, {Cloud: "aws", Machine: "m8g.2xlarge", JobTime: 1.1}},
+	}
+	_, all := get(t, h, "/metrics")
+	for _, want := range []string{
+		`runner_fleet_recent_job_run_seconds{repository="example/app",workflow="CI",job="test \"a\"",cloud="google",type="n4d-standard-8"} 262.5`,
+		`runner_fleet_machine_job_time{cloud="aws",type="m8g.2xlarge"} 1.1`, `runner_fleet_machine_job_time_measured{cloud="google",type="n4d-standard-8"} 1.25`,
+		`runner_fleet_machine_job_time_runs{cloud="aws",type="m8g.2xlarge"} 0`, `runner_fleet_machine_slots_used_ratio{cloud="google",type="n4d-standard-8"} 0.5`,
+	} {
+		if !strings.Contains(all, want+"\n") {
+			t.Errorf("the metrics lack %s", want)
+		}
+	}
+	if strings.Contains(all, `job_time_measured{cloud="aws"`) {
+		t.Error("a speed that is not known")
+	}
+}
