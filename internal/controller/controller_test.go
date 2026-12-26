@@ -283,7 +283,7 @@ func TestBadImage(t *testing.T) {
 		f.start()
 		f.queue(1, time.Minute)
 		time.Sleep(2 * time.Hour)
-		if n := len(f.world.Google.All()); n > 24 {
+		if n := len(f.world.Google.All()); n > 20 {
 			t.Errorf("%d VMs in two hours, although none works", n)
 		}
 		f.mu.Lock()

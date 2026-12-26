@@ -570,7 +570,7 @@ func (c *Controller) state(now time.Time) policy.State {
 	alive := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
-		p := policy.VM{Name: name, Profile: v.profile, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
+		p := policy.VM{Name: name, Profile: v.profile, Candidate: v.candidate, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
 		for _, r := range v.runners {
 			alive[r.queue]++
 			p.Runners = append(p.Runners, policy.Runner{

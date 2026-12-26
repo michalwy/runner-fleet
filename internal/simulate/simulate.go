@@ -207,7 +207,7 @@ func (w *world) create(candidate policy.CandidateID) {
 	w.spans = append(w.spans, policy.Span{From: w.now})
 	v := &vm{span: len(w.spans) - 1, VM: policy.VM{
 		Name: fmt.Sprintf("vm-%06d", w.result.VMs), Created: w.now,
-		Profile: candidate.Profile, Slots: w.settings.Profiles[candidate.Profile].Slots,
+		Profile: candidate.Profile, Candidate: candidate, Slots: w.settings.Profiles[candidate.Profile].Slots,
 	}}
 	w.vms = append(w.vms, v)
 	if !w.chance(w.faults.noBoot) {

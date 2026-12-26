@@ -82,6 +82,7 @@ const (
 type VM struct {
 	Name      string
 	Profile   string
+	Candidate CandidateID // what it was created from, if that is known
 	Slots     int
 	Phase     Phase
 	Created   time.Time
@@ -171,15 +172,16 @@ type plan struct {
 	settings   Settings
 	now        State
 	demands    []demand
-	free       []int             // slots for each queue, for the reasons only
-	jobs       []int             // without a runner at the beginning, for the reasons only
-	underLimit bool              // new VMs are allowed today
-	room       int               // VMs that go anyway and whose place nobody has taken
-	coming     map[string]int    // slots of each profile that will be there soon
-	count      map[string]int    // VMs of each profile that stay or come
-	started    map[string]int    // runners for each VM
-	claimed    map[string]string // VMs that must make room, and for which profile
-	unserved   map[string]bool   // profiles with jobs for which nothing could be done
+	free       []int                // slots for each queue, for the reasons only
+	jobs       []int                // without a runner at the beginning, for the reasons only
+	underLimit bool                 // new VMs are allowed today
+	failed     map[CandidateID]bool // of VMs that go because they never worked
+	room       int                  // VMs that go anyway and whose place nobody has taken
+	coming     map[string]int       // slots of each profile that will be there soon
+	count      map[string]int       // VMs of each profile that stay or come
+	started    map[string]int       // runners for each VM
+	claimed    map[string]string    // VMs that must make room, and for which profile
+	unserved   map[string]bool      // profiles with jobs for which nothing could be done
 	stopped    map[string]bool
 	turns      []int // jobs for which something was done
 }
@@ -188,10 +190,13 @@ type plan struct {
 func Decide(s Settings, now State) Decision {
 	p := plan{
 		settings: s, now: now, demands: demands(now), underLimit: now.VMHours < s.MaxVMHours,
-		coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
+		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
 		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
 	}
 	for _, v := range now.VMs {
+		if _, failed := p.goes(v); failed {
+			p.failed[v.Candidate] = true
+		}
 		if v.Phase == Deleting || p.leaves(v) {
 			p.room++
 			continue
@@ -282,7 +287,7 @@ func (p *plan) serve(q int, missing []int) bool {
 		return true
 	}
 	candidate := slices.IndexFunc(p.now.Candidates, func(c Candidate) bool {
-		return c.ID.Profile == profile && !p.now.Now.Before(c.Blocked)
+		return c.ID.Profile == profile && !p.now.Now.Before(c.Blocked) && !p.failed[c.ID]
 	})
 	if !p.underLimit || candidate < 0 {
 		return false

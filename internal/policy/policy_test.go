@@ -83,6 +83,9 @@ func TestDecide(t *testing.T) {
 		}}, want{capacity: 8}},
 		{"did not start", state{Wanted: 1, VMs: []VM{machine("a", Starting, StartTimeout)}}, want{create: []int{0}, delete: []string{"a"}, capacity: 8}},
 		{"broken", state{Wanted: 1, VMs: []VM{machine("a", Broken, hour)}}, want{create: []int{0}, delete: []string{"a"}, capacity: 8}},
+		{"broken, so not the same candidate again", state{Wanted: 1, VMs: []VM{
+			{Name: "a", Profile: "fleet", Candidate: CandidateID{"fleet", 0}, Slots: 2, Phase: Broken, Created: ago(hour)},
+		}}, want{create: []int{1}, delete: []string{"a"}, capacity: 8}},
 		{"next candidate", state{Wanted: 1, Blocked: []time.Time{noon.Add(time.Second), noon}}, want{create: []int{1}, capacity: 8}},
 		{"no candidate", state{Wanted: 1, Blocked: []time.Time{noon.Add(time.Second)}}, want{capacity: 8}},
 		{"a lost job needs no runner", state{Wanted: 2, Lost: 1, VMs: []VM{machine("a", Ready, hour, busy)}}, want{capacity: 9}},
