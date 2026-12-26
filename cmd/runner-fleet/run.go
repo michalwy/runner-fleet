@@ -25,6 +25,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/dryrun"
 	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/prometheus"
 	"github.com/michalwy/runner-fleet/internal/status"
 	"github.com/michalwy/runner-fleet/internal/web"
 )
@@ -172,6 +173,19 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 				return err
 			}
 			server.Switch = keeper.Switch
+		}
+		if p := c.Status.Prometheus; p != nil && to.imagined == nil {
+			server.Prometheus = true
+			from := prometheus.Server{URL: p.URL, Selector: p.Selector, Client: to.client}
+			defer beside(ctx, func(ctx context.Context) {
+				from.Follow(ctx, fleet.Remember, func(err error) {
+					if err != nil {
+						log.Error("the history of the charts cannot be read; everything else goes on", "error", err)
+					} else {
+						log.Info("the history of the charts can be read again")
+					}
+				})
+			})()
 		}
 		stop, err := listen(ctx, c.Status.Listen, server, log)
 		if err != nil {

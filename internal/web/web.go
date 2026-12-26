@@ -16,7 +16,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-//go:embed page.html switch.html style.css
+//go:embed page.html switch.html history.html style.css
 var files embed.FS
 
 // Server answers from copies of the state.
@@ -30,6 +30,8 @@ type Server struct {
 	Switch func(ctx context.Context, profile, variant string, until time.Time) error
 	// Password is what a person must know to switch.
 	Password string
+	// Prometheus says that the history does not end at the start of the controller.
+	Prometheus bool
 
 	mu    sync.Mutex
 	wrong time.Time // the last wrong password
@@ -38,8 +40,9 @@ type Server struct {
 // New returns a server for a fleet. The log is where it reads the last decisions and the errors.
 func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 	s := &Server{fleet: fleet, log: log, mux: http.NewServeMux()}
-	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html", "switch.html"))
+	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html", "switch.html", "history.html"))
 	s.mux.HandleFunc("GET /{$}", s.overview)
+	s.mux.HandleFunc("GET /history", s.history)
 	s.mux.HandleFunc("GET /switch", s.form)
 	s.mux.Handle("POST /switch", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.change)))
 	s.mux.Handle("GET /style.css", http.FileServerFS(files))

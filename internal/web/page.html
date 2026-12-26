@@ -29,6 +29,17 @@
 </section>
 {{end}}
 
+{{if .History}}
+<section>
+  <h2>Last 24 hours</h2>
+  <div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div>
+  <p class="quiet">Each point is the highest value within 10 minutes, and times are in UTC.
+    {{if .Prometheus}}What was before the last start of the controller comes from Prometheus, within some minutes.
+    {{else}}The history is only in the memory of the controller, so it begins again when that restarts.{{end}} It goes back to {{day (index .History 0).Start}}.
+    <a href="history">All numbers</a></p>
+</section>
+{{end}}
+
 <section>
   <h2>VMs</h2>
   {{if .VMs}}
@@ -100,4 +111,22 @@
 {{define "machines"}}
 <span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
 {{range $i, $c := .Candidates}}<br>{{inc $i}}. {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock $c.AloneUntil}}</span>{{end}}{{end}}</span>
+{{end}}
+{{define "chart"}}
+<figure>
+  <figcaption><h3>{{.Title}}</h3>{{range .Lines}}{{if .Name}}<span class="key {{.Class}}">{{.Name}}</span>{{end}}{{end}}</figcaption>
+  <div class="chart">
+    <svg class="axis" aria-hidden="true">{{range .Ticks}}<text x="100%" y="{{.Y}}" dy="4">{{.Text}}</text>{{end}}</svg>
+    <svg class="plot" role="img" aria-label="{{.Title}}, last 24 hours. {{.Summary}}">
+      {{range .Ticks}}<line class="grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>{{end}}
+      {{range .Hours}}<text x="{{.X}}%" y="150">{{.Text}}</text>{{end}}
+      {{with .Limit}}<line class="limit" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/><text class="limit" x="100%" y="{{.Y}}" dy="-5">{{.Text}}</text>{{end}}
+      <svg width="100%" height="152" viewBox="0 0 1440 152" preserveAspectRatio="none">
+        {{range .Lines}}{{if .Area}}<path class="area {{.Class}}" d="{{.Area}}"/>{{end}}<path class="line {{.Class}}" d="{{.Path}}"/>{{end}}
+        {{range .Columns}}<rect class="column" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"/>{{end}}
+        {{range .Spots}}<rect class="spot" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"><title>{{.Text}}</title></rect>{{end}}
+      </svg>
+    </svg>
+  </div>
+</figure>
 {{end}}

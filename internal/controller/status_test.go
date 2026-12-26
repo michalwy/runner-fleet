@@ -30,6 +30,9 @@ func TestStatus(t *testing.T) {
 		}
 		const run = "https://github.com/example/app/actions/runs/"
 		runs := []string{run + "1", run + "2", run + "3"}
+		if h := s.History; len(h) != 1 || h[0].VMs != 2 || h[0].Running != 3 || h[0].Waiting != 3 || h[0].Started != 3 || h[0].LongestWait != s.LongestWait || s.LongestWait < 30*time.Second {
+			t.Errorf("history: %+v, the longest wait: %s", h, s.LongestWait)
+		}
 		jobs := map[string]bool{}
 		for _, v := range s.VMs {
 			if v.State != status.Ready || v.Type != "n4d-standard-4" || !v.Spot || !v.IdleSince.IsZero() {

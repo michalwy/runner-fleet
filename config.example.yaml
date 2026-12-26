@@ -46,3 +46,4 @@ repositories:                    # private ones only; they share the VMs of a pr
 status:                          # status page, /metrics for Prometheus, /mcp for AI assistants, /healthz; without it nothing listens
   listen: ":8080"                # everybody who reaches it may read it, so never open it to the internet
   # password_file: /run/secrets/switch-password    # lets people switch variants on the page
+  # prometheus: { url: "http://prometheus:9090" }  # so that the charts survive a restart: docs/watching.md

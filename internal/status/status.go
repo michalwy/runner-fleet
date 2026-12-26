@@ -23,6 +23,18 @@ type Fleet struct {
 	Queues        []Queue   `json:"queues"`
 	Profiles      []Profile `json:"profiles"`
 	VMs           []VM      `json:"vms"`
+	// LongestWait is that of the jobs that got a runner in the last 10 minutes.
+	LongestWait time.Duration `json:"-"`
+	History     []Point       `json:"-"` // the oldest first
+}
+
+// Jobs counts those of all queues.
+func (f Fleet) Jobs() (waiting, running int) {
+	for _, q := range f.Queues {
+		waiting += q.Waiting
+		running += q.Running
+	}
+	return waiting, running
 }
 
 // Queue is where the jobs of one repository for one profile arrive.

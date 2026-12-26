@@ -7,6 +7,7 @@
   --line: light-dark(#e7e7e7, #303030);
   --track: light-dark(#cce3fd, #0e3d7e);
   --fill: light-dark(#257de0, #338ced);
+  --second: light-dark(#f47230, #e76624);
   --action: light-dark(#1b64be, #2370cd);
   --good: light-dark(#006c10, #53c556);
   --bad: light-dark(#b3261e, #ff8a80);
@@ -55,3 +56,25 @@ select, button, input[type="password"] {
 }
 input[type="password"] { width: 100%; max-width: 320px; }
 button { border-color: var(--action); background: var(--action); color: #ffffff; cursor: pointer; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px 32px; margin-bottom: 12px; }
+figure { margin: 0; min-width: 0; }
+figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+figcaption h3 { margin: 0; }
+.key { color: var(--quiet); font-size: 13px; }
+.key::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: 4px; background: var(--fill); }
+.key.second::before { background: var(--second); }
+.chart { display: flex; gap: 8px; }
+.chart svg { display: block; overflow: visible; }
+.axis { flex: none; width: 32px; height: 156px; }
+.plot { flex: 1; min-width: 0; height: 156px; }
+.chart text { fill: var(--quiet); font-size: 12px; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.axis text, .chart text.limit { text-anchor: end; }
+.grid { stroke: var(--line); }
+line.limit { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.line.first { stroke: var(--fill); }
+.line.second { stroke: var(--second); }
+.area { fill: var(--fill); opacity: 0.1; }
+.column { fill: var(--fill); }
+.spot { fill: transparent; }
+.spot:hover { fill: var(--quiet); fill-opacity: 0.2; }

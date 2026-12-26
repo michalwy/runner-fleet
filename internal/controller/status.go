@@ -18,7 +18,20 @@ var states = map[policy.Phase]string{
 func (c *Controller) Status() status.Fleet {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := time.Now()
+	f := c.status(time.Now())
+	f.History, f.LongestWait = c.history.Points(), c.history.LongestWait(f.Now)
+	return f
+}
+
+// Remember adds what somebody else knows about the last 24 hours, such as the controller before this one.
+func (c *Controller) Remember(points []status.Point) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.history.Add(time.Now(), points)
+}
+
+// status does it without the history. The lock must be held.
+func (c *Controller) status(now time.Time) status.Fleet {
 	s := c.settings
 	known := c.state(now)
 	f := status.Fleet{

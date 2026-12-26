@@ -418,6 +418,9 @@ second provider.
 - **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
   the active variant of each profile and until when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
   the port may read it.
+- **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours. The history is in memory. Still no
+  database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
+  That is for the page only. No decision depends on Prometheus, and nothing waits for it.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
   job. It cannot edit them.
 - **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
