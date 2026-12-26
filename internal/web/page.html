@@ -135,29 +135,12 @@
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
   {{template "facts" $.Facts .}}
   <div class="variants">
-  {{range .Variants}}
-    {{- $active := and .Name (eq .Name $p.Active)}}
-    <article{{if $active}} class="active"{{end}}>
-      {{with .Name}}<h3>{{.}} <span>{{if $active}}<b class="good">● active</b>{{if not $p.Until.IsZero}} for {{$.Ago $p.Until}} more, then {{$p.Default}}{{end}}{{else if eq . $p.Default}}<span class="quiet">default</span>{{end}}</span></h3>{{end}}
-      <dl>
-        {{if not .Mixed}}<div><dt>Jobs per VM</dt><dd>{{.Slots}}</dd></div>
-        <div><dt>Memory per job</dt><dd>{{size .JobMemory}}</dd></div>
-        {{with .DockerMemory}}<div><dt>of which Docker's data</dt><dd>{{size .}}</dd></div>{{end}}{{end}}
-        <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
-      </dl>
-      <div class="wide"><table class="candidates">
-        <thead><tr><th title="The first that has room is taken. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n">Memory per job</th>{{end}}<th>Zone</th></tr></thead>
-        <tbody>
-        {{$v := .}}{{range .Candidates}}
-        <tr><td>{{.Tier}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
-          {{- if $v.Mixed}}{{with $v.Of .}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}{{with .DockerMemory}} <small>{{size .}} Docker</small>{{end}}</td>{{end}}{{end}}
-          <td>{{.Zone}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{$.Ago .AloneUntil}} more</span>{{end}}</td></tr>
-        {{end}}
-        </tbody>
-      </table></div>
-      {{if .Draws}}<p class="quiet">Of those with the same number, one is drawn for each new VM.</p>{{end}}
+  {{range .Variants}}{{with at . $p $.Now}}
+    <article{{if .Active}} class="active"{{end}}>
+      {{if .Name}}<h3>{{.Name}} {{template "state" .}}</h3>{{end}}
+      {{template "variant" .}}
     </article>
-  {{end}}
+  {{end}}{{end}}
   </div>
   {{end}}
   {{with .NoVariant}}<p class="quiet">{{hours .}} more VM hours in 24 hours are in no variant above. These VMs were gone before the controller started, and nobody knows of which variant they were.</p>{{end}}
@@ -198,11 +181,27 @@
   </tbody>
 </table>
 {{end}}
-{{define "machines"}}
-<span class="machines">{{if not .Mixed}}{{template "share" .Sharing}}. {{end}}Tried in this order{{if .Draws}}; of those with the same number one is drawn for each VM{{end}}:
-{{range $c := .Candidates}}<br>{{$c.Tier}}. {{template "cloud" $c.Cloud}} {{$c.Machine}}{{if $.Mixed}}, {{template "share" ($.Of $c)}}{{end}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried for {{stamp $c.AloneUntil $.Now}} more</span>{{end}}{{end}}</span>
+{{/* What a variant is, for the page of the fleet and the one that switches. */}}
+{{define "variant"}}
+<dl>
+  {{if not .Mixed}}<div><dt>Jobs per VM</dt><dd>{{.Slots}}</dd></div>
+  <div><dt>Memory per job</dt><dd>{{size .JobMemory}}</dd></div>
+  {{with .DockerMemory}}<div><dt>of which Docker's data</dt><dd>{{size .}}</dd></div>{{end}}{{end}}
+  <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
+</dl>
+<div class="wide"><table class="candidates">
+  <thead><tr><th title="The first that has room is taken. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n">Memory per job</th>{{end}}<th>Zone</th></tr></thead>
+  <tbody>
+  {{range .Candidates}}
+  <tr><td>{{.Tier}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
+    {{- if $.Mixed}}{{with $.Of .}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}{{with .DockerMemory}} <small>{{size .}} Docker</small>{{end}}</td>{{end}}{{end}}
+    <td>{{.Zone}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{stamp .AloneUntil $.Now}} more</span>{{end}}</td></tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{if .Draws}}<p class="quiet">Of those with the same number, one is drawn for each new VM.</p>{{end}}
 {{end}}
-{{define "share"}}{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}{{end}}
+{{define "state"}}<span>{{if .Active}}<b class="good">● active</b>{{if not .Profile.Until.IsZero}} for {{stamp .Profile.Until .Now}} more, then {{.Profile.Default}}{{end}}{{else if eq .Name .Profile.Default}}<span class="quiet">default</span>{{end}}</span>{{end}}
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
 {{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 

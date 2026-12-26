@@ -101,7 +101,7 @@ func TestMixedSizes(t *testing.T) {
 		t.Error("the page does not say how many jobs a large VM has")
 	}
 	code, page := get(t, h, "/switch?profile=fleet")
-	if want := "5 jobs per VM, 3 GB each, of which 1 GB hold the data of Docker"; code != 200 || !strings.Contains(page, want) {
+	if want := `<td class="n">5</td><td class="n">3 GB <small>1 GB Docker</small></td>`; code != 200 || !strings.Contains(page, want) {
 		t.Errorf("status %d, and the page of the switch lacks %q", code, want)
 	}
 }

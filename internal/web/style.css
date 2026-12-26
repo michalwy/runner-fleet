@@ -90,7 +90,9 @@ article ul + p, article .wide + p { margin-top: 4px; }
 .variants > .active { border-color: var(--good); }
 .variants h3 { margin-bottom: 8px; font-size: 15px; }
 .candidates th, .candidates td { padding: 4px 16px 4px 0; white-space: nowrap; }
-.candidates th:last-child, .candidates td:last-child { width: 50%; padding-right: 0; white-space: normal; }
+.candidates th:last-child, .candidates td:last-child { width: 50%; min-width: 150px; padding-right: 0; white-space: normal; }
+.candidates .n { padding-right: 24px; }
+.variants .wide + p { margin-top: 6px; }
 dl { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0 0 12px; }
 dt { color: var(--quiet); font-size: 13px; }
 dd { margin: 0; font-weight: 600; }
@@ -108,10 +110,14 @@ dd small { font-weight: normal; }
   .log td { display: inline; padding: 0 8px 0 0; border: 0; }
   .log td:nth-child(-n+4) { white-space: normal; }
 }
-.machines { display: block; }
-.variant { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
-h2 + .variant { border-top: 0; padding-top: 0; }
-.variant input { margin: 4px 0 0; width: 18px; height: 18px; flex: none; }
+.choice { position: relative; }
+.choice:has(input:checked) { border-color: var(--fill); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--fill); outline-offset: 2px; }
+.choice input { width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: -4px; }
+.choice label::after { position: absolute; inset: 0; content: ""; cursor: pointer; } /* the whole card chooses */
+.choice .wide { position: relative; } /* except the table, which may have to scroll */
+.groups { display: grid; margin: 16px 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+.groups > section { margin: 0; }
 .setting { padding: 12px 0; border-top: 1px solid var(--line); }
 h2 + .setting { padding-top: 0; border-top: 0; }
 .setting:last-child { padding-bottom: 0; }

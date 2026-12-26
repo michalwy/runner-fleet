@@ -6,11 +6,12 @@
 <title>Settings · {{.Fleet.Name}} · runner-fleet</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="full">
 <header><h1>Settings</h1><p><a href="./">Back to {{.Fleet.Name}}</a></p></header>
 <main>
 {{with .Failure}}<section role="alert"><p class="bad">▲ {{.}}</p></section>{{end}}
 <form method="post" action="settings">
+<div class="groups">
 {{range .Groups}}
 <section>
   <h2>{{.Title}}</h2>
@@ -26,6 +27,7 @@
   {{end}}
 </section>
 {{end}}
+</div>
 {{with .Lost}}<section><h2>Saved, but without effect</h2>
   <ul>{{range .}}<li>{{.Name}}: {{.Problem}}</li>{{end}}</ul>
   <p class="quiet">Going back to the configuration removes them.</p></section>{{end}}

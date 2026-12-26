@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -138,6 +139,10 @@ func TestFullPage(t *testing.T) {
 		_ = os.WriteFile(dir+"/full.html", []byte(page), 0o600)
 		_, all := get(t, h, "/jobs")
 		_ = os.WriteFile(dir+"/jobs.html", []byte(all), 0o600)
+		h := newServer(func() status.Fleet { return f })
+		h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
+		_, form := get(t, h, "/switch?profile=fleet")
+		_ = os.WriteFile(dir+"/switch.html", []byte(form), 0o600)
 	}
 	if n := strings.Count(page, "/actions/runs/"); n != 22+100 {
 		t.Errorf("%d links to runs, want one for each of the 22 running jobs and 100 in the list", n)
