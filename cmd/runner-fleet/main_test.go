@@ -83,7 +83,8 @@ func TestServe(t *testing.T) {
 			t.Fatalf("%d VMs, want 1", len(w.Google.All()))
 		}
 		m := w.Google.All()[0]
-		if m.Type != "n4d-standard-4" || m.Zone != "europe-west1-b" || !m.Spot || !strings.HasPrefix(m.Name, "example-") {
+		inTier := m.Zone == "europe-west1-b" || m.Zone == "europe-west1-c" // one of them is drawn
+		if m.Type != "n4d-standard-4" || !inTier || !m.Spot || !strings.HasPrefix(m.Name, "example-") {
 			t.Errorf("a wrong VM: %+v", m)
 		}
 		if limit := m.Body["scheduling"].(map[string]any)["maxRunDuration"].(map[string]any)["seconds"]; limit != "64800" {
