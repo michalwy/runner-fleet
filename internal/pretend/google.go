@@ -258,7 +258,9 @@ func (m *Machine) json() map[string]any {
 	return map[string]any{
 		"name": m.Name, "zone": "https://www.googleapis.com/compute/v1/projects/my-ci-project/zones/" + m.Zone,
 		"status": m.status, "creationTimestamp": m.Created, "labels": m.labels,
-		"metadata": meta{strconv.Itoa(m.version), m.items},
+		"machineType": "https://www.googleapis.com/compute/v1/projects/my-ci-project/zones/" + m.Zone + "/machineTypes/" + m.Type,
+		"scheduling":  m.Body["scheduling"],
+		"metadata":    meta{strconv.Itoa(m.version), m.items},
 	}
 }
 

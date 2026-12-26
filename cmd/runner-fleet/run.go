@@ -59,8 +59,10 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 	repository := c.Repositories[0]
 	name := repository.Profiles[0]
 	profile := c.Profiles[name]
-	settings := controller.Settings{Fleet: c.Fleet, Profile: name, Policy: c.Policy(name),
-		Limits: cloud.JobLimits{Memory: int64(profile.JobMemory), DockerMemory: int64(profile.DockerMemory)}}
+	settings := controller.Settings{
+		Fleet: c.Fleet, GitHubURL: at.github.Web, Repository: repository.Name, Profile: name, Policy: c.Policy(name),
+		Limits: cloud.JobLimits{Memory: int64(profile.JobMemory), DockerMemory: int64(profile.DockerMemory)},
+	}
 	var zones []string
 	for _, v := range profile.VMs {
 		settings.Machines = append(settings.Machines, cloud.Machine{Type: v.Type, Zone: v.Zone, Spot: v.Spot, DiskType: v.DiskType})

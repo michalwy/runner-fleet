@@ -116,6 +116,14 @@ type ScaleSet struct {
 	mu       sync.Mutex
 	capacity int
 	wake     context.CancelFunc // breaks off the long poll
+	answered time.Time
+}
+
+// Answered is when GitHub last answered a long poll, also without news.
+func (s *ScaleSet) Answered() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.answered
 }
 
 // ScaleSet finds a scale set by its name, which is the label in runs-on, or creates it.
@@ -169,13 +177,30 @@ func (s *ScaleSet) RemoveRunner(ctx context.Context, id int64) error {
 
 // Update is news from GitHub.
 type Update struct {
-	Wanted   int      // runners that the scale set needs, for waiting and running jobs together
-	Started  []string // names of runners that got their job
+	Wanted   int // runners that the scale set needs, for waiting and running jobs together
+	Started  []Started
 	Finished []Finished
 }
 
+// Job is one job of a workflow run.
+type Job struct {
+	Name string
+	Run  int64 // the id of the workflow run
+}
+
+// Started is a job that a runner has got.
+type Started struct {
+	Runner string
+	Job    Job
+	Waited time.Duration // from the queue to the runner
+}
+
 // Finished is a job that ended.
-type Finished struct{ Runner, Job, Result string }
+type Finished struct {
+	Runner string
+	Job    Job
+	Result string
+}
 
 // SetCapacity changes how many jobs GitHub may assign. It arrives at once, not after the current long poll.
 func (s *ScaleSet) SetCapacity(n int) {
@@ -217,6 +242,9 @@ func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
 		}
 	}()
 	wanted, news := 0, time.Now()
+	s.mu.Lock()
+	s.answered = news
+	s.mu.Unlock()
 	if first := session.Session().Statistics; first != nil {
 		wanted = first.TotalAssignedJobs
 		handle(Update{Wanted: wanted})
@@ -230,6 +258,11 @@ func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
 		m, err := session.GetMessage(poll, last, capacity)
 		broken := poll.Err() != nil
 		cancel()
+		if err == nil {
+			s.mu.Lock()
+			s.answered = time.Now()
+			s.mu.Unlock()
+		}
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err()
@@ -264,11 +297,15 @@ func (s *ScaleSet) take(ctx context.Context, session *scaleset.MessageSessionCli
 	if m.Statistics != nil {
 		u := Update{Wanted: m.Statistics.TotalAssignedJobs}
 		for _, j := range m.JobStartedMessages {
-			u.Started = append(u.Started, j.RunnerName)
+			started := Started{Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}}
+			if !j.QueueTime.IsZero() && !j.RunnerAssignTime.IsZero() {
+				started.Waited = j.RunnerAssignTime.Sub(j.QueueTime)
+			}
+			u.Started = append(u.Started, started)
 		}
 		for _, j := range m.JobCompletedMessages {
 			if j.RunnerName != "" { // without one it was withdrawn or cancelled before it started
-				u.Finished = append(u.Finished, Finished{j.RunnerName, j.JobDisplayName, j.Result})
+				u.Finished = append(u.Finished, Finished{j.RunnerName, Job{j.JobDisplayName, j.WorkflowRunID}, j.Result})
 			}
 		}
 		handle(u)

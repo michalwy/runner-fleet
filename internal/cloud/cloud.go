@@ -55,6 +55,8 @@ type Spec struct {
 type VM struct {
 	Ref
 	Profile string
+	Type    string // of the machine
+	Spot    bool
 	Created time.Time
 	// Stopped means that nothing runs on it any more, or not for long. It never comes back.
 	Stopped bool

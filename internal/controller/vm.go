@@ -9,6 +9,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 const (
@@ -31,6 +32,7 @@ const (
 // while a call is under way are joined together.
 type vm struct {
 	cloud.Ref
+	machine   status.Machine
 	candidate int // -1: created before the last start of the controller
 	created   time.Time
 	exists    time.Time // since when it must be in the cloud's list; zero while it is created
@@ -57,6 +59,7 @@ type vm struct {
 type runner struct {
 	cloud.Runner // without an ID it is not registered at GitHub yet
 	busy         bool
+	job          github.Job // empty if it began before the controller
 }
 
 func newVM(ref cloud.Ref, created time.Time) *vm {
@@ -80,6 +83,7 @@ func (v *vm) drop(r *runner) {
 // adopt takes over a VM that an earlier controller created.
 func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 	v := newVM(found.Ref, found.Created)
+	v.machine = status.Machine{Type: found.Type, Zone: found.Zone, Spot: found.Spot}
 	v.exists, v.span = time.Now(), &policy.Span{From: found.Created}
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
 	for _, r := range found.Orders.Runners {

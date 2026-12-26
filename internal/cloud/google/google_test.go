@@ -42,7 +42,7 @@ func TestLifeOfAVM(t *testing.T) {
 			t.Fatalf("want only the VM of this fleet, got %+v, %v", vms, err)
 		}
 		vm := vms[0]
-		if vm.Ref != (cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}) || vm.Profile != "fleet" || vm.Stopped || vm.Orders.Seq != 1 {
+		if vm.Ref != (cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}) || vm.Profile != "fleet" || vm.Type != "n4d-standard-4" || !vm.Spot || vm.Stopped || vm.Orders.Seq != 1 {
 			t.Errorf("read wrongly: %+v", vm)
 		}
 
