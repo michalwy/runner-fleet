@@ -44,6 +44,28 @@ func TestWaitForSlot(t *testing.T) {
 	}
 }
 
+func TestSoftLimit(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := func(text string) (*Config, error) {
+		return Parse([]byte(strings.Replace(string(b), "  # soft_max_vms: 2 ", text+" # ", 1)))
+	}
+	c, err := with("  soft_max_vms: 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.Policy(); s.SoftMaxVMs != 2 || s.SoftMaxWait != 15*time.Minute {
+		t.Errorf("read wrongly: %+v", s)
+	}
+	for _, text := range []string{"  soft_max_vms: 9", "  soft_max_vms: -1", "  soft_max_wait: -1m"} {
+		if _, err := with(text); err == nil || !strings.Contains(err.Error(), "limits.soft_max") {
+			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
 func TestDefaults(t *testing.T) {
 	b, err := os.ReadFile(example)
 	if err != nil {

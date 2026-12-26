@@ -16,10 +16,13 @@ type Fleet struct {
 	Now  time.Time `json:"now"`
 	// Active means that this controller has a session with GitHub and knows the VMs. Without it nothing is decided: it starts,
 	// another controller works, or GitHub or the cloud does not answer.
-	Active  bool    `json:"active"`
-	DryRun  bool    `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
-	MaxVMs  int     `json:"max_vms"`
-	VMHours float64 `json:"vm_hours_last_24h"` // of all VMs that are known
+	Active bool `json:"active"`
+	DryRun bool `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
+	MaxVMs int  `json:"max_vms"`
+	// From SoftMaxVMs on, a new VM is only for a job that has waited for SoftMaxWait. 0: there is no soft limit.
+	SoftMaxVMs  int           `json:"soft_max_vms,omitempty"`
+	SoftMaxWait time.Duration `json:"-"`
+	VMHours     float64       `json:"vm_hours_last_24h"` // of all VMs that are known
 	// AssumedHours count for the limit too. They stand for a time of which nobody knows which VMs existed.
 	AssumedHours float64 `json:"vm_hours_assumed,omitempty"`
 	// HoursProblem says why VMHours may lack some, or nothing if they are complete.
@@ -66,7 +69,9 @@ type Queue struct {
 	Held int `json:"held_back"`
 	// ForSlot are those of Waiting for which there is no new VM yet, because they would not fill it and other VMs will have room.
 	ForSlot int `json:"waiting_for_slot"`
-	Running int `json:"running"`
+	// AtSoftLimit are those of Waiting that have not waited long enough for a VM above the soft limit.
+	AtSoftLimit int `json:"waiting_at_soft_limit"`
+	Running     int `json:"running"`
 	// Missing are jobs whose runner is gone. GitHub still believes for some minutes that they run.
 	Missing  int       `json:"missing"`
 	Answered time.Time `json:"github_answered,omitzero"`
@@ -243,7 +248,7 @@ type Runner struct {
 func (f Fleet) Obstacles() []string {
 	var all []string
 	say := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
-	waiting, forSlot := map[string]int{}, map[string]int{} // by profile
+	waiting, forSlot, soft := map[string]int{}, map[string]int{}, map[string]int{} // by profile
 	for _, q := range f.Queues {
 		switch {
 		case q.Paused:
@@ -253,6 +258,7 @@ func (f Fleet) Obstacles() []string {
 		default:
 			waiting[q.Profile] += q.AllWaiting()
 			forSlot[q.Profile] += q.ForSlot
+			soft[q.Profile] += q.AtSoftLimit
 		}
 	}
 	if !f.Active {
@@ -285,6 +291,9 @@ func (f Fleet) Obstacles() []string {
 				longest = "for " + p.WaitForSlot.String() + " at most"
 			}
 			say("%s: %d of them would not fill a new VM, so they wait for a slot of the others, %s.", p.Name, n, longest)
+		}
+		if n := soft[p.Name]; n > 0 {
+			say("%s: %d of them wait for a slot because soft_max_vms is %d. One that has waited for %s may get a new VM.", p.Name, n, f.SoftMaxVMs, f.SoftMaxWait)
 		}
 		alone := 0
 		candidates := p.Now().Candidates

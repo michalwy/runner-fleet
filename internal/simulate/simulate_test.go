@@ -80,6 +80,9 @@ func TestRandom(t *testing.T) {
 			t.Parallel()
 			random := rand.New(rand.NewPCG(seed, 0))
 			s := policy.Settings{MaxVMs: 1 + random.IntN(5), MaxVMHours: 5 + 100*random.Float64(), Profiles: map[string]policy.Profile{}}
+			if random.IntN(2) == 0 {
+				s.SoftMaxVMs, s.SoftMaxWait = 1+random.IntN(s.MaxVMs), time.Duration(1+random.IntN(30))*time.Minute
+			}
 			var queues []policy.Queue
 			for i := range 1 + random.IntN(3) {
 				name := fmt.Sprint("profile-", i)

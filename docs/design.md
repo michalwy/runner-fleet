@@ -108,7 +108,7 @@ got the job. A VM with a runner was ready after 80 to 90 seconds, installation i
 capacity and needs no trick.
 
 **Capacity 0 works as a brake.** The job stays queued at GitHub, and is assigned within a second once the controller reports
-room. For that the controller breaks off its waiting long poll. It uses this at `max_vms`, at the daily limit and for a paused
+room. For that the controller breaks off its waiting long poll. It uses this at `max_vms` (not with a soft limit, section 4), at the daily limit and for a paused
 repository.
 
 ## 4. Decisions: the policy
@@ -155,6 +155,17 @@ a profile, the third job waits for the slot of the short one. It costs waiting t
   of the controller begins the wait anew.
 - With `forever`, a job can wait as long as the longest job on the VMs takes. Whoever has jobs of hours next to urgent ones sets a time, or gives
   the urgent ones a profile of their own.
+
+**A soft limit, if wanted.** A low `max_vms` saves most, because VMs behind a long queue are always full, but then the queue has no end. With
+`soft_max_vms`, a VM from that number on is only for a job that has waited for `soft_max_wait`; `max_vms` stays the hard limit. The queue is long
+then, so that VM is full at once and wastes hardly anything.
+
+- Every job that has waited long enough may get a VM, so a long queue can bring several at once. Adding one after the other saved hardly more in the simulator, and jobs waited
+  longer.
+- The VMs of all profiles count, and those that go. So the first VM of a profile can have to wait too, but never longer than `soft_max_wait`.
+- `wait_for_slot` still holds: a job that has waited long enough but would not fill the new VM goes on waiting for a slot.
+- The wait counts from when GitHub assigns the job. So the controller reports a capacity of 1000 instead of `max_vms` times the slots; otherwise the
+  jobs that GitHub keeps back would begin to wait only when it is their turn.
 
 **Docker's data in memory, if wanted.** Installing packages and unpacking images write many small files, and disks that are reached
 over the network are slow at that. With `docker_memory` the images and containers of a job's own Docker live in memory instead, up to
@@ -302,6 +313,8 @@ provider:
     image: projects/my-ci-project/global/images/family/runner-fleet
 limits:                        # both are required
   max_vms: 8
+  soft_max_vms: 2              # optional; from here on a new VM is only for a job that has waited for soft_max_wait
+  soft_max_wait: 15m
   max_vm_hours_per_day: 100    # in the last 24 hours; above it: no new VM, and a metric to alert on
 profiles:
   fleet:                       # with variants: slots, job_memory and vms are in each of them

@@ -23,13 +23,18 @@ const (
 	// withdrawnFor is how long the age of a job that is gone is remembered. GitHub withdraws a job without a runner after 5 minutes and
 	// assigns it again at once; that must not begin its wait anew.
 	withdrawnFor = time.Minute
+	// everyJob is the capacity with a soft limit. The age of a job begins when GitHub assigns it, so none may be kept back at GitHub.
+	everyJob = 1000
 )
 
 // Settings are the part of the configuration that the decisions depend on. The limits hold for all profiles together.
 type Settings struct {
 	MaxVMs     int
 	MaxVMHours float64 // in the last 24 hours
-	Profiles   map[string]Profile
+	// SoftMaxVMs is the number of VMs from which on a new one is only for a job that has waited for SoftMaxWait. 0: there is no such limit.
+	SoftMaxVMs  int
+	SoftMaxWait time.Duration
+	Profiles    map[string]Profile
 }
 
 // Profile is one kind of runner. Profiles do not share VMs.
@@ -192,6 +197,8 @@ type Decision struct {
 	Served []bool
 	// Held is for each queue the number of jobs that wait for a slot of the VMs that exist, although a new VM would be possible.
 	Held []int
+	// Soft is the same for jobs that wait because of the soft limit.
+	Soft []int
 	// Backlog is for each queue the next State.Queues.Backlog.
 	Backlog []Backlog
 }
@@ -312,7 +319,7 @@ func Decide(s Settings, now State) Decision {
 			}
 		}
 		p.free, p.jobs = append(p.free, free), append(p.jobs, p.demands[i].missing)
-		p.Held, p.Backlog = append(p.Held, 0), append(p.Backlog, q.Backlog.grow(p.demands[i].missing, now.Now))
+		p.Held, p.Soft, p.Backlog = append(p.Held, 0), append(p.Soft, 0), append(p.Backlog, q.Backlog.grow(p.demands[i].missing, now.Now))
 	}
 
 	// One job after the other, in the order in which they have a right to a slot.
@@ -390,6 +397,10 @@ func (p *plan) serve(q int, missing []int) bool {
 	if !p.underLimit || candidate < 0 {
 		return false
 	}
+	if p.atSoftLimit() && p.waited(q) < p.settings.SoftMaxWait {
+		p.Soft[q] = missing[q]
+		return false
+	}
 	if p.holds(q, missing) {
 		p.Held[q] = missing[q]
 		return false
@@ -407,11 +418,18 @@ func (p *plan) serve(q int, missing []int) bool {
 	return true
 }
 
+// waited is for how long the job of a queue that is next has lacked a runner.
+func (p *plan) waited(q int) time.Duration { return p.now.Now.Sub(p.Backlog[q].Since[p.turns[q]]) }
+
+func (p *plan) atSoftLimit() bool {
+	return p.settings.SoftMaxVMs > 0 && len(p.now.VMs)+len(p.Create) >= p.settings.SoftMaxVMs
+}
+
 // holds tells whether a job should wait for a slot of the VMs that its profile has, because the jobs that wait would not fill a new one.
 // It never does without a VM that will have a slot: one that gets no new runner any more does not count.
 func (p *plan) holds(q int, missing []int) bool {
 	name := p.now.Queues[q].Profile
-	if p.now.Now.Sub(p.Backlog[q].Since[p.turns[q]]) >= p.settings.Profiles[name].WaitForSlot {
+	if p.waited(q) >= p.settings.Profiles[name].WaitForSlot {
 		return false
 	}
 	jobs := 0
@@ -630,6 +648,9 @@ func (p *plan) goes(v VM) (reason string, failed bool) {
 func (p *plan) capacity(q int) int {
 	queue := p.now.Queues[q]
 	n := queue.Lost // GitHub still counts them
+	if p.underLimit && p.settings.SoftMaxVMs > 0 {
+		return n + max(everyJob, p.settings.MaxVMs*p.slots[queue.Profile])
+	}
 	if p.underLimit {
 		return n + p.settings.MaxVMs*p.slots[queue.Profile]
 	}

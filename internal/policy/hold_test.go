@@ -61,6 +61,46 @@ func TestWaitForSlot(t *testing.T) {
 	}
 }
 
+// TestSoftLimit has a soft limit of 2 VMs and 15 minutes, below max_vms of 4.
+func TestSoftLimit(t *testing.T) {
+	const hour = time.Hour
+	full := func(name string) VM { return machine(name, Ready, hour, busy, busy) }
+	for _, test := range []struct {
+		name    string
+		waited  []time.Duration // of each job without a runner
+		vms     []VM
+		created int
+		soft    int
+	}{
+		{"below it as ever", []time.Duration{0, 0, 0, 0}, nil, 2, 0},
+		{"at the limit the others wait", []time.Duration{0, 0, 0, 0, 0}, nil, 2, 1},
+		{"not long enough", []time.Duration{14 * time.Minute, 0}, []VM{full("a"), full("b")}, 0, 2},
+		{"one for a job that waited, and the next one fits too", []time.Duration{15 * time.Minute, 0}, []VM{full("a"), full("b")}, 1, 0},
+		{"but not for the third", []time.Duration{15 * time.Minute, 0, 0}, []VM{full("a"), full("b")}, 1, 1},
+		{"many that waited", slices.Repeat([]time.Duration{hour}, 9), []VM{full("a"), full("b")}, 2, 0},
+		{"VMs that go count", []time.Duration{0}, []VM{full("a"), machine("b", Deleting, hour)}, 0, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			q := Queue{Profile: "fleet", Wanted: len(test.waited)}
+			for _, w := range test.waited {
+				q.Backlog.Since = append(q.Backlog.Since, ago(w))
+			}
+			for _, v := range test.vms {
+				q.Wanted += len(v.Runners)
+			}
+			s := settings
+			s.SoftMaxVMs, s.SoftMaxWait = 2, 15*time.Minute
+			d := Decide(s, State{Now: noon, VMs: test.vms, Queues: []Queue{q}, Candidates: []Candidate{{ID: CandidateID{Profile: "fleet"}}}})
+			if len(d.Create) != test.created || d.Soft[0] != test.soft {
+				t.Errorf("created %d, and %d wait, want %d and %d", len(d.Create), d.Soft[0], test.created, test.soft)
+			}
+			if d.Capacity[0] < everyJob {
+				t.Errorf("GitHub keeps jobs back above %d", d.Capacity[0])
+			}
+		})
+	}
+}
+
 func TestBacklog(t *testing.T) {
 	at := func(b Backlog) string {
 		var all []string

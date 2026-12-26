@@ -82,6 +82,7 @@ type queue struct {
 	jobs    []Job
 	running int
 	lost    int
+	room    int // what GitHub may assign; it does not tell of more jobs
 }
 
 type vm struct {
@@ -105,7 +106,7 @@ func Run(s policy.Settings, queues []policy.Queue, d Delays, jobs []Job) (Result
 func newWorld(s policy.Settings, queues []policy.Queue, d Delays, random *rand.Rand) *world {
 	w := &world{settings: s, delays: d, random: random}
 	for _, q := range queues {
-		w.queues = append(w.queues, &queue{Queue: q})
+		w.queues = append(w.queues, &queue{Queue: q, room: s.MaxVMs * s.Profiles[q.Profile].Slots})
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 		w.ways = append(w.ways, policy.Candidate{ID: policy.CandidateID{Profile: name}})
@@ -138,7 +139,7 @@ func (w *world) decide() error {
 	state := policy.State{Now: w.now, VMHours: policy.Hours(w.spans, w.now), Candidates: w.ways}
 	waiting := 0
 	for _, q := range w.queues {
-		q.Wanted, q.Lost = len(q.jobs)+q.running+q.lost, q.lost
+		q.Wanted, q.Lost = max(q.running+q.lost, min(len(q.jobs)+q.running+q.lost, q.room)), q.lost
 		state.Queues = append(state.Queues, q.Queue)
 		waiting += len(q.jobs)
 	}
@@ -159,7 +160,7 @@ func (w *world) decide() error {
 		if served {
 			w.queues[i].Served = w.now
 		}
-		w.queues[i].Backlog = d.Backlog[i]
+		w.queues[i].Backlog, w.queues[i].room = d.Backlog[i], d.Capacity[i]
 	}
 	for _, a := range d.Stop {
 		v := w.find(a.VM)

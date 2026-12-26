@@ -48,14 +48,14 @@ func TestSimulate(t *testing.T) {
 	if len(lines) != 5 {
 		t.Fatalf("%d lines, want a header and four:\n%s", len(lines), out.String())
 	}
-	if one, two := strings.Fields(lines[1]), strings.Fields(lines[3]); one[5] != "2" || two[5] != "1" {
+	if one, two := strings.Fields(lines[1]), strings.Fields(lines[3]); one[6] != "2" || two[6] != "1" {
 		t.Errorf("one slot must need two VMs, two slots one:\n%s", out.String())
 	}
 	out.Reset()
-	if err := start([]string{"simulate", "-config", example, "-profile", "fleet", "-jobs", jobs, "-wait-for-slot", "0,90s,forever"}, &out); err != nil {
+	if err := start([]string{"simulate", "-config", example, "-profile", "fleet", "-jobs", jobs, "-wait-for-slot", "0,90s,forever", "-soft-max-vms", "0,2", "-soft-max-wait", "7m"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "1m30s") || !strings.Contains(out.String(), "forever") {
+	if !strings.Contains(out.String(), "1m30s") || !strings.Contains(out.String(), "forever") || strings.Count(out.String(), "2, 7m") != 3 {
 		t.Errorf("not all times are there:\n%s", out.String())
 	}
 }

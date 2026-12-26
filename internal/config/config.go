@@ -62,6 +62,9 @@ type Google struct {
 type Limits struct {
 	MaxVMs           int     `yaml:"max_vms"`
 	MaxVMHoursPerDay float64 `yaml:"max_vm_hours_per_day"`
+	// From SoftMaxVMs on, a new VM is only for a job that has waited for SoftMaxWait. 0: there is no soft limit.
+	SoftMaxVMs  int      `yaml:"soft_max_vms"`
+	SoftMaxWait Duration `yaml:"soft_max_wait"`
 }
 
 // Profile describes one kind of runner.
@@ -203,6 +206,7 @@ func (c *Config) setDefaults() {
 	if g := c.Provider.Google; g != nil {
 		setDefault(&g.DiskGB, 50)
 	}
+	setDefault(&c.Limits.SoftMaxWait, Duration(15*time.Minute))
 	for name, p := range c.Profiles {
 		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
 		setDefault(&p.MaxAge, Duration(12*time.Hour))
@@ -263,6 +267,8 @@ func (c *Config) check() error {
 
 	// Both limits are required: nobody should find out by the bill that there was none.
 	k.that(c.Limits.MaxVMs > 0, "limits.max_vms: need a number above 0")
+	k.that(c.Limits.SoftMaxVMs >= 0 && c.Limits.SoftMaxVMs <= max(0, c.Limits.MaxVMs), "limits.soft_max_vms: need a number from 0 to max_vms")
+	k.that(c.Limits.SoftMaxWait > 0, "limits.soft_max_wait: need more than 0")
 	k.that(c.Limits.MaxVMHoursPerDay > 0, "limits.max_vm_hours_per_day: need a number above 0")
 
 	k.that(len(c.Profiles) > 0, "profiles: need at least one")
@@ -342,7 +348,10 @@ func (p Variant) check(k *checker, at string) {
 
 // Policy returns the settings that the decisions depend on.
 func (c *Config) Policy() policy.Settings {
-	s := policy.Settings{MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay, Profiles: map[string]policy.Profile{}}
+	s := policy.Settings{
+		MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay, Profiles: map[string]policy.Profile{},
+		SoftMaxVMs: c.Limits.SoftMaxVMs, SoftMaxWait: time.Duration(c.Limits.SoftMaxWait),
+	}
 	for name, p := range c.Profiles {
 		own := policy.Profile{
 			Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),

@@ -114,7 +114,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds, and every 10 while a VM is being deleted |
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 
-Jobs that wait for a slot because of `wait_for_slot` are among the waiting ones. The page and `get_fleet` say how many and why, and the log has a line
+Jobs that wait for a slot because of `wait_for_slot` or `soft_max_vms` are among the waiting ones. The page and `get_fleet` say how many and why, and the log has a line
 when it begins.
 
 Counters begin at zero when the controller starts. The VM hours do not: the controller asks the cloud for
