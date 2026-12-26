@@ -28,6 +28,7 @@ type Fleet struct {
 type Queue struct {
 	Repository string `json:"repository"`
 	Profile    string `json:"profile"`
+	Priority   int    `json:"priority"`  // the higher one goes first
 	Listening  bool   `json:"listening"` // to GitHub
 	Paused     bool   `json:"paused"`    // because the repository is public
 	Waiting    int    `json:"waiting"`   // jobs that GitHub has assigned and that do not run yet

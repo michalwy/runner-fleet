@@ -4,12 +4,13 @@ package controller
 
 import (
 	"context"
-	"crypto/rand"
+	crand "crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"time"
@@ -30,22 +31,41 @@ const (
 	lostFor = 15 * time.Minute
 	// callTime limits every call to the cloud, the creation of a VM included.
 	callTime = 5 * time.Minute
+	// giveUp is how long the start waits for a scale set that does not work. Then the fleet starts without it.
+	giveUp = 4 * time.Minute
+	// takenFor is how long somebody else may have one of the scale sets before this controller believes that it is not the only one. It
+	// is shorter than giveUp, so that another controller cannot start before this one has ended.
+	takenFor = 2 * time.Minute
 )
 
 // Settings are the part of the configuration that the controller needs.
 type Settings struct {
-	Fleet      string
-	GitHubURL  string // for links
-	Repository string
-	Profile    string
-	Policy     policy.Settings
-	Limits     cloud.JobLimits
-	Machines   []cloud.Machine // the candidates, in order
+	Fleet        string
+	GitHubURL    string // for links
+	Policy       policy.Settings
+	Profiles     map[string]Profile
+	Repositories []Repository
 }
 
-// Repository is the part of github.Repository that the controller needs.
-type Repository interface {
+// Profile is what the policy does not need to know about a profile.
+type Profile struct {
+	Limits   cloud.JobLimits
+	Machines []cloud.Machine // the candidates, in order
+}
+
+// Repository is one that the fleet serves.
+type Repository struct {
+	Name     string
+	Profiles []string
+	Priority int
+	Open     func(context.Context) (Source, error)
+}
+
+// Source is a repository at GitHub.
+type Source interface {
 	IsPrivate(ctx context.Context) (bool, error)
+	// ScaleSet finds or creates one.
+	ScaleSet(ctx context.Context, name string) (ScaleSet, error)
 }
 
 // ScaleSet is the part of github.ScaleSet that the controller needs.
@@ -57,29 +77,58 @@ type ScaleSet interface {
 	Answered() time.Time
 }
 
+type source struct{ *github.Repository }
+
+func (s source) ScaleSet(ctx context.Context, name string) (ScaleSet, error) {
+	set, err := s.Repository.ScaleSet(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return set, nil
+}
+
+// GitHub makes the real thing a Source.
+func GitHub(r *github.Repository) Source { return source{r} }
+
 // Controller runs one fleet.
 type Controller struct {
-	settings Settings
-	cloud    cloud.Provider
-	repo     Repository
-	set      ScaleSet
-	log      *slog.Logger
+	settings   Settings
+	cloud      cloud.Provider
+	log        *slog.Logger
+	repos      []*repository
+	queues     []*queue
+	candidates []policy.CandidateID
 
 	news    chan struct{} // something changed, decide
-	active  chan struct{} // closed with the first session
 	workers sync.WaitGroup
 
 	mu            sync.Mutex
-	heard         bool // there is a session with GitHub, so no other controller works on this fleet
-	listed        bool // the VMs are known
-	public        bool // the repository; then nothing new starts
-	wanted        int
-	totals        status.Totals
+	active        chan struct{} // closed when no other controller works on this fleet
+	listed        bool          // the VMs are known
 	cloudAnswered time.Time
-	lost          map[string]time.Time // runners that vanished with their job, and when
-	vms           map[string]*vm       // by name
+	vms           map[string]*vm // by name
 	spans         []*policy.Span
-	blocks        []block // of the candidates
+	blocks        map[policy.CandidateID]*block
+}
+
+type repository struct {
+	Repository
+	opening chan struct{} // has room for the one who asks GitHub
+	source  Source        // nil until GitHub has answered
+	public  bool          // then nothing new starts
+}
+
+// queue is one scale set: the jobs of a repository for a profile.
+type queue struct {
+	repo    *repository
+	profile string
+	set     ScaleSet // nil until GitHub has answered
+	settled bool     // it listens, or the start does not wait for it
+	heard   bool     // there is a session with GitHub
+	wanted  int
+	served  time.Time
+	totals  status.Totals
+	lost    map[string]time.Time // runners that vanished with their job, and when
 }
 
 // block keeps a candidate that did not work alone for a while.
@@ -90,33 +139,83 @@ type block struct {
 }
 
 // New returns a controller that does nothing yet.
-func New(s Settings, c cloud.Provider, r Repository, set ScaleSet, log *slog.Logger) *Controller {
-	return &Controller{
-		settings: s, cloud: c, repo: r, set: set, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
-		lost: map[string]time.Time{}, vms: map[string]*vm{}, blocks: make([]block, len(s.Machines)),
+func New(s Settings, c cloud.Provider, log *slog.Logger) *Controller {
+	n := &Controller{
+		settings: s, cloud: c, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
+		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
 	}
+	for _, r := range s.Repositories {
+		repo := &repository{Repository: r, opening: make(chan struct{}, 1)}
+		n.repos = append(n.repos, repo)
+		for _, p := range r.Profiles {
+			n.queues = append(n.queues, &queue{repo: repo, profile: p, served: time.Now(), lost: map[string]time.Time{}})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
+		for i := range s.Profiles[name].Machines {
+			n.candidates = append(n.candidates, policy.CandidateID{Profile: name, Index: i})
+		}
+	}
+	return n
 }
 
 // ErrPublic means that anyone could run code on the VMs through a pull request.
-var ErrPublic = errors.New("the repository is public; runner-fleet serves private ones only")
+var ErrPublic = errors.New("public repository; runner-fleet serves private ones only")
+
+// errWait means that another controller works on this fleet.
+var errWait = errors.New("waiting for the other controller")
 
 // Run works until the context ends. The VMs and their jobs go on then, and the next controller takes over.
 //
-// The session with GitHub is the lock between two controllers. Without it this one changes nothing. Before its first session it does
-// not even look at the VMs, because another controller may be changing them. If somebody else has the session later, what this one
-// knows is old, so Run ends with github.ErrTaken and should be started again.
+// The sessions with GitHub are the lock between two controllers. This one starts only when nobody else has any of its scale sets, and
+// until then it does not even look at the VMs, because another controller may be changing them. Without any session it changes nothing.
+// If somebody else has a scale set later, what this one knows is old, so Run ends with github.ErrTaken and should be started again.
 func (c *Controller) Run(ctx context.Context) error {
-	private, err := c.repo.IsPrivate(ctx)
-	if err != nil {
-		return err
+	for {
+		err := c.work(ctx)
+		if !errors.Is(err, errWait) {
+			return err
+		}
+		c.log.Info("waiting", "reason", err.Error())
+		// Two controllers that start together must not meet again and again.
+		if !pause(ctx, 5*time.Second+rand.N(20*time.Second)) {
+			return nil
+		}
 	}
-	if !private {
-		return ErrPublic
-	}
+}
+
+func (c *Controller) work(ctx context.Context) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer c.workers.Wait()
 	defer stop(nil)
-	c.workers.Go(func() { stop(c.listen(ctx)) })
+	c.mu.Lock()
+	c.active = make(chan struct{})
+	for _, q := range c.queues {
+		q.settled = false
+	}
+	c.mu.Unlock()
+	// The first scale set decides between two controllers that start together, so the others come after it.
+	first := make(chan struct{})
+	for i, q := range c.queues {
+		c.workers.Go(func() {
+			settled := sync.OnceFunc(func() {
+				if i == 0 {
+					close(first)
+				}
+				c.settle(q, stop)
+			})
+			if i > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-first:
+				}
+			}
+			if err := c.attend(ctx, q, settled); err != nil {
+				stop(err)
+			}
+		})
+	}
 	select {
 	case <-ctx.Done():
 		return ending(ctx)
@@ -130,7 +229,11 @@ func (c *Controller) Run(ctx context.Context) error {
 		})
 	})
 	c.workers.Go(func() {
-		every(ctx, privateEvery, func() { c.checkPrivate(ctx) })
+		every(ctx, privateEvery, func() {
+			for _, r := range c.repos {
+				c.checkPrivate(ctx, r)
+			}
+		})
 	})
 	tick := time.NewTicker(decideEvery)
 	defer tick.Stop()
@@ -143,6 +246,43 @@ func (c *Controller) Run(ctx context.Context) error {
 		}
 		c.decide(ctx)
 	}
+}
+
+// settle notes that the start need not wait for a scale set any more. With the last one the work begins, if there is any session.
+func (c *Controller) settle(q *queue, stop context.CancelCauseFunc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	q.settled = true
+	if slices.ContainsFunc(c.queues, func(q *queue) bool { return !q.settled }) {
+		return
+	}
+	if !slices.ContainsFunc(c.repos, func(r *repository) bool { return !r.public }) {
+		stop(ErrPublic)
+	}
+	c.begin()
+}
+
+// begin starts the work when all scale sets are settled and there is a session. The lock must be held.
+func (c *Controller) begin() {
+	if c.working() || !c.leads() || slices.ContainsFunc(c.queues, func(q *queue) bool { return !q.settled }) {
+		return
+	}
+	close(c.active)
+}
+
+// working tells whether the work has begun.
+func (c *Controller) working() bool {
+	select {
+	case <-c.active:
+		return true
+	default:
+		return false
+	}
+}
+
+// leads tells whether there is a session with GitHub, so that no other controller works on this fleet. The lock must be held.
+func (c *Controller) leads() bool {
+	return slices.ContainsFunc(c.queues, func(q *queue) bool { return q.heard })
 }
 
 // ending is nil when somebody wanted the end.
@@ -174,8 +314,14 @@ func (c *Controller) tell() {
 	}
 }
 
-func (c *Controller) checkPrivate(ctx context.Context) {
-	private, err := c.repo.IsPrivate(ctx)
+func (c *Controller) checkPrivate(ctx context.Context, r *repository) {
+	c.mu.Lock()
+	at := r.source
+	c.mu.Unlock()
+	if at == nil {
+		return
+	}
+	private, err := at.IsPrivate(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.log.Error("GitHub does not say whether the repository is private", "error", err)
@@ -184,57 +330,137 @@ func (c *Controller) checkPrivate(ctx context.Context) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.public == private {
-		c.public = !private
-		if c.public {
-			c.log.Error("paused", "reason", ErrPublic.Error())
-		} else {
-			c.log.Info("the repository is private again")
-		}
+	if r.public == private {
+		c.setPublic(r, !private)
 		c.tell()
 	}
 }
 
-// listen keeps the session with GitHub open. It returns an error if somebody else took it.
-func (c *Controller) listen(ctx context.Context) error {
-	was := false
-	for pause := time.Second; ; pause = min(2*pause, 30*time.Second) {
-		err := c.set.Listen(ctx, func(u github.Update) {
-			if !was {
-				was = true
-				close(c.active)
-			}
-			pause = time.Second
-			c.hear(u)
+func (c *Controller) setPublic(r *repository, public bool) {
+	if r.public == public {
+		return
+	}
+	r.public = public
+	if public {
+		c.log.Error("paused", "repository", r.Name, "reason", ErrPublic.Error())
+	} else {
+		c.log.Info("the repository is private again", "repository", r.Name)
+	}
+}
+
+// open finds a repository at GitHub and whether it is public. All its scale sets need that once.
+func (c *Controller) open(ctx context.Context, r *repository) (Source, error) {
+	select {
+	case r.opening <- struct{}{}:
+		defer func() { <-r.opening }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	c.mu.Lock()
+	known := r.source
+	c.mu.Unlock()
+	if known != nil {
+		return known, nil
+	}
+	at, err := r.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	private, err := at.IsPrivate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r.source = at
+	c.setPublic(r, !private)
+	return at, nil
+}
+
+// attend keeps the session of one scale set open. It returns an error if another controller works on this fleet.
+func (c *Controller) attend(ctx context.Context, q *queue, settled func()) error {
+	log := c.log.With("repository", q.repo.Name, "profile", q.profile)
+	began := time.Now()
+	var taken time.Time // since when somebody else has it
+	for wait := time.Second; ; wait = min(2*wait, 30*time.Second) {
+		err := c.listen(ctx, q, func(u github.Update) {
+			wait, taken = time.Second, time.Time{}
+			c.hear(q, u)
+			settled()
 		})
 		c.mu.Lock()
-		c.heard = false
+		q.heard = false
+		working, leads := c.working(), c.leads()
 		c.mu.Unlock()
 		if ctx.Err() != nil {
 			return nil
 		}
-		if was && errors.Is(err, github.ErrTaken) {
-			return err
+		switch {
+		case errors.Is(err, github.ErrTaken):
+			if taken.IsZero() {
+				taken = time.Now()
+			}
+			// With another session this controller still leads. Then it may be its own session that GitHub has not closed yet.
+			if !working {
+				return fmt.Errorf("%w: %w", errWait, err)
+			}
+			if !leads || time.Since(taken) >= takenFor {
+				return err
+			}
+		case errors.Is(err, ErrPublic):
+			settled()
+			wait = time.Minute // checkPrivate asks GitHub
+			if !pause(ctx, wait) {
+				return nil
+			}
+			continue
+		case errors.Is(err, github.ErrNotInstalled) || time.Since(began) >= giveUp:
+			settled()
 		}
-		c.log.Error("not listening to GitHub; nothing is decided until it works again", "error", err)
-		select {
-		case <-ctx.Done():
+		log.Error("not listening to GitHub; no new jobs of this repository start until it works", "error", err)
+		if !pause(ctx, wait) {
 			return nil
-		case <-time.After(pause):
 		}
 	}
 }
 
-func (c *Controller) hear(u github.Update) {
+// listen finds or creates the scale set and passes on its news. A public repository gets none.
+func (c *Controller) listen(ctx context.Context, q *queue, handle func(github.Update)) error {
+	c.mu.Lock()
+	set := q.set
+	c.mu.Unlock()
+	if set == nil {
+		repo, err := c.open(ctx, q.repo)
+		if err != nil {
+			return err
+		}
+		c.mu.Lock()
+		public := q.repo.public
+		c.mu.Unlock()
+		if public {
+			return ErrPublic
+		}
+		if set, err = repo.ScaleSet(ctx, q.profile); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		q.set = set
+		c.mu.Unlock()
+	}
+	return set.Listen(ctx, handle)
+}
+
+func (c *Controller) hear(q *queue, u github.Update) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.heard {
-		c.log.Info("listening to GitHub", "wanted", u.Wanted)
+	if !q.heard {
+		c.log.Info("listening to GitHub", "repository", q.repo.Name, "profile", q.profile, "wanted", u.Wanted)
 	}
-	c.heard, c.wanted = true, u.Wanted
+	q.heard, q.wanted = true, u.Wanted
+	c.begin()
 	for _, s := range u.Started {
 		if s.Waited > 0 {
-			c.totals.Waits.Add(s.Waited)
+			q.totals.Waits.Add(s.Waited)
 		}
 		if v, r := c.runner(s.Runner); r != nil {
 			r.job = s.Job
@@ -242,9 +468,9 @@ func (c *Controller) hear(u github.Update) {
 		}
 	}
 	for _, f := range u.Finished {
-		delete(c.lost, f.Runner)
-		c.totals.Finish(f.Result)
-		c.log.Info("job finished", "runner", f.Runner, "job", f.Job.Name, "result", f.Result)
+		delete(q.lost, f.Runner)
+		q.totals.Finish(f.Result)
+		c.log.Info("job finished", "repository", q.repo.Name, "runner", f.Runner, "job", f.Job.Name, "result", f.Result)
 		if v, r := c.runner(f.Runner); r != nil {
 			v.drop(r)
 			v.idleSince = later(v.idleSince, time.Now())
@@ -266,11 +492,9 @@ func (c *Controller) runner(name string) (*vm, *runner) {
 
 func (c *Controller) gotJob(v *vm, r *runner) {
 	if !r.busy {
-		r.busy = true
-		c.log.Info("job started", "vm", v.Name, "runner", r.Name)
-		if v.candidate >= 0 {
-			c.blocks[v.candidate] = block{} // it works
-		}
+		r.busy, r.stopping = true, false
+		c.log.Info("job started", "vm", v.Name, "repository", r.Repository, "runner", r.Name)
+		delete(c.blocks, v.candidate) // it works
 	}
 }
 
@@ -285,17 +509,23 @@ func later(a, b time.Time) time.Time {
 func (c *Controller) decide(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.heard || !c.listed || ctx.Err() != nil {
+	if !c.leads() || !c.listed || ctx.Err() != nil {
 		return
 	}
 	now := time.Now()
 	d := policy.Decide(c.settings.Policy, c.state(now))
+	for _, a := range d.Stop {
+		v, r := c.runner(a.Runner)
+		r.stopping = true
+		v.wake()
+		c.log.Info("take runner back", "vm", v.Name, "runner", r.Name, "reason", a.Reason)
+	}
 	for _, a := range d.Start {
-		v := c.vms[a.VM]
-		r := &runner{Runner: cloud.Runner{Name: v.Name + "-" + random(2), Started: now.UTC()}}
+		v, q := c.vms[a.VM], c.queues[a.Queue]
+		r := &runner{queue: q, Runner: cloud.Runner{Name: v.Name + "-" + random(2), Repository: q.repo.Name, Started: now.UTC()}}
 		v.runners = append(v.runners, r)
 		v.wake()
-		c.log.Info("start runner", "vm", v.Name, "runner", r.Name, "reason", a.Reason)
+		c.log.Info("start runner", "vm", v.Name, "repository", q.repo.Name, "runner", r.Name, "reason", a.Reason)
 	}
 	for _, a := range d.Create {
 		c.create(ctx, a, now)
@@ -309,46 +539,72 @@ func (c *Controller) decide(ctx context.Context) {
 		v.before, v.phase = v.phase, policy.Deleting
 		v.wake()
 	}
-	if c.public {
-		d.Capacity = 0
+	for i, q := range c.queues {
+		if d.Served[i] {
+			q.served = now
+		}
+		if q.repo.public {
+			d.Capacity[i] = 0
+		}
+		if q.set != nil {
+			q.set.SetCapacity(d.Capacity[i])
+		}
 	}
-	c.set.SetCapacity(d.Capacity)
 }
 
 func (c *Controller) state(now time.Time) policy.State {
-	maps.DeleteFunc(c.lost, func(_ string, since time.Time) bool { return now.Sub(since) > lostFor })
 	c.spans = slices.DeleteFunc(c.spans, func(s *policy.Span) bool { return !s.Until.IsZero() && now.Sub(s.Until) > 24*time.Hour })
-	s := policy.State{Now: now, Wanted: c.wanted, Lost: len(c.lost)}
-	if c.public {
-		s.Wanted = 0
-	}
-	for _, b := range c.blocks {
-		s.Blocked = append(s.Blocked, b.until)
+	s := policy.State{Now: now}
+	for _, id := range c.candidates {
+		way := policy.Candidate{ID: id}
+		if b := c.blocks[id]; b != nil {
+			way.Blocked = b.until
+		}
+		s.Candidates = append(s.Candidates, way)
 	}
 	var spans []policy.Span
 	for _, p := range c.spans {
 		spans = append(spans, *p)
 	}
 	s.VMHours = policy.Hours(spans, now)
+	alive := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
-		p := policy.VM{Name: name, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
+		p := policy.VM{Name: name, Profile: v.profile, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
 		for _, r := range v.runners {
-			p.Runners = append(p.Runners, policy.Runner{Started: r.Started, Busy: r.busy})
+			alive[r.queue]++
+			p.Runners = append(p.Runners, policy.Runner{
+				Name: r.Name, Queue: slices.Index(c.queues, r.queue), Started: r.Started, Busy: r.busy, Stopping: r.stopping,
+			})
 		}
 		s.VMs = append(s.VMs, p)
+	}
+	for _, q := range c.queues {
+		maps.DeleteFunc(q.lost, func(_ string, since time.Time) bool { return now.Sub(since) > lostFor })
+		p := policy.Queue{
+			Repository: q.repo.Name, Profile: q.profile, Priority: q.repo.Priority, Wanted: q.wanted, Lost: len(q.lost), Served: q.served,
+		}
+		switch {
+		case q.repo.public:
+			p.Wanted = 0
+		case !q.heard: // the number is old, so nothing new starts because of it
+			p.Wanted = min(p.Wanted, alive[q]+p.Lost)
+		}
+		s.Queues = append(s.Queues, p)
 	}
 	return s
 }
 
 func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time) {
-	m := c.settings.Machines[a.Candidate]
-	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, now)
+	profile := c.settings.Profiles[a.Candidate.Profile]
+	m := profile.Machines[a.Candidate.Index]
+	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, a.Candidate.Profile, now)
 	v.machine = status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.span = a.Candidate, &policy.Span{From: now}
+	v.slots, v.limits = c.settings.Policy.Profiles[v.profile].Slots, profile.Limits
 	c.vms[v.Name] = v
 	c.spans = append(c.spans, v.span)
-	c.log.Info("create VM", "vm", v.Name, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason)
+	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason)
 	c.workers.Go(func() {
 		if c.build(ctx, v, m) {
 			c.tend(ctx, v)
@@ -357,25 +613,30 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 }
 
 // block leaves a candidate alone: one minute after the first failure, then longer. The lock must be held.
-func (c *Controller) block(candidate int, reason string) {
-	if candidate < 0 {
+func (c *Controller) block(id policy.CandidateID, reason string) {
+	if id == (policy.CandidateID{}) {
 		return // from before a restart
 	}
-	b := &c.blocks[candidate]
+	b := c.blocks[id]
+	if b == nil {
+		b = &block{}
+		c.blocks[id] = b
+	}
 	if time.Now().Before(b.until) {
 		return // several failed at once
 	}
 	pause := min(time.Minute<<min(b.failures, 4), 15*time.Minute)
 	b.failures++
 	b.until, b.reason = time.Now().Add(pause), reason
-	m := c.settings.Machines[candidate]
-	c.log.Warn("this kind of VM is left alone", "type", m.Type, "zone", m.Zone, "spot", m.Spot, "for", pause.String(), "reason", reason)
+	m := c.settings.Profiles[id.Profile].Machines[id.Index]
+	c.log.Warn("this kind of VM is left alone", "profile", id.Profile, "type", m.Type, "zone", m.Zone, "spot", m.Spot,
+		"for", pause.String(), "reason", reason)
 }
 
 // random returns 2n characters.
 func random(n int) string {
 	b := make([]byte, n)
-	_, _ = rand.Read(b) // it never fails
+	_, _ = crand.Read(b) // it never fails
 	return hex.EncodeToString(b)
 }
 
@@ -432,9 +693,11 @@ func (c *Controller) list(ctx context.Context) error {
 func (c *Controller) lose(v *vm) {
 	for _, r := range v.runners {
 		if r.busy {
-			c.log.Error("job lost", "vm", v.Name, "runner", r.Name)
-			c.lost[r.Name] = time.Now()
-			c.totals.Lost++
+			c.log.Error("job lost", "vm", v.Name, "repository", r.Repository, "runner", r.Name)
+			if r.queue != nil {
+				r.queue.lost[r.Name] = time.Now()
+				r.queue.totals.Lost++
+			}
 		}
 	}
 	v.runners = nil

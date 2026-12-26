@@ -3,7 +3,7 @@
 **Not yet tried with real VMs.** Until now it has only run against a pretended GitHub and a pretended Google Cloud.
 Read [what is missing](#what-is-missing) first.
 
-You need a **private** repository, a Google Cloud project, and a place where one small container runs all the time. That place
+You need one or more **private** repositories, a Google Cloud project, and a place where one small container runs all the time. That place
 needs no open port.
 
 ## 1. Google Cloud
@@ -37,7 +37,7 @@ If your jobs need more than GitHub's plain runner image, add it to `images/job/D
 
 ## 3. GitHub App
 
-Create a GitHub App without a webhook and install it **only for the repository of the fleet**. Repository permissions:
+Create a GitHub App without a webhook and install it **only for the repositories of the fleet**. Repository permissions:
 
 - *Administration: read and write*, to register runners. It is a powerful permission, so keep the key away from the job VMs.
 - *Metadata: read*.
@@ -67,12 +67,24 @@ the machine the service account.
 - Stop it with SIGTERM. Running jobs go on, and the next controller takes over.
 - Only one controller for each fleet. A second one waits.
 
-## 5. Workflows
+## 5. Several repositories
+
+Every repository in the configuration names the profiles that its jobs may use. All of them share the VMs of a profile and the limits.
+
+- When there are not enough slots, the repository with the higher `priority` goes first, and then the one that has waited longest. A
+  repository with a low priority waits as long as the others have enough jobs.
+- To add a repository, install the GitHub App for it, add it to the configuration and start the controller again. Running jobs go on.
+- If one repository does not work, for example because it is public or the App is not installed, the log says so, and the others go on.
+  After a start they may wait up to 4 minutes for it.
+- Profiles do not share VMs. At `max_vms`, a profile that needs a VM gets one from another profile when the jobs there are done. So
+  `max_vms` should be at least the number of profiles, better twice as much.
+
+## 6. Workflows
 
 ```yaml
 jobs:
   test:
-    runs-on: fleet    # the name of the profile
+    runs-on: fleet    # the name of a profile that the repository has in the configuration
 ```
 
 With `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}` a variable of the repository switches between the fleet and GitHub's runners.
@@ -97,4 +109,3 @@ minutes, but **its disk stays and costs money** until a controller or you delete
 - Jobs that are lost with a Spot VM are not repeated yet. Repeat them by hand, or set `spot: false`.
 - Jobs of one VM share its kernel. Use the fleet only for code that you trust
   ([design, section 7](design.md#7-security)).
-- One repository with one profile.

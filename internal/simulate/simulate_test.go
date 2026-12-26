@@ -3,6 +3,7 @@ package simulate
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,11 +13,13 @@ import (
 
 var (
 	noon     = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	settings = policy.Settings{Slots: 2, MaxVMs: 4, MaxVMHours: 100, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour}
+	fleet    = policy.Profile{Slots: 2, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour}
+	settings = policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": fleet}}
+	queues   = []policy.Queue{{Repository: "example/app", Profile: "fleet"}}
 )
 
 func TestOneJob(t *testing.T) {
-	r, err := Run(settings, DefaultDelays, []Job{{noon, 3 * time.Minute}})
+	r, err := Run(settings, queues, DefaultDelays, []Job{{Queued: noon, Duration: 3 * time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +28,7 @@ func TestOneJob(t *testing.T) {
 		t.Errorf("%d VMs, waited %s, want one and %s", r.VMs, r.Wait(1), wait)
 	}
 	// The end of the idle time is noticed at the next tick at the latest.
-	least := wait + 3*time.Minute + settings.IdleTimeout + DefaultDelays.Delete
+	least := wait + 3*time.Minute + fleet.IdleTimeout + DefaultDelays.Delete
 	if r.VMTime < least || r.VMTime > least+tick {
 		t.Errorf("the VM lived for %s, want %s and at most %s more", r.VMTime, least, tick)
 	}
@@ -33,10 +36,10 @@ func TestOneJob(t *testing.T) {
 
 func TestReuseAndPacking(t *testing.T) {
 	jobs := []Job{
-		{noon, 5 * time.Minute}, {noon, 5 * time.Minute}, // one VM
-		{noon.Add(8 * time.Minute), time.Minute}, // the same one, still warm
+		{Queued: noon, Duration: 5 * time.Minute}, {Queued: noon, Duration: 5 * time.Minute}, // one VM
+		{Queued: noon.Add(8 * time.Minute), Duration: time.Minute}, // the same one, still warm
 	}
-	r, err := Run(settings, DefaultDelays, jobs)
+	r, err := Run(settings, queues, DefaultDelays, jobs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,12 +54,20 @@ func TestRandom(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			random := rand.New(rand.NewPCG(seed, 0))
-			s := policy.Settings{
-				Slots: 1 + random.IntN(4), MaxVMs: 1 + random.IntN(5), MaxVMHours: 5 + 100*random.Float64(),
-				IdleTimeout: time.Duration(1+random.IntN(10)) * time.Minute,
-				MaxAge:      time.Duration(20+random.IntN(300)) * time.Minute,
+			s := policy.Settings{MaxVMs: 1 + random.IntN(5), MaxVMHours: 5 + 100*random.Float64(), Profiles: map[string]policy.Profile{}}
+			var queues []policy.Queue
+			for i := range 1 + random.IntN(3) {
+				name := fmt.Sprint("profile-", i)
+				s.Profiles[name] = policy.Profile{
+					Slots:       1 + random.IntN(4),
+					IdleTimeout: time.Duration(1+random.IntN(10)) * time.Minute,
+					MaxAge:      time.Duration(20+random.IntN(300)) * time.Minute,
+				}
+				for range 1 + random.IntN(3) {
+					queues = append(queues, policy.Queue{Profile: name, Priority: random.IntN(3)})
+				}
 			}
-			w := &world{settings: s, delays: DefaultDelays, random: random, blocked: make([]time.Time, 1)}
+			w := newWorld(s, queues, DefaultDelays, random)
 			if seed%3 > 0 {
 				w.faults = faults{noCapacity: 0.3, noBoot: 0.1, lost: 0.01, breaks: 0.01}
 			}
@@ -66,15 +77,20 @@ func TestRandom(t *testing.T) {
 				if random.IntN(4) == 0 {
 					at = at.Add(time.Duration(random.IntN(3600)) * time.Second)
 				}
-				jobs = append(jobs, Job{at, time.Duration(1+random.IntN(900)) * time.Second})
+				jobs = append(jobs, Job{at, time.Duration(1+random.IntN(900)) * time.Second, random.IntN(len(queues))})
 			}
 			w.check = func(state policy.State, d policy.Decision) error { return broken(s, state, d) }
 			r, err := w.run(jobs)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(w.vms) > 0 || len(w.queue) > 0 || w.running > 0 || w.lost > 0 {
-				t.Errorf("left at the end: %d VMs, %d waiting and %d running jobs", len(w.vms), len(w.queue), w.running)
+			if len(w.vms) > 0 {
+				t.Errorf("%d VMs left at the end", len(w.vms))
+			}
+			for i, q := range w.queues {
+				if len(q.jobs) > 0 || q.running > 0 || q.lost > 0 {
+					t.Errorf("queue %d at the end: %d waiting, %d running and %d lost jobs", i, len(q.jobs), q.running, q.lost)
+				}
 			}
 			if len(r.Waits) < len(jobs) {
 				t.Errorf("%d of %d jobs got a runner", len(r.Waits), len(jobs))
@@ -100,9 +116,9 @@ func broken(s policy.Settings, state policy.State, d policy.Decision) error {
 			}
 		}
 		runners[v.Name] = len(v.Runners)
-		age := state.Now.Sub(v.Created)
+		age, maxAge := state.Now.Sub(v.Created), s.Profiles[v.Profile].MaxAge
 		for _, a := range d.Start {
-			if a.VM == v.Name && (v.Phase != policy.Ready || age >= s.MaxAge) {
+			if a.VM == v.Name && (v.Phase != policy.Ready || age >= maxAge || state.Queues[a.Queue].Profile != v.Profile) {
 				return fmt.Errorf("a runner for %s, which must not get one", v.Name)
 			}
 		}
@@ -112,16 +128,74 @@ func broken(s policy.Settings, state policy.State, d policy.Decision) error {
 			}
 		}
 		// The longest job takes 15 minutes, and a runner without a job may still get one.
-		if limit := s.MaxAge + 40*time.Minute; age > limit {
+		if limit := maxAge + 40*time.Minute; age > limit {
 			return fmt.Errorf("%s is %s old", v.Name, age)
 		}
 	}
 	for _, a := range d.Start {
-		if runners[a.VM]++; runners[a.VM] > s.Slots {
-			return fmt.Errorf("%d runners on %s", runners[a.VM], a.VM)
+		runners[a.VM]++
+		i := slices.IndexFunc(state.VMs, func(v policy.VM) bool { return v.Name == a.VM })
+		if n := runners[a.VM]; n > state.VMs[i].Slots {
+			return fmt.Errorf("%d runners on %s", n, a.VM)
+		}
+	}
+	for _, a := range d.Stop {
+		for _, v := range state.VMs {
+			if slices.ContainsFunc(v.Runners, func(r policy.Runner) bool { return r.Name == a.Runner && r.Busy }) {
+				return fmt.Errorf("runner %s is stopped with a job", a.Runner)
+			}
 		}
 	}
 	return nil
+}
+
+// TestSharing has two profiles that never have enough: 40 jobs of 10 minutes each, for one VM or for three.
+func TestSharing(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		vms      int
+		priority int // of the first queue
+		most     float64
+		least    float64 // share of the first queue in the jobs of the first two hours
+	}{
+		{"one VM in turn", 1, 0, 0.7, 0.3},
+		{"three VMs", 3, 0, 0.7, 0.3},
+		{"priority", 1, 1, 1, 0.99},
+		{"priority with three VMs", 3, 1, 1, 0.99},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			profile := policy.Profile{Slots: 1, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour}
+			s := policy.Settings{MaxVMs: test.vms, MaxVMHours: 1000, Profiles: map[string]policy.Profile{"a": profile, "b": profile}}
+			w := newWorld(s, []policy.Queue{{Profile: "a", Priority: test.priority}, {Profile: "b"}}, DefaultDelays, rand.New(rand.NewPCG(1, 2)))
+			var jobs []Job
+			for i := range 80 {
+				jobs = append(jobs, Job{noon, 10 * time.Minute, i % 2})
+			}
+			busy := [2]int{} // decisions
+			w.check = func(state policy.State, _ policy.Decision) error {
+				for _, v := range state.VMs {
+					for _, r := range v.Runners {
+						if r.Busy && r.Started.Before(noon.Add(2*time.Hour)) {
+							busy[r.Queue]++
+						}
+					}
+				}
+				return nil
+			}
+			r, err := w.run(jobs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Waits) != 80 {
+				t.Errorf("%d jobs ran", len(r.Waits))
+			}
+			share := float64(busy[0]) / float64(busy[0]+busy[1])
+			if share > test.most || share < test.least {
+				t.Errorf("the first queue had %.2f of the time, want %.2f to %.2f", share, test.least, test.most)
+			}
+			t.Logf("share %.2f, %d VMs", share, r.VMs)
+		})
+	}
 }
 
 func TestReadJobs(t *testing.T) {

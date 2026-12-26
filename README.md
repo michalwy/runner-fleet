@@ -3,7 +3,7 @@
 Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several jobs per VM, scale to zero.
 
 **Not yet tried with real VMs.** The first version is complete and tested against a pretended GitHub and a pretended Google Cloud. It
-serves one private repository.
+serves several private repositories of a personal account, which share the VMs and the limits.
 
 - [Setting up a fleet](docs/setup.md), and what is missing
 - [Watching it](docs/watching.md): status page, metrics, MCP server

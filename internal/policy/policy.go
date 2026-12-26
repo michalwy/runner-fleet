@@ -14,13 +14,21 @@ const (
 	StartTimeout = 5 * time.Minute
 	// RunnerTimeout is how long a waiting job protects a runner without a job. A healthy runner gets it within seconds.
 	RunnerTimeout = 5 * time.Minute
+	// TurnTime is how long the jobs of a profile without a VM wait until they take the only VM of another one with the same priority.
+	// A new VM costs a minute and a half, so taking turns must not be frequent.
+	TurnTime = 30 * time.Minute
 )
 
-// Settings are the part of the configuration that the decisions depend on.
+// Settings are the part of the configuration that the decisions depend on. The limits hold for all profiles together.
 type Settings struct {
-	Slots       int // runners on one VM
-	MaxVMs      int
-	MaxVMHours  float64 // in the last 24 hours
+	MaxVMs     int
+	MaxVMHours float64 // in the last 24 hours
+	Profiles   map[string]Profile
+}
+
+// Profile is one kind of VM. Profiles do not share VMs.
+type Profile struct {
+	Slots       int // runners on a new VM
 	IdleTimeout time.Duration
 	MaxAge      time.Duration
 }
@@ -28,13 +36,35 @@ type Settings struct {
 // State is everything that is known at one moment.
 type State struct {
 	Now    time.Time
-	Wanted int // runners that GitHub asks for: one for each job that is assigned to the scale set or running
-	Lost   int // of these, jobs whose runner is gone; GitHub notices that only after some minutes
+	Queues []Queue
 	VMs    []VM
 	// VMHours of the last 24 hours, of living and of deleted VMs.
 	VMHours float64
-	// Blocked says for each candidate of the profile until when it must be left alone.
-	Blocked []time.Time
+	// Candidates of all profiles. Those of one profile are tried in this order.
+	Candidates []Candidate
+}
+
+// Queue is where the jobs of one repository for one profile wait: a scale set.
+type Queue struct {
+	Repository string
+	Profile    string
+	Priority   int // the higher one goes first
+	Wanted     int // runners that GitHub asks for: one for each job that is assigned to the scale set or running
+	Lost       int // of these, jobs whose runner is gone; GitHub notices that only after some minutes
+	// Served is when the queue got its last runner or needed none. Of two queues with the same priority the older one goes first.
+	Served time.Time
+}
+
+// CandidateID finds a candidate in the configuration.
+type CandidateID struct {
+	Profile string
+	Index   int
+}
+
+// Candidate is one way to create a VM.
+type Candidate struct {
+	ID      CandidateID
+	Blocked time.Time // until then it must be left alone
 }
 
 // Phase is what a VM is going through.
@@ -51,34 +81,52 @@ const (
 // VM is one machine with its runners.
 type VM struct {
 	Name      string
+	Profile   string
+	Slots     int
 	Phase     Phase
 	Created   time.Time
 	IdleSince time.Time // since when it has had no job; without meaning while a runner is busy
 	Runners   []Runner  // ordered and not finished
 }
 
-// Runner takes exactly one job.
+// NoQueue is the queue of a runner whose repository or profile is not in the configuration any more.
+const NoQueue = -1
+
+// Runner takes exactly one job, from one queue.
 type Runner struct {
-	Started time.Time // ordered
-	Busy    bool
+	Name     string
+	Queue    int       // index in State.Queues
+	Started  time.Time // ordered
+	Busy     bool
+	Stopping bool // it is being taken back, but still has its slot
 }
 
-// Decision is what should happen now. The order of the fields is the order in which it was decided.
+// Decision is what should happen now.
 type Decision struct {
+	Stop   []Stop
 	Start  []Start
 	Create []Create
 	Delete []Delete
-	// Capacity is the number of jobs that GitHub may assign to the scale set. At a limit it is a brake: the other jobs wait
-	// at GitHub.
-	Capacity int
+	// Capacity is for each queue the number of jobs that GitHub may assign to it. At a limit it is a brake: the other jobs wait at
+	// GitHub.
+	Capacity []int
+	// Served tells for each queue that it got a runner now or needs none, so its State.Queues.Served becomes State.Now.
+	Served []bool
 }
 
-// Start a runner on a VM.
-type Start struct{ VM, Reason string }
+// Stop takes a runner back that nobody needs, because somebody else needs its slot.
+type Stop struct{ VM, Runner, Reason string }
 
-// Create a VM from a candidate of the profile.
+// Start a runner on a VM.
+type Start struct {
+	VM     string
+	Queue  int
+	Reason string
+}
+
+// Create a VM from a candidate.
 type Create struct {
-	Candidate int
+	Candidate CandidateID
 	Reason    string
 }
 
@@ -88,118 +136,292 @@ type Delete struct {
 	Failed     bool // the VM never worked, so its candidate should be left alone for a while
 }
 
-func (v *VM) busy() (n int) {
+// demand is what a queue needs at one moment.
+type demand struct {
+	missing int // jobs that need one more runner
+	waiting int // jobs that have not started, with or without a runner
+	surplus int // runners without a job that nobody needs
+}
+
+// demands compares what GitHub asks for with the runners that exist.
+func demands(now State) []demand {
+	all := make([]demand, len(now.Queues))
+	for i, q := range now.Queues {
+		alive, busy := 0, 0
+		for _, v := range now.VMs {
+			for _, r := range v.Runners {
+				if v.Phase != Deleting && r.Queue == i && !r.Stopping {
+					alive++
+					if r.Busy {
+						busy++
+					}
+				}
+			}
+		}
+		wanted := max(0, q.Wanted-q.Lost)
+		waiting := max(0, wanted-busy)
+		all[i] = demand{missing: max(0, wanted-alive), waiting: waiting, surplus: max(0, alive-busy-waiting)}
+	}
+	return all
+}
+
+// plan is a decision that is being made.
+type plan struct {
+	Decision
+	settings   Settings
+	now        State
+	demands    []demand
+	free       []int             // slots for each queue, for the reasons only
+	jobs       []int             // without a runner at the beginning, for the reasons only
+	underLimit bool              // new VMs are allowed today
+	room       int               // VMs that go anyway and whose place nobody has taken
+	coming     map[string]int    // slots of each profile that will be there soon
+	count      map[string]int    // VMs of each profile that stay or come
+	started    map[string]int    // runners for each VM
+	claimed    map[string]string // VMs that must make room, and for which profile
+	unserved   map[string]bool   // profiles with jobs for which nothing could be done
+	stopped    map[string]bool
+	turns      []int // jobs for which something was done
+}
+
+// Decide is the policy. The limits belong to all profiles together, so it looks at the whole fleet at once.
+func Decide(s Settings, now State) Decision {
+	p := plan{
+		settings: s, now: now, demands: demands(now), underLimit: now.VMHours < s.MaxVMHours,
+		coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
+		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
+	}
+	for _, v := range now.VMs {
+		if v.Phase == Deleting || p.leaves(v) {
+			p.room++
+			continue
+		}
+		p.count[v.Profile]++
+		if v.Phase == Starting {
+			p.coming[v.Profile] += v.Slots
+		}
+		for _, r := range v.Runners {
+			if r.Stopping && p.accepts(v) {
+				p.coming[v.Profile]++
+			}
+		}
+	}
+	for i, q := range now.Queues {
+		free := 0
+		for _, v := range now.VMs {
+			if v.Profile == q.Profile && p.accepts(v) {
+				free += max(0, v.Slots-len(v.Runners))
+			}
+		}
+		p.free, p.jobs = append(p.free, free), append(p.jobs, p.demands[i].missing)
+	}
+
+	// One job after the other, in the order in which they have a right to a slot.
+	missing := slices.Clone(p.jobs)
+	for {
+		q := p.first(missing)
+		if q < 0 {
+			break
+		}
+		if p.serve(q, missing) {
+			missing[q]--
+			p.turns[q]++
+			continue
+		}
+		p.unserved[now.Queues[q].Profile] = true
+		missing[q] = 0
+	}
+
+	for _, v := range now.VMs {
+		if p.started[v.Name] > 0 {
+			continue
+		}
+		if reason, failed := p.goes(v); reason != "" {
+			p.Delete = append(p.Delete, Delete{v.Name, reason, failed})
+		}
+	}
+	for i := range now.Queues {
+		p.Capacity = append(p.Capacity, p.capacity(i))
+		p.Served = append(p.Served, p.jobs[i] == 0 || slices.ContainsFunc(p.Start, func(a Start) bool { return a.Queue == i }))
+	}
+	return p.Decision
+}
+
+// first finds the queue whose job is next: by priority, then in turn, then the one that has waited longest.
+func (p *plan) first(missing []int) int {
+	best := -1
+	for i, q := range p.now.Queues {
+		if missing[i] == 0 {
+			continue
+		}
+		if best < 0 || cmp.Or(
+			cmp.Compare(p.now.Queues[best].Priority, q.Priority),
+			cmp.Compare(p.turns[i], p.turns[best]),
+			q.Served.Compare(p.now.Queues[best].Served),
+		) < 0 {
+			best = i
+		}
+	}
+	return best
+}
+
+// serve does what is possible for one job, or finds that something is already on its way. It returns false if nothing is.
+func (p *plan) serve(q int, missing []int) bool {
+	profile := p.now.Queues[q].Profile
+	slots := p.settings.Profiles[profile].Slots
+	if v := p.fullest(profile); v != "" {
+		p.started[v]++
+		p.Start = append(p.Start, Start{v, q, p.reason(q)})
+		return true
+	}
+	if p.coming[profile] > 0 {
+		p.coming[profile]--
+		return true
+	}
+	if p.takeBack(q) {
+		return true
+	}
+	candidate := slices.IndexFunc(p.now.Candidates, func(c Candidate) bool {
+		return c.ID.Profile == profile && !p.now.Now.Before(c.Blocked)
+	})
+	if !p.underLimit || candidate < 0 {
+		return false
+	}
+	switch {
+	case len(p.now.VMs)+len(p.Create) < p.settings.MaxVMs:
+		p.Create = append(p.Create, Create{p.now.Candidates[candidate].ID, p.reason(q)})
+	case p.room > 0:
+		p.room-- // a VM is going; the new one comes when it is gone
+	case !p.claim(q, missing):
+		return false
+	}
+	p.count[profile]++
+	p.coming[profile] += slots - 1
+	return true
+}
+
+func (p *plan) reason(q int) string {
+	return fmt.Sprintf("%s: %d jobs without a runner, %d free slots", p.now.Queues[q].Repository, p.jobs[q], p.free[q])
+}
+
+// fullest finds the VM for one more runner. The others can empty and go.
+func (p *plan) fullest(profile string) string {
+	best := -1
+	for i, v := range p.now.VMs {
+		if v.Profile != profile || !p.accepts(v) || p.claimed[v.Name] != "" || len(v.Runners)+p.started[v.Name] >= v.Slots {
+			continue
+		}
+		if best < 0 || p.fuller(v, p.now.VMs[best]) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	return p.now.VMs[best].Name
+}
+
+func (p *plan) fuller(a, b VM) bool {
+	return cmp.Or(
+		cmp.Compare(len(b.Runners)+p.started[b.Name], len(a.Runners)+p.started[a.Name]),
+		a.Created.Compare(b.Created),
+		cmp.Compare(a.Name, b.Name),
+	) < 0
+}
+
+// takeBack frees the slot of a runner that waits for a job which does not exist any more.
+func (p *plan) takeBack(q int) bool {
+	for _, v := range p.now.VMs {
+		if v.Profile != p.now.Queues[q].Profile || !p.accepts(v) || p.claimed[v.Name] != "" {
+			continue
+		}
+		for _, r := range v.Runners {
+			if r.Busy || r.Stopping || p.stopped[r.Name] || r.Queue != NoQueue && p.demands[r.Queue].surplus == 0 {
+				continue
+			}
+			if r.Queue != NoQueue {
+				p.demands[r.Queue].surplus--
+			}
+			p.stopped[r.Name] = true
+			p.Stop = append(p.Stop, Stop{v.Name, r.Name, "nobody needs it, and " + p.reason(q)})
+			return true
+		}
+	}
+	return false
+}
+
+// claim chooses a VM of another profile that must make room at max_vms. It gets no new runner, and goes when its jobs are done. The
+// choice is made anew each time: always the VM with the fewest jobs, so it has fewer and fewer.
+func (p *plan) claim(q int, missing []int) bool {
+	own := p.now.Queues[q]
+	best := -1
+	for i, v := range p.now.VMs {
+		if v.Profile == own.Profile || !p.accepts(v) || p.claimed[v.Name] != "" || p.started[v.Name] > 0 {
+			continue
+		}
+		if p.unserved[v.Profile] || !p.mayTake(own, v.Profile, missing) { // jobs that go first need it
+			continue
+		}
+		if best < 0 || cmp.Or(
+			cmp.Compare(p.occupied(v), p.occupied(p.now.VMs[best])),
+			v.Created.Compare(p.now.VMs[best].Created),
+			cmp.Compare(v.Name, p.now.VMs[best].Name),
+		) < 0 {
+			best = i
+		}
+	}
+	if best < 0 {
+		return false
+	}
+	v := p.now.VMs[best]
+	p.claimed[v.Name] = own.Profile
+	p.count[v.Profile]--
+	return true
+}
+
+// mayTake tells whether a queue has a right to a VM of another profile: if its priority is higher than that of all jobs
+// that wait there, or else if its own profile has at least two fewer, or none for a long time. Without that, two profiles would take the
+// same VM away from each other again and again.
+func (p *plan) mayTake(own Queue, profile string, missing []int) bool {
+	higher := true
+	for i, q := range p.now.Queues {
+		if q.Profile == profile && missing[i] > 0 && q.Priority >= own.Priority {
+			higher = false
+		}
+	}
+	mine := p.count[own.Profile]
+	return higher || p.count[profile] >= mine+2 || mine == 0 && p.now.Now.Sub(own.Served) >= TurnTime
+}
+
+// accepts tells whether a VM may get another runner, if it has room.
+func (p *plan) accepts(v VM) bool {
+	profile, known := p.settings.Profiles[v.Profile]
+	return known && v.Phase == Ready && p.now.Now.Sub(v.Created) < profile.MaxAge
+}
+
+// occupied counts the runners that have a job or are about to get one.
+func (p *plan) occupied(v VM) (n int) {
 	for _, r := range v.Runners {
-		if r.Busy {
+		soon := r.Queue != NoQueue && !r.Stopping && p.demands[r.Queue].waiting > 0 && p.now.Now.Sub(r.Started) < RunnerTimeout
+		if r.Busy || soon {
 			n++
 		}
 	}
 	return n
 }
 
-// Decide is the policy.
-func Decide(s Settings, now State) Decision {
-	var d Decision
-	alive, busy, startingSlots := 0, 0, 0
-	for _, v := range now.VMs {
-		if v.Phase == Deleting {
-			continue
-		}
-		alive += len(v.Runners)
-		busy += v.busy()
-		if v.Phase == Starting && now.Now.Sub(v.Created) < StartTimeout {
-			startingSlots += s.Slots
-		}
-	}
-	wanted := max(0, now.Wanted-now.Lost)
-	missing := max(0, wanted-alive)
-	waiting := max(0, wanted-busy)
-
-	// Place each missing runner on the fullest VM with room, so that the others can empty and go.
-	started := map[string]int{}
-	free := 0
-	for _, v := range now.VMs {
-		if s.accepts(now.Now, v) {
-			free += max(0, s.Slots-len(v.Runners))
-		}
-	}
-	jobs := missing
-	for ; missing > 0; missing-- {
-		best := -1
-		for i, v := range now.VMs {
-			if !s.accepts(now.Now, v) || len(v.Runners)+started[v.Name] >= s.Slots {
-				continue
-			}
-			if best < 0 || fuller(v, now.VMs[best], started) {
-				best = i
-			}
-		}
-		if best < 0 {
-			break
-		}
-		name := now.VMs[best].Name
-		started[name]++
-		d.Start = append(d.Start, Start{name, fmt.Sprintf("%d jobs without a runner, %d free slots", jobs, free)})
-	}
-
-	// Create VMs for what neither a free slot nor a starting VM will serve.
-	underLimit := now.VMHours < s.MaxVMHours
-	if rest := missing - startingSlots; rest > 0 && underLimit {
-		candidate := slices.IndexFunc(now.Blocked, func(until time.Time) bool { return !now.Now.Before(until) })
-		n := min((rest+s.Slots-1)/s.Slots, s.MaxVMs-len(now.VMs))
-		for range n {
-			if candidate < 0 {
-				break
-			}
-			d.Create = append(d.Create, Create{candidate, fmt.Sprintf(
-				"%d jobs without a runner, %d free slots, %d slots starting", jobs, free, startingSlots)})
-		}
-	}
-
-	for _, v := range now.VMs {
-		if started[v.Name] > 0 {
-			continue
-		}
-		if reason, failed := s.goes(now.Now, v, waiting > 0); reason != "" {
-			d.Delete = append(d.Delete, Delete{v.Name, reason, failed})
-		}
-	}
-
-	if underLimit {
-		d.Capacity = s.MaxVMs * s.Slots
-	} else {
-		for _, v := range now.VMs {
-			switch {
-			case v.Phase == Starting || s.accepts(now.Now, v):
-				d.Capacity += s.Slots
-			case v.Phase != Deleting:
-				d.Capacity += len(v.Runners)
-			}
-		}
-	}
-	d.Capacity += now.Lost // GitHub still counts them
-	return d
-}
-
-// accepts tells whether a VM may get another runner, if it has room.
-func (s Settings) accepts(now time.Time, v VM) bool {
-	return v.Phase == Ready && now.Sub(v.Created) < s.MaxAge
-}
-
-func fuller(a, b VM, started map[string]int) bool {
-	return cmp.Or(
-		cmp.Compare(len(b.Runners)+started[b.Name], len(a.Runners)+started[a.Name]),
-		a.Created.Compare(b.Created),
-		cmp.Compare(a.Name, b.Name),
-	) < 0
+// leaves tells whether a VM is deleted now, whatever the jobs need.
+func (p *plan) leaves(v VM) bool {
+	reason, _ := p.goes(v)
+	return reason != "" && !p.accepts(v)
 }
 
 // goes says why a VM should be deleted, or nothing. A VM with a job always stays.
-func (s Settings) goes(now time.Time, v VM, jobsWait bool) (reason string, failed bool) {
-	if v.Phase == Deleting || v.busy() > 0 {
+func (p *plan) goes(v VM) (reason string, failed bool) {
+	if v.Phase == Deleting || slices.ContainsFunc(v.Runners, func(r Runner) bool { return r.Busy }) {
 		return "", false
 	}
-	age := now.Sub(v.Created)
+	age := p.now.Now.Sub(v.Created)
 	switch v.Phase {
 	case Starting:
 		if age >= StartTimeout {
@@ -209,16 +431,44 @@ func (s Settings) goes(now time.Time, v VM, jobsWait bool) (reason string, faile
 	case Broken:
 		return "broken", true
 	}
-	if jobsWait && slices.ContainsFunc(v.Runners, func(r Runner) bool { return now.Sub(r.Started) < RunnerTimeout }) {
-		return "", false // one of its runners is about to get a job
+	if p.occupied(v) > 0 {
+		return "", false
 	}
-	if age >= s.MaxAge {
-		return fmt.Sprintf("older than %s", s.MaxAge), false
-	}
-	if now.Sub(v.IdleSince) >= s.IdleTimeout {
-		return fmt.Sprintf("no job for %s", s.IdleTimeout), false
+	profile, known := p.settings.Profiles[v.Profile]
+	switch {
+	case !known:
+		return fmt.Sprintf("there is no profile %s any more", v.Profile), false
+	case age >= profile.MaxAge:
+		return fmt.Sprintf("older than %s", profile.MaxAge), false
+	case p.claimed[v.Name] != "":
+		return fmt.Sprintf("at max_vms, and jobs wait for a VM of %s", p.claimed[v.Name]), false
+	case p.now.Now.Sub(v.IdleSince) >= profile.IdleTimeout:
+		return fmt.Sprintf("no job for %s", profile.IdleTimeout), false
 	}
 	return "", false
+}
+
+func (p *plan) capacity(q int) int {
+	queue := p.now.Queues[q]
+	n := queue.Lost // GitHub still counts them
+	if p.underLimit {
+		return n + p.settings.MaxVMs*p.settings.Profiles[queue.Profile].Slots
+	}
+	// Only what exists is used: the runners of the queue, and the slots that are free for everybody.
+	for _, v := range p.now.VMs {
+		if v.Phase == Deleting {
+			continue
+		}
+		for _, r := range v.Runners {
+			if r.Queue == q && !r.Stopping {
+				n++
+			}
+		}
+		if v.Profile == queue.Profile && (v.Phase == Starting || p.accepts(v)) {
+			n += max(0, v.Slots-len(v.Runners))
+		}
+	}
+	return n
 }
 
 // Span is the life of one VM. Until is zero while it lives.

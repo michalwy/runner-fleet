@@ -34,6 +34,7 @@ type fleet struct {
 
 	mu       sync.Mutex
 	last     *controller.Controller
+	ends     []error     // of all controllers
 	noBoot   func() bool // the agent of a new VM never starts
 	badStart func() bool // a container ends at once
 }
@@ -42,14 +43,23 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	f := &fleet{
 		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
 		settings: controller.Settings{
-			Fleet: "example", GitHubURL: "https://github.com", Repository: "example/app", Profile: "fleet", Limits: cloud.JobLimits{Memory: 6 << 30},
-			Policy: policy.Settings{Slots: 2, MaxVMs: 4, MaxVMHours: 100, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
-			Machines: []cloud.Machine{
-				{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
-				{Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
+			Fleet: "example", GitHubURL: "https://github.com",
+			Policy: policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{
+				"fleet":   {Slots: 2, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
+				"release": {Slots: 1, IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour},
+			}},
+			Profiles: map[string]controller.Profile{
+				"fleet": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
+					{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
+					{Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
+				}},
+				"release": {Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
+					{Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"},
+				}},
 			},
 		},
 	}
+	f.serve("example/app", 0, "fleet")
 	if os.Getenv("RUNNER_FLEET_TEST_LOG") != "" {
 		f.log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
@@ -73,6 +83,28 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	return f
 }
 
+// serve adds a repository to the configuration.
+func (f *fleet) serve(name string, priority int, profiles ...string) {
+	at := github.Address{Web: f.world.URL, API: f.world.URL + "/api/v3"}
+	f.settings.Repositories = append(f.settings.Repositories, controller.Repository{
+		Name: name, Profiles: profiles, Priority: priority,
+		Open: func(ctx context.Context) (controller.Source, error) {
+			repo, err := github.Open(ctx, at, github.App{ID: 1, Key: pretend.AppKey()}, name, f.world.Client, f.log)
+			if err != nil {
+				return nil, err
+			}
+			return controller.GitHub(repo), nil
+		},
+	})
+}
+
+// profile changes a profile.
+func (f *fleet) profile(name string, change func(*policy.Profile)) {
+	p := f.settings.Policy.Profiles[name]
+	change(&p)
+	f.settings.Policy.Profiles[name] = p
+}
+
 // start runs a controller until the returned function stops it. The function returns what Run returned.
 func (f *fleet) start() (stop func() error) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -83,25 +115,23 @@ func (f *fleet) start() (stop func() error) {
 	return stop
 }
 
+func (f *fleet) provider() *google.Google {
+	return google.New(google.Settings{
+		Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c"},
+	}, f.world.URL+"/compute/v1", f.world.Client, f.world.Tokens())
+}
+
 func (f *fleet) run(ctx context.Context) error {
-	w := f.world
 	var err error
 	for ctx.Err() == nil { // the program ends with an error, and whoever runs it starts it again
-		var repo *github.Repository
-		at := github.Address{Web: w.URL, API: w.URL + "/api/v3"}
-		if repo, err = github.Open(ctx, at, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", w.Client, f.log); err == nil {
-			var set *github.ScaleSet
-			if set, err = repo.ScaleSet(ctx, "fleet"); err == nil {
-				provider := google.New(google.Settings{
-					Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c"},
-				}, w.URL+"/compute/v1", w.Client, w.Tokens())
-				c := controller.New(f.settings, provider, repo, set, f.log)
-				f.mu.Lock()
-				f.last = c
-				f.mu.Unlock()
-				err = c.Run(ctx)
-			}
-		}
+		c := controller.New(f.settings, f.provider(), f.log)
+		f.mu.Lock()
+		f.last = c
+		f.mu.Unlock()
+		err = c.Run(ctx)
+		f.mu.Lock()
+		f.ends = append(f.ends, err)
+		f.mu.Unlock()
 		if err == nil || errors.Is(err, controller.ErrPublic) {
 			return err
 		}
@@ -277,15 +307,15 @@ func TestRunnersThatEndAtOnce(t *testing.T) {
 func TestPublicRepository(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFleet(t, nil)
-		f.world.GitHub.Private = false
+		f.world.GitHub.SetPublic("example/app", true)
 		if err := f.run(t.Context()); !errors.Is(err, controller.ErrPublic) {
 			t.Fatalf("at the start: %v", err)
 		}
-		f.world.GitHub.Private = true
+		f.world.GitHub.SetPublic("example/app", false)
 		f.start()
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		f.world.GitHub.Private = false
+		f.world.GitHub.SetPublic("example/app", true)
 		time.Sleep(time.Hour)
 		f.queue(1, time.Minute)
 		time.Sleep(time.Hour)
@@ -293,7 +323,7 @@ func TestPublicRepository(t *testing.T) {
 			t.Errorf("%d VMs for a public repository", n)
 		}
 		synctest.Wait()
-		f.world.GitHub.Private = true
+		f.world.GitHub.SetPublic("example/app", false)
 		f.succeeded(f.check(1, 2*time.Hour))
 	})
 }
@@ -367,9 +397,19 @@ func randomStory(t *testing.T, seed uint64) {
 		}
 		return []pretend.Trouble{pretend.Refused, pretend.AnswerLost}[number(2)]
 	})
-	f.settings.Policy.Slots = 1 + number(3)
 	f.settings.Policy.MaxVMs = 1 + number(4)
-	f.settings.Policy.MaxAge = time.Duration(20+number(100)) * time.Minute
+	for name := range f.settings.Policy.Profiles {
+		f.profile(name, func(p *policy.Profile) {
+			p.Slots = 1 + number(3)
+			p.MaxAge = time.Duration(20+number(100)) * time.Minute
+		})
+	}
+	labels := map[string][]string{"example/app": {"fleet"}}
+	if seed%2 > 0 {
+		f.serve("example/api", number(2), "fleet", "release")
+		f.serve("example/web", number(2), "release")
+		labels["example/api"], labels["example/web"] = []string{"fleet", "release"}, []string{"release"}
+	}
 	f.world.Google.Full = func(string, string, bool) bool { return chance(0.2) }
 	f.noBoot = func() bool { return chance(0.1) }
 	f.badStart = func() bool { return chance(0.05) }
@@ -383,7 +423,11 @@ func randomStory(t *testing.T, seed uint64) {
 		case 0, 1:
 			n := 1 + number(5)
 			jobs += n
-			f.queue(n, time.Duration(10+number(900))*time.Second)
+			for i := range n {
+				repo := f.settings.Repositories[number(len(f.settings.Repositories))].Name
+				label := labels[repo][number(len(labels[repo]))]
+				f.world.GitHub.QueueIn(repo, fmt.Sprintf("job-%d-%d", jobs, i), label, time.Duration(10+number(900))*time.Second)
+			}
 		case 2:
 			_ = stop()
 			time.Sleep(time.Duration(number(200)) * time.Second)

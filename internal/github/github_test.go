@@ -127,7 +127,7 @@ func TestPrivate(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, private := range []bool{true, false} {
-			w.GitHub.Private = private
+			w.GitHub.SetPublic("example/app", !private)
 			if got, err := r.IsPrivate(t.Context()); err != nil || got != private {
 				t.Errorf("got %v, %v, want %v", got, err, private)
 			}

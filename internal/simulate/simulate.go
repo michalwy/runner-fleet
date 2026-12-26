@@ -4,6 +4,7 @@ package simulate
 import (
 	"container/heap"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -15,6 +16,7 @@ import (
 type Job struct {
 	Queued   time.Time
 	Duration time.Duration
+	Queue    int // where it waits, an index in the queues of the replay
 }
 
 // Delays are how long the cloud and GitHub take.
@@ -66,14 +68,20 @@ type world struct {
 	now     time.Time
 	events  events
 	order   int
-	queue   []Job
-	running int
-	lost    int
+	queues  []*queue
 	vms     []*vm
 	spans   []policy.Span
-	blocked []time.Time
+	ways    []policy.Candidate
+	runners int // ordered so far
 	ticking bool
 	result  Result
+}
+
+type queue struct {
+	policy.Queue
+	jobs    []Job
+	running int
+	lost    int
 }
 
 type vm struct {
@@ -89,16 +97,26 @@ type runner struct {
 	job   Job
 }
 
-// Run replays the jobs.
-func Run(s policy.Settings, d Delays, jobs []Job) (Result, error) {
-	w := &world{settings: s, delays: d, random: rand.New(rand.NewPCG(1, 2)), blocked: make([]time.Time, 1)}
-	return w.run(jobs)
+// Run replays the jobs of some queues, which share the limits. Every profile has one candidate.
+func Run(s policy.Settings, queues []policy.Queue, d Delays, jobs []Job) (Result, error) {
+	return newWorld(s, queues, d, rand.New(rand.NewPCG(1, 2))).run(jobs)
+}
+
+func newWorld(s policy.Settings, queues []policy.Queue, d Delays, random *rand.Rand) *world {
+	w := &world{settings: s, delays: d, random: random}
+	for _, q := range queues {
+		w.queues = append(w.queues, &queue{Queue: q})
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
+		w.ways = append(w.ways, policy.Candidate{ID: policy.CandidateID{Profile: name}})
+	}
+	return w
 }
 
 func (w *world) run(jobs []Job) (Result, error) {
 	w.result.Jobs = len(jobs)
 	for _, j := range jobs {
-		w.at(j.Queued, func() { w.queue = append(w.queue, j) })
+		w.at(j.Queued, func() { q := w.queues[j.Queue]; q.jobs = append(q.jobs, j) })
 	}
 	for len(w.events) > 0 {
 		e := heap.Pop(&w.events).(event)
@@ -117,9 +135,12 @@ func (w *world) run(jobs []Job) (Result, error) {
 
 func (w *world) decide() error {
 	w.match()
-	state := policy.State{
-		Now: w.now, Wanted: len(w.queue) + w.running + w.lost, Lost: w.lost,
-		VMHours: policy.Hours(w.spans, w.now), Blocked: w.blocked,
+	state := policy.State{Now: w.now, VMHours: policy.Hours(w.spans, w.now), Candidates: w.ways}
+	waiting := 0
+	for _, q := range w.queues {
+		q.Wanted, q.Lost = len(q.jobs)+q.running+q.lost, q.lost
+		state.Queues = append(state.Queues, q.Queue)
+		waiting += len(q.jobs)
 	}
 	for _, v := range w.vms {
 		p := v.VM
@@ -134,8 +155,17 @@ func (w *world) decide() error {
 			return err
 		}
 	}
+	for i, served := range d.Served {
+		if served {
+			w.queues[i].Served = w.now
+		}
+	}
+	for _, a := range d.Stop {
+		v := w.find(a.VM)
+		v.runners = slices.DeleteFunc(v.runners, func(r *runner) bool { return r.Name == a.Runner })
+	}
 	for _, a := range d.Start {
-		w.start(w.find(a.VM))
+		w.start(w.find(a.VM), a.Queue)
 	}
 	for _, a := range d.Create {
 		w.create(a.Candidate)
@@ -144,13 +174,13 @@ func (w *world) decide() error {
 		v := w.find(a.VM)
 		v.Phase, v.runners = policy.Deleting, nil
 		if a.Failed {
-			w.blocked[0] = w.now.Add(time.Minute)
+			w.block(v.Profile)
 		}
 		w.after(w.delays.Delete, func() { w.remove(v) })
 	}
 	w.result.MostVMs = max(w.result.MostVMs, len(w.vms))
 	w.forgetOldSpans()
-	if !w.ticking && (len(w.vms) > 0 || len(w.queue) > 0) {
+	if !w.ticking && (len(w.vms) > 0 || waiting > 0) {
 		w.ticking = true
 		w.after(tick, func() { w.ticking = false })
 	}
@@ -163,14 +193,22 @@ func (w *world) find(name string) *vm {
 
 func (w *world) chance(p float64) bool { return p > 0 && w.random.Float64() < p }
 
-func (w *world) create(candidate int) {
+func (w *world) block(profile string) {
+	i := slices.IndexFunc(w.ways, func(c policy.Candidate) bool { return c.ID.Profile == profile })
+	w.ways[i].Blocked = w.now.Add(time.Minute)
+}
+
+func (w *world) create(candidate policy.CandidateID) {
 	if w.chance(w.faults.noCapacity) {
-		w.blocked[candidate] = w.now.Add(time.Minute)
+		w.block(candidate.Profile)
 		return
 	}
 	w.result.VMs++
 	w.spans = append(w.spans, policy.Span{From: w.now})
-	v := &vm{span: len(w.spans) - 1, VM: policy.VM{Name: fmt.Sprintf("vm-%06d", w.result.VMs), Created: w.now}}
+	v := &vm{span: len(w.spans) - 1, VM: policy.VM{
+		Name: fmt.Sprintf("vm-%06d", w.result.VMs), Created: w.now,
+		Profile: candidate.Profile, Slots: w.settings.Profiles[candidate.Profile].Slots,
+	}}
 	w.vms = append(w.vms, v)
 	if !w.chance(w.faults.noBoot) {
 		w.after(w.delays.Boot, func() {
@@ -199,10 +237,11 @@ func (w *world) mishap(v *vm) {
 	for _, r := range v.runners {
 		if r.Busy {
 			// GitHub believes for 10 minutes that the job still runs. Then somebody repeats it.
-			w.running--
-			w.lost++
+			q := w.queues[r.Queue]
+			q.running--
+			q.lost++
 			job := Job{Queued: w.now.Add(10 * time.Minute), Duration: r.job.Duration}
-			w.at(job.Queued, func() { w.lost--; w.queue = append(w.queue, job) })
+			w.at(job.Queued, func() { q.lost--; q.jobs = append(q.jobs, job) })
 		}
 	}
 	w.remove(v)
@@ -225,8 +264,9 @@ func (w *world) forgetOldSpans() {
 	}
 }
 
-func (w *world) start(v *vm) {
-	r := &runner{Runner: policy.Runner{Started: w.now}}
+func (w *world) start(v *vm, queue int) {
+	w.runners++
+	r := &runner{Runner: policy.Runner{Name: fmt.Sprint(w.runners), Queue: queue, Started: w.now}}
 	v.runners = append(v.runners, r)
 	w.after(w.delays.Runner, func() { r.ready = true })
 }
@@ -235,14 +275,12 @@ func (w *world) start(v *vm) {
 func (w *world) match() {
 	for _, v := range w.vms {
 		for _, r := range v.runners {
-			if len(w.queue) == 0 {
-				return
-			}
-			if !r.ready || r.Busy {
+			q := w.queues[r.Queue]
+			if len(q.jobs) == 0 || !r.ready || r.Busy {
 				continue
 			}
-			r.job, r.Busy, w.queue = w.queue[0], true, w.queue[1:]
-			w.running++
+			r.job, r.Busy, q.jobs = q.jobs[0], true, q.jobs[1:]
+			q.running++
 			w.result.Waits = append(w.result.Waits, w.now.Sub(r.job.Queued))
 			w.after(r.job.Duration, func() { w.finish(v, r) })
 		}
@@ -253,7 +291,7 @@ func (w *world) finish(v *vm, r *runner) {
 	if v.gone {
 		return
 	}
-	w.running--
+	w.queues[r.Queue].running--
 	w.result.JobTime += r.job.Duration
 	v.runners = slices.DeleteFunc(v.runners, func(o *runner) bool { return o == r })
 	if !slices.ContainsFunc(v.runners, func(o *runner) bool { return o.Busy }) {

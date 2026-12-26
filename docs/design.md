@@ -79,9 +79,19 @@ GitHub hands jobs only to runners that are registered; it does not create machin
 GitHub gives a job to a runner at any moment, so "this runner is idle" may be wrong a second later. Before the controller deletes
 a VM it therefore **removes the VM's runners from GitHub**, which GitHub refuses for a runner with a job. Only then the VM goes.
 
-GitHub allows one listener for each scale set. That is also the lock between two controllers: the second one waits and does not
-even look at the VMs. A controller that loses its session to another one ends with an error and has to be started again, because
-what it knows is old. *To verify:* how long GitHub keeps the session of a controller that crashed; until then the next one waits.
+GitHub allows one listener for each scale set. That is also the lock between two controllers:
+
+- A controller starts only when nobody else has **any** of its scale sets. If somebody has one, it gives the others back, waits some
+  seconds and tries again. Until then it does not even look at the VMs. It asks for the first scale set of the configuration alone
+  and for the others after that, so of two controllers that start together one is clearly first.
+- A scale set that fails for another reason must not stop the whole fleet. After 4 minutes the controller starts without it and keeps
+  trying. If the GitHub App is not installed for a repository, or if it is public, nobody waits for it.
+- If somebody else has a scale set later, the controller ends with an error and has to be started again, because what it knows is old. As
+  long as it has another session, it first waits 2 minutes: it may be its own session that GitHub has not closed yet. This is shorter
+  than the 4 minutes above, so there are never two at work.
+- While a scale set has no session, its last number is old. Its runners stay, but it gets no new ones.
+
+*To verify:* how long GitHub keeps the session of a controller that crashed; until then the next one waits.
 
 A number that is too high would create VMs for nothing, again and again. If GitHub still wants runners but has sent no news for 10
 minutes, the controller opens a new session, which starts with fresh numbers.
@@ -109,7 +119,7 @@ On every change, and at least every 15 seconds:
    the others can empty and go.
 2. **Create.** If waiting jobs exceed the free slots plus the slots of VMs that are starting, create VMs, up to `max_vms`.
 3. **Share.** If there are more jobs than slots, the repository with the higher `priority` goes first, then the one that has
-   waited longest.
+   waited longest since its last runner. All decisions for jobs are made in this order, one job after the other.
 4. **Drain.** A VM older than `max_age` gets no new job.
 5. **Delete.** A VM without a job for `idle_timeout` is deleted. It is not stopped: a stopped VM started no faster in our
    test, and its disk costs money. A drained VM goes as soon as its last job is done, a VM whose agent has not reported within
@@ -132,6 +142,27 @@ use all CPUs that are free.
 over the network are slow at that. With `docker_memory` the images and containers of a job's own Docker live in memory instead, up to
 that size. It is a part of the job's memory limit, so `job_memory` must be large enough for both. When it is full, the job gets "no
 space left on device". The checkout and everything else outside of Docker stay on the disk.
+
+### Sharing between repositories and profiles
+
+A runner belongs to one scale set, so it takes jobs of one repository only. Slots belong to everybody who uses the profile. VMs
+belong to a profile, and `max_vms` to the whole fleet. From that follow three cases that need a rule:
+
+- **A runner that nobody needs any more**, for example because its job was cancelled, keeps its slot. If a job of another repository
+  needs that slot, the controller takes the runner back. GitHub refuses if it has just got a job, and then it stays.
+- **At `max_vms`, a job needs a VM of a profile that has none free.** Then a VM of another profile makes room: the one with the fewest
+  jobs gets no new runner and goes when it is empty. That is allowed only
+  - if no jobs wait for that other profile, or only such with a lower priority, or
+  - if the other profile has at least two VMs more, or
+  - if the job's own profile has no VM at all and it has waited for 30 minutes.
+
+  So with the same priority two profiles divide the VMs evenly and then leave each other alone. Only with fewer VMs than profiles do they
+  take turns, and the 30 minutes keep that rare, because every change costs a start.
+- **A repository or a profile that is not in the configuration any more.** Its runners finish their jobs. A VM of an unknown profile gets no
+  new runner and goes when it is empty.
+
+A repository with a low priority can wait for as long as others have enough jobs. That is what the priority says; whoever does not want
+it leaves the priority out.
 
 ### Where to create a VM
 
@@ -201,8 +232,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ## 5. Configuration
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
-their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: one repository with one
-profile, and not yet `max_retries`, `priority`, `variants` and `choices`. What it does not understand, it refuses. This is the goal:
+their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: not yet `max_retries`, `variants`
+and `choices`. What it does not understand, it refuses. This is the goal:
 
 ```yaml
 fleet: example
@@ -361,7 +392,8 @@ second provider.
   production keys should run in such a profile or elsewhere.
 - **Switching a variant is the only thing that the status page can change.** The worst that somebody can do with it is to choose
   another variant from the configuration, within the same limits. It is off until access to it is configured (section 8).
-- **Public repositories are refused** at the start and checked again every hour. If one becomes public, its scale sets are paused.
+- **Public repositories are refused** at the start and checked again every hour. If one becomes public, its scale sets are paused, and the
+  other repositories go on. A repository that is public from the start gets no scale set. If all are public, the controller ends.
 
 ## 8. Operation
 

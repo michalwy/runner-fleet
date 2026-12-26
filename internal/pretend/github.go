@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"time"
@@ -23,14 +24,14 @@ const (
 	sessionTime   = 2 * time.Minute // a guess: how long a session without a poll stays
 )
 
-// GitHub pretends to be the REST API, the scale set service and the place where runners fetch their jobs. It has one repository,
-// example/app.
+// GitHub pretends to be the REST API, the scale set service and the place where runners fetch their jobs. The App is installed for
+// example/app, example/api and example/web.
 type GitHub struct {
-	URL     string // where it is served
-	Private bool
-	Mute    bool // no news about jobs any more, as if messages got lost
+	URL  string // where it is served
+	Mute bool   // no news about jobs any more, as if messages got lost
 
 	state
+	public  map[string]bool // repositories
 	last    int64
 	sets    map[int64]*set
 	runners map[int64]*ghRunner
@@ -39,6 +40,7 @@ type GitHub struct {
 
 type set struct {
 	id       int64
+	repo     string
 	name     string
 	session  string
 	polled   time.Time
@@ -59,6 +61,7 @@ type ghRunner struct {
 
 // Job is one job of a workflow.
 type Job struct {
+	Repo     string
 	Name     string
 	Label    string
 	Duration time.Duration
@@ -72,18 +75,33 @@ type Job struct {
 	tries    int
 }
 
+// in tells whether the job waits in a scale set.
+func (j *Job) in(s *set) bool { return j.Repo == s.repo && j.Label == s.name }
+
 // NewGitHub returns one without scale sets and jobs. It must get its URL before the first request.
 func NewGitHub() *GitHub {
-	return &GitHub{Private: true, last: 100, sets: map[int64]*set{}, runners: map[int64]*ghRunner{}}
+	return &GitHub{public: map[string]bool{}, last: 100, sets: map[int64]*set{}, runners: map[int64]*ghRunner{}}
 }
 
 func (g *GitHub) id() int64 { g.last++; return g.last }
 
-// Queue adds a job that waits for a runner with the label.
-func (g *GitHub) Queue(name, label string, duration time.Duration) *Job {
+// SetPublic lets everybody see a repository, or not any more.
+func (g *GitHub) SetPublic(repo string, public bool) {
 	g.Lock()
 	defer g.Unlock()
-	j := &Job{Name: name, Label: label, Duration: duration, Queued: time.Now(), Status: "queued"}
+	g.public[repo] = public
+}
+
+// Queue adds a job of example/app that waits for a runner with the label.
+func (g *GitHub) Queue(name, label string, duration time.Duration) *Job {
+	return g.QueueIn("example/app", name, label, duration)
+}
+
+// QueueIn adds a job of any repository.
+func (g *GitHub) QueueIn(repo, name, label string, duration time.Duration) *Job {
+	g.Lock()
+	defer g.Unlock()
+	j := &Job{Repo: repo, Name: name, Label: label, Duration: duration, Queued: time.Now(), Status: "queued"}
 	g.jobs = append(g.jobs, j)
 	g.change()
 	return j
@@ -94,6 +112,18 @@ func (g *GitHub) Cancel(j *Job) {
 	g.Lock()
 	defer g.Unlock()
 	g.complete(j, "canceled")
+}
+
+// EndSessions forgets who listens to the scale sets of a repository.
+func (g *GitHub) EndSessions(repo string) {
+	g.Lock()
+	defer g.Unlock()
+	for _, s := range g.sets {
+		if s.repo == repo {
+			s.session = ""
+		}
+	}
+	g.change()
 }
 
 // Jobs returns a copy of all jobs.
@@ -127,7 +157,7 @@ func (g *GitHub) Run(ctx context.Context, config string, started func()) error {
 	}
 	r.used = true
 	for r.job == nil {
-		i := slices.IndexFunc(g.jobs, func(j *Job) bool { return j.Status == "assigned" && j.Label == r.set.name })
+		i := slices.IndexFunc(g.jobs, func(j *Job) bool { return j.Status == "assigned" && j.in(r.set) })
 		if g.runners[id] != nil && i >= 0 {
 			r.job = g.jobs[i]
 			break
@@ -182,7 +212,7 @@ func (g *GitHub) complete(j *Job, result string) {
 		}
 	}
 	for _, s := range g.sets {
-		if seen && s.name == j.Label {
+		if seen && j.in(s) {
 			g.tell(s, scaleset.MessageTypeJobCompleted, j, true)
 		}
 	}
@@ -202,7 +232,7 @@ func (g *GitHub) tell(s *set, kind scaleset.MessageType, j *Job, urgent bool) {
 
 func (g *GitHub) wanted(s *set) (n int) {
 	for _, j := range g.jobs {
-		if j.Label == s.name && (j.Status == "assigned" || j.Status == "running") {
+		if j.in(s) && (j.Status == "assigned" || j.Status == "running") {
 			n++
 		}
 	}
@@ -213,7 +243,7 @@ func (g *GitHub) wanted(s *set) (n int) {
 func (g *GitHub) assign(s *set) {
 	n := g.wanted(s)
 	for _, j := range g.jobs {
-		if j.Label != s.name {
+		if !j.in(s) {
 			continue
 		}
 		switch {
@@ -231,6 +261,16 @@ func (g *GitHub) assign(s *set) {
 	}
 }
 
+// untilWithdrawal is how long nothing happens by itself, at most the given time.
+func (g *GitHub) untilWithdrawal(s *set, most time.Duration) time.Duration {
+	for _, j := range g.jobs {
+		if j.in(s) && j.Status == "assigned" && j.tries <= withdrawals {
+			most = min(most, max(0, withdrawAfter-time.Since(j.assigned)))
+		}
+	}
+	return most
+}
+
 // Handler serves the REST API and the scale set service.
 func (g *GitHub) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -242,33 +282,41 @@ func (g *GitHub) Handler() http.Handler {
 			respond(w, status, body)
 		})
 	}
-	const repo = "/api/v3/repos/example/app"
+	const repo = "/api/v3/repos/example/{name}"
+	name := func(r *http.Request) string { return "example/" + r.PathValue("name") }
+	installed := []string{"example/app", "example/api", "example/web"}
 	soon := func() time.Time { return time.Now().Add(time.Hour) }
-	answer("GET "+repo+"/installation", func(*http.Request) (int, any) { return 200, map[string]any{"id": 7} })
-	answer("GET /api/v3/repos/{owner}/{name}/installation", func(*http.Request) (int, any) {
-		return 404, map[string]any{"message": "Not Found"}
+	answer("GET "+repo+"/installation", func(r *http.Request) (int, any) {
+		if !slices.Contains(installed, name(r)) {
+			return 404, map[string]any{"message": "Not Found"}
+		}
+		return 200, map[string]any{"id": 7}
 	})
 	answer("POST /api/v3/app/installations/7/access_tokens", func(*http.Request) (int, any) {
 		return 201, map[string]any{"token": "installation", "expires_at": soon()}
 	})
-	answer("GET "+repo, func(*http.Request) (int, any) { return 200, map[string]any{"private": g.Private} })
+	answer("GET "+repo, func(r *http.Request) (int, any) { return 200, map[string]any{"private": !g.public[name(r)]} })
 	answer("POST "+repo+"/actions/runners/registration-token", func(*http.Request) (int, any) {
 		return 201, map[string]any{"token": "registration", "expires_at": soon()}
 	})
-	answer("POST /api/v3/actions/runner-registration", func(*http.Request) (int, any) {
-		return 200, map[string]any{"url": g.URL, "token": unsignedToken(soon())}
+	answer("POST /api/v3/actions/runner-registration", func(r *http.Request) (int, any) {
+		at, _ := url.Parse(read[struct{ URL string }](r).URL)
+		return 200, map[string]any{"url": g.URL + "/service" + at.Path, "token": unsignedToken(soon())}
 	})
 
-	const sets = "/_apis/runtime/runnerscalesets"
-	answer("GET "+sets, func(*http.Request) (int, any) {
+	const service = "/service/example/{name}/_apis"
+	const sets = service + "/runtime/runnerscalesets"
+	answer("GET "+sets, func(r *http.Request) (int, any) {
 		list := []any{}
 		for _, s := range g.sets {
-			list = append(list, map[string]any{"id": s.id, "name": s.name})
+			if s.repo == name(r) {
+				list = append(list, map[string]any{"id": s.id, "name": s.name})
+			}
 		}
 		return 200, map[string]any{"count": len(list), "value": list}
 	})
 	answer("POST "+sets, func(r *http.Request) (int, any) {
-		s := &set{id: g.id(), name: read[scaleset.RunnerScaleSet](r).Name}
+		s := &set{id: g.id(), repo: name(r), name: read[scaleset.RunnerScaleSet](r).Name}
 		g.sets[s.id] = s
 		return 200, map[string]any{"id": s.id, "name": s.name}
 	})
@@ -283,6 +331,9 @@ func (g *GitHub) Handler() http.Handler {
 	})
 	answer("PATCH "+sets+"/{set}/sessions/{session}", func(r *http.Request) (int, any) {
 		s := g.sets[number(r, "set")]
+		if s.session != r.PathValue("session") {
+			return 404, map[string]any{"message": "no such session"}
+		}
 		return 200, g.session(s, uuid.MustParse(s.session))
 	})
 	answer("DELETE "+sets+"/{set}/sessions/{session}", func(r *http.Request) (int, any) {
@@ -304,7 +355,7 @@ func (g *GitHub) Handler() http.Handler {
 			"runner":           map[string]any{"id": n.id, "name": n.name},
 		}
 	})
-	answer("DELETE /_apis/distributedtask/pools/0/agents/{runner}", func(r *http.Request) (int, any) {
+	answer("DELETE "+service+"/distributedtask/pools/0/agents/{runner}", func(r *http.Request) (int, any) {
 		n := g.runners[number(r, "runner")]
 		switch {
 		case n == nil:
@@ -336,9 +387,7 @@ func (g *GitHub) session(s *set, id uuid.UUID) scaleset.RunnerScaleSetSession {
 }
 
 func (g *GitHub) poll(w http.ResponseWriter, r *http.Request) {
-	limit := time.After(pollTime)
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
+	end := time.Now().Add(pollTime)
 	g.Lock()
 	defer g.Unlock()
 	s := g.sets[number(r, "set")]
@@ -364,14 +413,13 @@ func (g *GitHub) poll(w http.ResponseWriter, r *http.Request) {
 			respond(w, http.StatusAccepted, nil)
 			return
 		}
-		g.wait(r.Context(), tick.C) // every second, for the withdrawals
-		select {
-		case <-r.Context().Done():
+		next := time.NewTimer(g.untilWithdrawal(s, time.Until(end)))
+		g.wait(r.Context(), next.C)
+		next.Stop()
+		if r.Context().Err() != nil {
 			return
-		case <-limit:
-			over = true
-		default:
 		}
+		over = time.Until(end) <= 0
 	}
 }
 

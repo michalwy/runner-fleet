@@ -80,10 +80,12 @@ type JobLimits struct {
 
 // Runner is one that should exist. The agent starts it once, and stops it when it is not in the orders any more.
 type Runner struct {
-	Name    string    `json:"name"`
-	ID      int64     `json:"id"`      // at GitHub
-	Config  string    `json:"config"`  // good for one job; a secret
-	Started time.Time `json:"started"` // ordered
+	Name string `json:"name"`
+	// Repository is whose jobs it takes. The agent does not need it.
+	Repository string    `json:"repository"`
+	ID         int64     `json:"id"`      // at GitHub
+	Config     string    `json:"config"`  // good for one job; a secret
+	Started    time.Time `json:"started"` // ordered
 }
 
 // Report is what the agent says about its VM.

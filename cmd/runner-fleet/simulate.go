@@ -13,12 +13,14 @@ import (
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/config"
+	"github.com/michalwy/runner-fleet/internal/policy"
 	"github.com/michalwy/runner-fleet/internal/simulate"
 )
 
 func runSimulate(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("simulate", flag.ContinueOnError)
 	path := flags.String("config", "runner-fleet.yaml", "configuration `file`")
+	name := flags.String("profile", "", "`name` of the profile that all jobs are for (default: the only one)")
 	list := flags.String("jobs", "", "CSV `file` with the columns queued (RFC 3339) and seconds")
 	slots := flags.String("slots", "", "`numbers` of slots to compare, like 1,2,4 (default: the configured one)")
 	idle := flags.String("idle-timeout", "", "idle `times` to compare, like 2m,10m (default: the configured one)")
@@ -31,7 +33,14 @@ func runSimulate(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	base := c.Policy(slices.Collect(maps.Keys(c.Profiles))[0])
+	if *name == "" && len(c.Profiles) == 1 {
+		*name = slices.Collect(maps.Keys(c.Profiles))[0]
+	}
+	profile, ok := c.Policy().Profiles[*name]
+	if !ok {
+		return fmt.Errorf("-profile: need one of %s", strings.Join(slices.Sorted(maps.Keys(c.Profiles)), ", "))
+	}
+	base := c.Policy()
 	f, err := os.Open(*list)
 	if err != nil {
 		return err
@@ -41,11 +50,11 @@ func runSimulate(args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", *list, err)
 	}
-	allSlots, err := choices(*slots, base.Slots, positive)
+	allSlots, err := choices(*slots, profile.Slots, positive)
 	if err != nil {
 		return fmt.Errorf("-slots: %w", err)
 	}
-	allIdle, err := choices(*idle, base.IdleTimeout, time.ParseDuration)
+	allIdle, err := choices(*idle, profile.IdleTimeout, time.ParseDuration)
 	if err != nil {
 		return fmt.Errorf("-idle-timeout: %w", err)
 	}
@@ -59,9 +68,9 @@ func runSimulate(args []string, out io.Writer) error {
 	for _, s := range allSlots {
 		for _, i := range allIdle {
 			for _, m := range allVMs {
-				settings := base
-				settings.Slots, settings.IdleTimeout, settings.MaxVMs = s, i, m
-				r, err := simulate.Run(settings, simulate.DefaultDelays, jobs)
+				changed := policy.Profile{Slots: s, IdleTimeout: i, MaxAge: profile.MaxAge}
+				settings := policy.Settings{MaxVMs: m, MaxVMHours: base.MaxVMHours, Profiles: map[string]policy.Profile{*name: changed}}
+				r, err := simulate.Run(settings, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
 				if err != nil {
 					return err
 				}
