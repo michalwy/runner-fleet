@@ -149,7 +149,7 @@ func charts(f status.Fleet, p period) []chart {
 		d.lines("VM hours, rolling 24 hours", number, limit{"max_vm_hours_per_day", f.MaxVMHours}, hours),
 	}
 	if f.Costs.Sum().Hours > 0 {
-		all = append(all, d.costs("Estimated cost, USD per hour"))
+		all = append(all, d.costs("Cost, USD per hour"))
 	}
 	return all
 }

@@ -85,7 +85,7 @@ func TestCostsOnPage(t *testing.T) {
 	sum := f.Costs.Sum()
 	for _, want := range []string{
 		"<h2>Cost in 24 hours, estimated</h2>", fmt.Sprintf("<p>$%.2f <small>%.0f %% unused</small></p>", sum.USD, 100*sum.Unused()),
-		"Google Cloud</td>", "AWS</td>", `<tr class="sum"><td>All</td>`, "<h3>Estimated cost, USD per hour</h3>", "of it for slots without a job: $",
+		"Google Cloud</td>", "AWS</td>", `<tr class="sum"><td>All</td>`, "<h3>Cost, USD per hour</h3>", "of it for slots without a job: $",
 		"Not the bill: VM time at the known prices",
 	} {
 		if !strings.Contains(page, want) {
