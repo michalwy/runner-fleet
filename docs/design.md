@@ -1,6 +1,7 @@
 # runner-fleet: design
 
-Status: **draft**, nothing is built yet. Points marked *to verify* are assumptions that milestone 0 has to test.
+Status: **draft**. The tool is not built yet. Milestone 0 tried the assumptions with a real repository and a real VM; section 10
+has the measurements. A point marked *to verify* is still an assumption.
 
 ## 1. What it is
 
@@ -67,7 +68,10 @@ GitHub hands jobs only to runners that are registered; it does not create machin
 
 - The controller keeps one long poll open per scale set. GitHub answers with statistics; `TotalAssignedJobs` is the number
   of runners that scale set needs. Scaling uses this number only, because job messages can be truncated.
-- For each missing runner the controller asks for a just-in-time configuration: good for one job, then the runner is gone.
+- For each missing runner the controller asks for a just-in-time configuration: good for one job, then the runner is gone. It
+  has about 4 KB.
+- The message that a job **started** can be up to 50 seconds late, because it does not end a waiting long poll. The controller
+  learns from the agent which runners are busy, and from GitHub how many it needs.
 - The name of the scale set is the label in `runs-on`. **One scale set per repository and profile** (section 5), e.g.
   `fleet` and `fleet-release` in each repository.
 - GitHub decides which waiting job of the scale set a free runner gets. The controller decides how many runners exist and where.
@@ -75,9 +79,14 @@ GitHub hands jobs only to runners that are registered; it does not create machin
 The client is a public preview, so it stays behind our own interface (`internal/github`). The fallback, asking the REST API
 which jobs wait, is known to work.
 
-*To verify:* GitHub withdraws a job that no runner picks up in time and assigns it again, up to three times. A VM needs
-about a minute until its first runner is online. If that is too long, the controller reports a capacity that keeps the job
-unassigned until the VM is ready.
+**How long GitHub waits.** A job that no runner picks up is withdrawn after 5 minutes and assigned again at once. We saw two
+withdrawals; the third assignment stayed for the half hour that we watched. A runner that came after the first withdrawal still
+got the job. A VM with a runner was ready after 80 to 90 seconds, installation included, so the controller reports its real
+capacity and needs no trick.
+
+**Capacity 0 works as a brake.** The job stays queued at GitHub, and is assigned within a second once the controller reports
+room. For that the controller breaks off its waiting long poll. It uses this at `max_vms`, at the daily limit and for a paused
+repository.
 
 ## 4. Decisions: the policy
 
@@ -107,10 +116,18 @@ tried and the failed one is left alone for some minutes.
 
 1. The cloud takes the VM back with short notice. The agent reports it if there is time; otherwise the controller sees that
    the VM is gone.
-2. The controller knows which runner, and so which job, was on it. It waits for the workflow run to finish, because GitHub
-   does not repeat single jobs of a run that is still going (*to verify*), and then asks for **that job** to be run again.
-3. After two losses of the same job, the next VM of the profile is an ordinary one. After `max_retries` it gives up and says so.
-4. A job that failed on a VM that stayed is a real failure and is **never** repeated.
+2. The controller knows at once which runner was on the VM, and asks GitHub which job that runner had. **GitHub itself notices the
+   loss only after almost 10 minutes.** Until then the job counts as running, and GitHub refuses to remove its runner.
+   *To verify:* a polite stop of the runners within the notice of the cloud could tell GitHub at once.
+3. The controller waits for the workflow run to finish, because GitHub refuses to repeat a job of a run that is still going, and
+   then asks for **that job** to be run again.
+4. **Several lost jobs of one run are repeated one after the other.** The first repetition starts a new attempt of the run, and in
+   it every job has a new id. The controller waits for the end of that attempt, looks the next job up by its name, and repeats it.
+   GitHub's "repeat all failed jobs" would do it in one step, but repeats real failures too, so it is used only when every
+   failed job of the run was lost.
+5. After two losses of the same job, the next VM of the profile is an ordinary one. After `max_retries` it gives up and says so.
+   GitHub allows 50 attempts of a run.
+6. A job that failed on a VM that stayed is a real failure and is **never** repeated.
 
 Repeating a job also repeats the jobs that depend on it. That is right for tests and wrong for a job that publishes
 something halfway. Such jobs belong in a profile without Spot.
@@ -172,7 +189,15 @@ metadata:
   the controller reads through the API. Google allows only about 10 of these calls per minute and VM, so the agent writes on
   changes, joined together, and not as a heartbeat.
 
-*To verify:* the delay of both directions (target under 5 seconds) and the size limits.
+What the trial showed, and what follows from it:
+
+- Both directions are fast: an order arrives in 1 to 2.5 seconds, a report can be read within about half a second. The limit
+  of calls is the real delay: with steady reading a report waits up to 6 seconds. The controller reads soon after an order and
+  rarely from a VM where nothing is expected.
+- Google needs 3 to 6 seconds to finish a change of the metadata. Changes for one VM are therefore joined together.
+- A change replaces **all** metadata of the VM and needs the fingerprint of the last one. The controller always writes the
+  complete orders, with a number that is never used twice, because a call that broke off may still have arrived.
+- One value can have 256 KB in each direction, exactly as documented. That is far more than the configurations of one VM need.
 
 This belongs to the provider, so the core sees only this:
 
@@ -229,6 +254,8 @@ second provider.
 
 ## 10. What we measured
 
+### Speed of the VMs
+
 One real test suite (integration tests with a database, browser tests, static checks), 2 vCPUs and 4 GB per job, Google Cloud,
 December 2026. Time against a hosted runner with 2 vCPUs. **One VM per row**, so differences below 10 % mean nothing.
 
@@ -246,12 +273,35 @@ December 2026. Time against a hosted runner with 2 vCPUs. **One VM per row**, so
 - How often Spot VMs are taken back, and their price, differ a lot between machine types and from week to week. That is why the
   candidates are configuration and not code.
 
+### Assumptions (milestone 0)
+
+One private repository of a personal account, one e2-medium in Belgium, scale set client v0.5.0, December 2026.
+
+| Question | Answer |
+|---|---|
+| Scale sets in a repository of a personal account | Work, with a GitHub App that has *Administration: write* and *Actions: write* |
+| Job assigned after it was queued | 3 seconds |
+| Job withdrawn when no runner comes | After 5 minutes, then assigned again; 3 assignments seen |
+| Runner that comes 0, 30, 60, 90, 120 or 300 seconds late | Got its job every time, the last one after a second assignment |
+| Capacity 0, then 1 | Not assigned for 3 minutes, then assigned after 0.3 seconds |
+| VM ready, from the request | Agent after 42 to 49 seconds, runner installed after 83 to 91 seconds (2 VMs) |
+| Order to the VM | Median 1.8 seconds, at most 2.5 (50 orders) |
+| Change of the metadata finished | Median 4.6 seconds, at most 6.0 (50 orders) |
+| Report from the VM | Median 0.4 seconds, at most 0.5 (12 reports, the time between our questions included) |
+| Largest value | 262,144 bytes pass and 262,145 are refused, in both directions |
+| GitHub notices a lost runner | After 9.4 to 9.7 minutes (killed runners and a deleted VM) |
+| Removing the lost runner through the API, to be faster | Refused while GitHub believes that the job is running |
+| Repeating one job while its run goes on | Refused |
+| Repeating two lost jobs of one run | The second one only after the attempt of the first, and only by its new id |
+| A real failure in the same run | Was not repeated |
+| Deleting a VM with a running job | Took 86 seconds, because the agent did not stop its runner |
+
 ## 11. Milestones
 
 Each one ends with something that can be shown.
 
-0. **Try the assumptions.** A throwaway program and one VM: the scale set client with a repository of a personal account, how long GitHub
-   waits for a runner, the delay of the mailbox, repeating one job. The result goes into this document.
+0. **Try the assumptions.** *Done, December 2026.* A throwaway program and one VM: the scale set client with a repository of a
+   personal account, how long GitHub waits for a runner, the delay of the mailbox, repeating one job. The results are in section 10.
 1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
    restart. Policy tests and simulator. *Done when* a real repository has used it for a week without a VM left behind.
 2. **Losses and releases.** Repeating lost jobs, falling back to other candidates, several profiles, isolation tests.
@@ -260,6 +310,7 @@ Each one ends with something that can be shown.
 
 ## 12. Open questions
 
-1. Does the scale set client stay stable enough, or does milestone 1 start with the REST fallback?
+1. Does the scale set client stay stable enough? It worked without a problem in the trial, so milestone 1 starts with it and
+   keeps the REST fallback as an idea.
 2. Does Sysbox run everything that real workflows do, on the newest Ubuntu it supports?
 3. How does somebody else get the VM image: a build script for their own project (planned), or a public image?
