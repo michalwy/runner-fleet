@@ -1,0 +1,97 @@
+// Package cloud describes what runner-fleet needs from a cloud, and the messages between the controller and the agents.
+package cloud
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Provider is one cloud. Every VM that it creates carries the label of the fleet, and it touches no other VM.
+type Provider interface {
+	// Create returns when the VM is running. After an error the VM may still exist.
+	Create(ctx context.Context, spec Spec) error
+	// Delete returns when the cloud has accepted it. The VM stays in the list until it is gone. No error if there is none.
+	Delete(ctx context.Context, vm Ref) error
+	// List returns every VM with the label of the fleet, in every state.
+	List(ctx context.Context) ([]VM, error)
+	// Send replaces the orders of a VM.
+	Send(ctx context.Context, vm Ref, orders Orders) error
+	// Report reads what the agent wrote last, or nil if it has not written anything.
+	Report(ctx context.Context, vm Ref) (*Report, error)
+}
+
+var (
+	// ErrNoCapacity means that the cloud has no room for this VM now, or that a quota is used up: try the next candidate.
+	ErrNoCapacity = errors.New("no capacity")
+	// ErrNotFound means that the VM is gone.
+	ErrNotFound = errors.New("no such VM")
+)
+
+// Ref finds a VM.
+type Ref struct{ Zone, Name string }
+
+func (r Ref) String() string { return r.Zone + "/" + r.Name }
+
+// Machine is what a candidate of a profile asks for.
+type Machine struct {
+	Type     string
+	Zone     string
+	Spot     bool
+	DiskType string
+}
+
+// Spec describes a new VM.
+type Spec struct {
+	Name    string
+	Profile string
+	Machine Machine
+	// MaxRunTime is when the cloud itself deletes the VM, whatever happened to the controller.
+	MaxRunTime time.Duration
+	Orders     Orders
+}
+
+// VM is a VM as the cloud knows it.
+type VM struct {
+	Ref
+	Profile string
+	Created time.Time
+	// Stopped means that nothing runs on it any more, or not for long. It never comes back.
+	Stopped bool
+	Orders  Orders // the last ones that arrived
+}
+
+// Orders are everything that the agent should know, always complete: the last ones win. They are also the memory of the
+// controller, which reads them back after a restart.
+type Orders struct {
+	Seq       int64    `json:"seq"`        // never used twice
+	JobMemory int64    `json:"job_memory"` // bytes for each runner
+	Runners   []Runner `json:"runners"`
+}
+
+// Runner is one that should exist. The agent starts it once, and stops it when it is not in the orders any more.
+type Runner struct {
+	Name    string    `json:"name"`
+	ID      int64     `json:"id"`      // at GitHub
+	Config  string    `json:"config"`  // good for one job; a secret
+	Started time.Time `json:"started"` // ordered
+}
+
+// Report is what the agent says about its VM.
+type Report struct {
+	Seq       int64             `json:"seq"`     // of the last orders that it has carried out
+	Runners   map[string]Status `json:"runners"` // those of its orders, by name
+	IdleSince time.Time         `json:"idle_since"`
+	Broken    string            `json:"broken,omitempty"`    // why it can run no more jobs
+	Preempted bool              `json:"preempted,omitempty"` // the cloud takes the VM back
+}
+
+// Status is what a runner does.
+type Status string
+
+// A runner goes through these in this order.
+const (
+	Waiting Status = "waiting" // for a job, or it still starts
+	Busy    Status = "busy"
+	Done    Status = "done"
+)

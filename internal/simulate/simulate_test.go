@@ -49,6 +49,7 @@ func TestReuseAndPacking(t *testing.T) {
 func TestRandom(t *testing.T) {
 	for seed := range uint64(300) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
 			random := rand.New(rand.NewPCG(seed, 0))
 			s := policy.Settings{
 				Slots: 1 + random.IntN(4), MaxVMs: 1 + random.IntN(5), MaxVMHours: 5 + 100*random.Float64(),

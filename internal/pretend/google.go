@@ -1,0 +1,360 @@
+package pretend
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	createTime   = 12 * time.Second
+	bootTime     = 45 * time.Second // from the request until the agent runs
+	changeTime   = 4600 * time.Millisecond
+	deliverTime  = 1800 * time.Millisecond // until changed metadata reach the VM
+	deleteTime   = 45 * time.Second
+	largestValue = 256 * 1024
+	readsPerMin  = 10
+)
+
+// Google pretends to be Compute Engine with its metadata servers. The project is my-ci-project.
+type Google struct {
+	// Boot is called in a goroutine of its own when a VM has started. The context ends when the VM is gone.
+	Boot func(ctx context.Context, vm *Machine)
+	// Full says that there is no capacity.
+	Full func(zone, machineType string, spot bool) bool
+	// Silent is a zone that does not answer, so its VMs are missing in the list.
+	Silent string
+
+	state
+	vms    map[string]*Machine // by zone/name
+	ops    map[string]*op
+	last   int
+	All    []*Machine // also those that are gone
+	Faults []string   // what the caller did wrong
+}
+
+type op struct {
+	done time.Time
+	err  map[string]any
+}
+
+// Machine is a VM.
+type Machine struct {
+	Zone, Name string
+	Type       string
+	Spot       bool
+	Created    time.Time
+	Gone       time.Time
+	Body       map[string]any // of the request that created it
+
+	google    *Google
+	status    string
+	labels    map[string]string
+	items     []item
+	version   int
+	delivered int // the version that the VM can see
+	guest     map[string]string
+	reads     []time.Time
+	preempted bool
+	stop      context.CancelFunc
+}
+
+type item struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+type meta struct {
+	Fingerprint string `json:"fingerprint"`
+	Items       []item `json:"items"`
+}
+
+// NewGoogle returns a cloud without VMs.
+func NewGoogle() *Google { return &Google{vms: map[string]*Machine{}, ops: map[string]*op{}} }
+
+// VMs returns the names of those that exist, as zone/name.
+func (c *Google) VMs() []string {
+	c.Lock()
+	defer c.Unlock()
+	return slices.Sorted(maps.Keys(c.vms))
+}
+
+func refuse(status int, reason, message string) (int, any) {
+	return status, map[string]any{"error": map[string]any{
+		"message": message, "errors": []any{map[string]any{"reason": reason}},
+	}}
+}
+
+func (c *Google) operation(after time.Duration, err map[string]any) (int, any) {
+	c.last++
+	name := fmt.Sprintf("op-%d", c.last)
+	c.ops[name] = &op{time.Now().Add(after), err}
+	return 200, map[string]any{"name": name, "status": "RUNNING"}
+}
+
+// Handler serves the API below /compute/v1 and the metadata server of each VM below /metadata/{zone}/{name}.
+func (c *Google) Handler() http.Handler {
+	mux := http.NewServeMux()
+	const project = "/compute/v1/projects/my-ci-project"
+	const zone = project + "/zones/{zone}"
+	answer := func(pattern string, f func(r *http.Request) (int, any)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			c.Lock()
+			status, body := f(r)
+			c.Unlock()
+			respond(w, status, body)
+		})
+	}
+	withVM := func(f func(r *http.Request, m *Machine) (int, any)) func(r *http.Request) (int, any) {
+		return func(r *http.Request) (int, any) {
+			if m := c.vms[r.PathValue("zone")+"/"+r.PathValue("name")]; m != nil {
+				return f(r, m)
+			}
+			return refuse(404, "notFound", "The resource was not found")
+		}
+	}
+	mux.HandleFunc("POST "+zone+"/operations/{op}/wait", func(w http.ResponseWriter, r *http.Request) {
+		c.Lock()
+		o := c.ops[r.PathValue("op")]
+		c.Unlock()
+		select {
+		case <-time.After(time.Until(o.done)):
+			reply := map[string]any{"name": r.PathValue("op"), "status": "DONE"}
+			if o.err != nil {
+				reply["error"] = map[string]any{"errors": []any{o.err}}
+			}
+			respond(w, 200, reply)
+		case <-r.Context().Done():
+		}
+	})
+	answer("POST "+zone+"/instances", c.create)
+	answer("GET "+project+"/aggregated/instances", func(r *http.Request) (int, any) {
+		label, value, _ := strings.Cut(strings.TrimPrefix(r.URL.Query().Get("filter"), "labels."), "=")
+		items := map[string]any{"zones/us-central1-a": map[string]any{"warning": map[string]any{"code": "NO_RESULTS_ON_PAGE"}}}
+		byZone := map[string][]any{}
+		for _, name := range slices.Sorted(maps.Keys(c.vms)) {
+			if m := c.vms[name]; m.labels[label] == value {
+				byZone[m.Zone] = append(byZone[m.Zone], m.json())
+			}
+		}
+		if c.Silent != "" {
+			items["zones/"+c.Silent] = map[string]any{"warning": map[string]any{"code": "UNREACHABLE"}}
+			delete(byZone, c.Silent)
+		}
+		for z, vms := range byZone {
+			items["zones/"+z] = map[string]any{"instances": vms}
+		}
+		return 200, map[string]any{"items": items}
+	})
+	answer("GET "+zone+"/instances/{name}", withVM(func(_ *http.Request, m *Machine) (int, any) { return 200, m.json() }))
+	answer("DELETE "+zone+"/instances/{name}", withVM(func(_ *http.Request, m *Machine) (int, any) {
+		m.end(deleteTime)
+		return c.operation(deleteTime, nil)
+	}))
+	answer("POST "+zone+"/instances/{name}/setMetadata", withVM(func(r *http.Request, m *Machine) (int, any) {
+		change := read[meta](r)
+		if change.Fingerprint != strconv.Itoa(m.version) {
+			return refuse(412, "conditionNotMet", "Supplied fingerprint does not match current metadata fingerprint.")
+		}
+		for _, i := range change.Items {
+			if len(i.Value) > largestValue {
+				return refuse(400, "invalid", "Value for field is too large")
+			}
+		}
+		m.items = change.Items
+		m.version++
+		version := m.version
+		time.AfterFunc(deliverTime, func() {
+			c.Lock()
+			defer c.Unlock()
+			m.delivered = max(m.delivered, version)
+			c.change()
+		})
+		return c.operation(changeTime, nil)
+	}))
+	answer("GET "+zone+"/instances/{name}/getGuestAttributes", withVM(func(r *http.Request, m *Machine) (int, any) {
+		m.reads = append(slices.DeleteFunc(m.reads, func(t time.Time) bool { return time.Since(t) >= time.Minute }), time.Now())
+		if len(m.reads) > readsPerMin {
+			c.Faults = append(c.Faults, fmt.Sprintf("%d reads of the guest attributes of %s in one minute", len(m.reads), m.Name))
+			return refuse(429, "rateLimitExceeded", "Too many requests")
+		}
+		value, ok := m.guest[r.URL.Query().Get("queryPath")]
+		if !ok {
+			return refuse(404, "notFound", "The resource was not found")
+		}
+		return 200, map[string]any{"queryValue": map[string]any{"items": []any{map[string]any{"value": value}}}}
+	}))
+	mux.HandleFunc("/metadata/{zone}/{name}/computeMetadata/v1/instance/", c.metadata)
+	return mux
+}
+
+func (c *Google) create(r *http.Request) (int, any) {
+	body := read[map[string]any](r)
+	schedule := body["scheduling"].(map[string]any)
+	zone := r.PathValue("zone")
+	m := &Machine{
+		Zone: zone, Name: body["name"].(string), Created: time.Now(), Body: body,
+		Type:   strings.TrimPrefix(body["machineType"].(string), "zones/"+zone+"/machineTypes/"),
+		Spot:   schedule["provisioningModel"] == "SPOT",
+		google: c, status: "STAGING", labels: map[string]string{}, guest: map[string]string{}, version: 1, delivered: 1,
+	}
+	for k, v := range body["labels"].(map[string]any) {
+		m.labels[k] = v.(string)
+	}
+	for _, i := range body["metadata"].(map[string]any)["items"].([]any) {
+		i := i.(map[string]any)
+		m.items = append(m.items, item{i["key"].(string), i["value"].(string)})
+	}
+	key := m.Zone + "/" + m.Name
+	if c.vms[key] != nil {
+		return refuse(409, "alreadyExists", "The resource already exists")
+	}
+	if c.Full != nil && c.Full(m.Zone, m.Type, m.Spot) {
+		return c.operation(createTime, map[string]any{
+			"code": "ZONE_RESOURCE_POOL_EXHAUSTED", "message": "The zone does not have enough resources available.",
+		})
+	}
+	c.vms[key] = m
+	c.All = append(c.All, m)
+	ctx, stop := context.WithCancel(context.Background())
+	m.stop = stop
+	seconds, _ := strconv.Atoi(schedule["maxRunDuration"].(map[string]any)["seconds"].(string))
+	limit := time.AfterFunc(time.Duration(seconds)*time.Second, func() {
+		c.Lock()
+		defer c.Unlock()
+		m.end(deleteTime)
+	})
+	context.AfterFunc(ctx, func() { limit.Stop() })
+	time.AfterFunc(createTime, func() {
+		c.Lock()
+		defer c.Unlock()
+		if m.status == "STAGING" {
+			m.status = "RUNNING"
+		}
+	})
+	boot := time.AfterFunc(bootTime, func() {
+		if c.Boot != nil && ctx.Err() == nil {
+			c.Boot(ctx, m)
+		}
+	})
+	context.AfterFunc(ctx, func() { boot.Stop() })
+	return c.operation(createTime, nil)
+}
+
+func (m *Machine) json() map[string]any {
+	return map[string]any{
+		"name": m.Name, "zone": "https://www.googleapis.com/compute/v1/projects/my-ci-project/zones/" + m.Zone,
+		"status": m.status, "creationTimestamp": m.Created, "labels": m.labels,
+		"metadata": meta{strconv.Itoa(m.version), m.items},
+	}
+}
+
+// end stops the VM now and removes it after a while. The lock must be held.
+func (m *Machine) end(after time.Duration) {
+	if m.status == "STOPPING" {
+		return
+	}
+	m.status = "STOPPING"
+	m.stop()
+	time.AfterFunc(after, func() {
+		m.google.Lock()
+		defer m.google.Unlock()
+		if m.google.vms[m.Zone+"/"+m.Name] == m {
+			delete(m.google.vms, m.Zone+"/"+m.Name)
+			m.Gone = time.Now()
+		}
+		m.google.change()
+	})
+	m.google.change()
+}
+
+// Vanish takes the VM away without a word.
+func (m *Machine) Vanish() {
+	m.google.Lock()
+	defer m.google.Unlock()
+	m.end(0)
+}
+
+// Shutdown is what the VM does when a program on it calls poweroff. It stays in the list.
+func (m *Machine) Shutdown() {
+	m.google.Lock()
+	defer m.google.Unlock()
+	if m.status != "STOPPING" {
+		m.stop()
+		m.status = "TERMINATED"
+	}
+}
+
+// Preempt takes a Spot VM back: a notice, and the end 30 seconds later.
+func (m *Machine) Preempt() {
+	m.google.Lock()
+	defer m.google.Unlock()
+	m.preempted = true
+	m.google.change()
+	time.AfterFunc(30*time.Second, m.Vanish)
+}
+
+// MetadataURL is what http://metadata.google.internal is for this VM.
+func (m *Machine) MetadataURL(base string) string { return base + "/metadata/" + m.Zone + "/" + m.Name }
+
+// metadata serves the metadata server of one VM: attributes that can be waited for, and guest attributes.
+func (c *Google) metadata(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Metadata-Flavor") != "Google" {
+		respond(w, http.StatusForbidden, nil)
+		return
+	}
+	c.Lock()
+	defer c.Unlock()
+	m := c.vms[r.PathValue("zone")+"/"+r.PathValue("name")]
+	if m == nil {
+		respond(w, http.StatusNotFound, nil)
+		return
+	}
+	_, path, _ := strings.Cut(r.URL.Path, "/computeMetadata/v1/instance/")
+	if key, ok := strings.CutPrefix(path, "guest-attributes/"); ok && r.Method == http.MethodPut {
+		b, _ := io.ReadAll(r.Body)
+		if len(b) > largestValue {
+			respond(w, http.StatusRequestEntityTooLarge, nil)
+			return
+		}
+		m.guest[key] = string(b)
+		return
+	}
+	q := r.URL.Query()
+	seconds, _ := strconv.Atoi(q.Get("timeout_sec"))
+	limit := make(<-chan time.Time)
+	if seconds > 0 {
+		limit = time.After(time.Duration(seconds) * time.Second)
+	}
+	for {
+		value, etag, ok := m.value(path)
+		if !ok {
+			respond(w, http.StatusNotFound, nil)
+			return
+		}
+		if q.Get("wait_for_change") != "true" || q.Get("last_etag") != etag || !c.wait(r.Context(), limit) {
+			w.Header().Set("ETag", etag)
+			_, _ = io.WriteString(w, value)
+			return
+		}
+	}
+}
+
+func (m *Machine) value(path string) (value, etag string, ok bool) {
+	if path == "preempted" {
+		return strings.ToUpper(strconv.FormatBool(m.preempted)), strconv.FormatBool(m.preempted), true
+	}
+	key, ok := strings.CutPrefix(path, "attributes/")
+	i := slices.IndexFunc(m.items, func(i item) bool { return i.Key == key })
+	if !ok || i < 0 {
+		return "", "", false
+	}
+	// Newer values are on their way. The old one is not kept, so the VM sees them with the old tag and asks again.
+	return m.items[i].Value, strconv.Itoa(m.delivered), true
+}

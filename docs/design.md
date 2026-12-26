@@ -76,6 +76,11 @@ GitHub hands jobs only to runners that are registered; it does not create machin
   `fleet` and `fleet-release` in each repository.
 - GitHub decides which waiting job of the scale set a free runner gets. The controller decides how many runners exist and where.
 
+GitHub gives a job to a runner at any moment, so "this runner is idle" may be wrong a second later. Before the controller deletes
+a VM it therefore **removes the VM's runners from GitHub**, which GitHub refuses for a runner with a job. Only then the VM goes.
+
+GitHub allows one listener for each scale set. That is also the lock between two controllers: the second one does nothing.
+
 The client is a public preview, so it stays behind our own interface (`internal/github`). The fallback, asking the REST API
 which jobs wait, is known to work.
 
@@ -148,7 +153,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ### Never forget a VM
 
 - Every VM carries the fleet's label. The cloud's list is the truth: the controller keeps no database, and rebuilds its
-  state from the cloud and from GitHub after a restart.
+  state from the cloud and from GitHub after a restart. The orders in the VM's metadata name its runners.
+- A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
 - Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us.
 - An agent without a job and without a sign of the controller for 30 minutes shuts its VM down.
 
@@ -222,11 +228,11 @@ This belongs to the provider, so the core sees only this:
 
 ```go
 type Provider interface {
-    Create(ctx context.Context, spec VMSpec) (VM, error) // ErrNoCapacity: try the next candidate
-    Delete(ctx context.Context, id string) error
-    List(ctx context.Context) ([]VM, error)              // everything with the fleet's label
-    Send(ctx context.Context, id string, orders Orders) error
-    Reports(ctx context.Context, id string) (Report, error)
+    Create(ctx context.Context, spec Spec) error           // ErrNoCapacity: try the next candidate
+    Delete(ctx context.Context, vm Ref) error
+    List(ctx context.Context) ([]VM, error)                // everything with the fleet's label, with its last orders
+    Send(ctx context.Context, vm Ref, orders Orders) error
+    Report(ctx context.Context, vm Ref) (*Report, error)
 }
 ```
 
@@ -268,7 +274,7 @@ second provider.
 | What | How |
 |---|---|
 | Policy | Table tests and random sequences: never above `max_vms`, no VM with a job is deleted, every waiting job gets a runner in the end, no VM lives forever |
-| Controller | Against a pretended GitHub and a pretended cloud that can be slow, fail, have no capacity and take VMs back; also restarts at every step |
+| Controller | Against a pretended GitHub and a pretended cloud (`internal/pretend`) that speak the real protocols, are as slow as the real ones, and can fail, have no capacity and take VMs back; also restarts at every step. The clock is pretended too, so hours pass in milliseconds |
 | Agent, isolation | On the CI machine itself: start jobs, and prove what a job can **not** reach |
 | Simulator | `runner-fleet simulate`: replays a list of real jobs through the policy and prints cost, waiting time and VM hours for different settings ([how to](simulate.md)) |
 | Real cloud | Never in CI, because it costs money. A script for one manual run before a release |
