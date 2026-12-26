@@ -114,11 +114,13 @@ tried and the failed one is left alone for some minutes.
 
 ### Lost Spot VMs
 
-1. The cloud takes the VM back with short notice. The agent reports it if there is time; otherwise the controller sees that
-   the VM is gone.
-2. The controller knows at once which runner was on the VM, and asks GitHub which job that runner had. **GitHub itself notices the
-   loss only after almost 10 minutes.** Until then the job counts as running, and GitHub refuses to remove its runner.
-   *To verify:* a polite stop of the runners within the notice of the cloud could tell GitHub at once.
+1. The cloud takes the VM back with short notice (Google: up to 30 seconds). The agent waits for that notice, reports it, and
+   **stops every runner politely, with SIGINT**. The runner then ends its job and tells GitHub, which knew it after 5 seconds in our
+   test. The agent starts its runners so that they do not ignore the signal.
+2. Without a notice, or without time for it, the controller sees that the VM is gone, but **GitHub notices the loss only after
+   almost 10 minutes**. Until then the job counts as running, and GitHub refuses to remove its runner. Nothing we tried is faster.
+   In both cases GitHub shows an ordinary failure, so the controller itself remembers which runners were lost, and asks GitHub
+   which job each of them had.
 3. The controller waits for the workflow run to finish, because GitHub refuses to repeat a job of a run that is still going, and
    then asks for **that job** to be run again.
 4. **Several lost jobs of one run are repeated one after the other.** The first repetition starts a new attempt of the run, and in
@@ -289,7 +291,8 @@ One private repository of a personal account, one e2-medium in Belgium, scale se
 | Change of the metadata finished | Median 4.6 seconds, at most 6.0 (50 orders) |
 | Report from the VM | Median 0.4 seconds, at most 0.5 (12 reports, the time between our questions included) |
 | Largest value | 262,144 bytes pass and 262,145 are refused, in both directions |
-| GitHub notices a lost runner | After 9.4 to 9.7 minutes (killed runners and a deleted VM) |
+| GitHub notices a runner that is gone without a word | After 9.4 to 9.7 minutes (killed runners and a deleted VM) |
+| GitHub notices a runner that was stopped politely | After 4.5 seconds, as a failed job (one test) |
 | Removing the lost runner through the API, to be faster | Refused while GitHub believes that the job is running |
 | Repeating one job while its run goes on | Refused |
 | Repeating two lost jobs of one run | The second one only after the attempt of the first, and only by its new id |
