@@ -1,0 +1,39 @@
+# Trying settings before they cost anything
+
+`runner-fleet simulate` replays a list of jobs through the same policy that the controller uses, with pretended VMs, and prints
+what each combination of settings would have cost.
+
+```console
+$ runner-fleet simulate -config runner-fleet.yaml -jobs jobs.csv -slots 1,2,4 -idle-timeout 2m,5m -price 0.08
+  slots  idle  max VMs  jobs  VMs created  at once  VM hours  slots used  wait 50 %    95 %  longest   cost
+      1    2m        8  3000         1294        8     317.4        70 %      3m32s  15m42s   33m10s  25.39
+      1    5m        8  3000         1266        8     380.6        59 %      3m31s  15m42s   33m10s  30.45
+      2    2m        8  3000         1001        8     202.2        55 %      1m12s   6m57s   14m55s  16.18
+...
+```
+
+(An invented list of jobs. `-max-vms` compares limits in the same way. `-price` is the price of one VM for one hour.)
+
+## Where the list comes from
+
+A CSV file with the time when a job was queued and how many seconds it ran. This writes it for the runs of a repository:
+
+```bash
+repo=example/app since=2026-12-01
+echo queued,seconds > jobs.csv
+gh api --paginate "repos/$repo/actions/runs?created=>=$since&per_page=100" --jq '.workflow_runs[].id' |
+  while read -r run; do
+    gh api --paginate "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[]
+      | select(.started_at and .completed_at and .conclusion != "skipped")
+      | [.created_at, (.completed_at | fromdate) - (.started_at | fromdate)] | @csv'
+  done >> jobs.csv
+```
+
+GitHub returns at most 1,000 runs for one search, so take a shorter time for a busy repository.
+
+## What it leaves out
+
+- A job takes as long as in the list, however many jobs share the VM. With more slots the real ones get slower (see the
+  measurements in [`design.md`](design.md)), so choose the machine type together with the number of slots.
+- Every VM can be created, and none is taken back.
+- The delays are fixed: 60 seconds for a VM, 12 for a runner, 45 for a deletion.

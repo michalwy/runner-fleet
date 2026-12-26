@@ -9,6 +9,9 @@ linters:
     - revive
     - unconvert
     - unparam
+  exclusions:
+    presets:
+      - std-error-handling # of Close and of printing
 formatters:
   enable:
     - gofmt
