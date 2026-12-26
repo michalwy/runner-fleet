@@ -67,7 +67,8 @@ status:
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 
 Counters begin at zero when the controller starts. The VM hours do not: the controller asks the cloud for
-the VMs that were there before. If it does not get them, or not for the whole day, the page says so
+the VMs that were there before. If it does not get them, or not for the whole day, the tile with the VM hours says so,
+with the reason when you point at it
 ([why, and what happens then](design.md#vm-hours-after-a-restart)).
 
 Worth an alert:

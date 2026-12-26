@@ -161,7 +161,7 @@ func TestIncompleteHours(t *testing.T) {
 		return status.Fleet{Name: "example", Now: now, VMHours: 12, MaxVMHours: 40, AssumedHours: 30.5, HoursProblem: "The cloud forgot them."}
 	})
 	_, page := get(t, h, "/")
-	for _, want := range []string{"The VM hours are incomplete. The cloud forgot them. 30.5 hours are assumed", "30.5 more are assumed"} {
+	for _, want := range []string{`title="The cloud forgot them.">▲ incomplete, 30.5 more assumed`, "30.5 more are assumed"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
