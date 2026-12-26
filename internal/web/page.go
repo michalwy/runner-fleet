@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html/template"
 	"math"
@@ -258,6 +259,24 @@ func (o overview) EndedGap() string {
 }
 
 type vm struct{ status.VM }
+
+// Why is the cost of a job on this kind of VM when it was chosen by that. The whole reason is in Choice.
+func (v vm) Why() string {
+	switch v.ChosenBy {
+	case "":
+		return ""
+	case "order":
+		return "by order"
+	}
+	times, factor, jobs := "", cmp.Or(v.JobTime, 1), "jobs"
+	if factor != 1 {
+		times = fmt.Sprintf(" × %g", factor)
+	}
+	if v.Slots == 1 {
+		jobs = "job"
+	}
+	return fmt.Sprintf("$%.4f/h%s / %d %s = $%.4f", v.Price, times, v.Slots, jobs, v.Price*factor/float64(max(1, v.Slots)))
+}
 
 // Oldest returns the VMs in an order in which they keep their places while others come.
 func (o overview) Oldest() []vm {

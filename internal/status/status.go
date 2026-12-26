@@ -268,11 +268,14 @@ type VM struct {
 	Created   time.Time `json:"created"`
 	IdleSince time.Time `json:"idle_since,omitzero"` // zero while a job runs
 	Slots     int       `json:"slots"`
-	// Price in USD for each hour and Choice, which says why this kind of VM was taken, are from when the VM was created. Another controller
-	// does not know them any more.
-	Price   float64  `json:"price_usd_per_hour,omitempty"`
-	Choice  string   `json:"chosen_because,omitempty"`
-	Runners []Runner `json:"runners"`
+	// Price in USD for each hour, JobTime, and Choice, which says why this kind of VM was taken, are from when the VM was created. Another
+	// controller does not know them any more.
+	Price   float64 `json:"price_usd_per_hour,omitempty"`
+	JobTime float64 `json:"job_time,omitempty"`
+	Choice  string  `json:"chosen_because,omitempty"`
+	// ChosenBy is cost or time, or order if that should have counted but no price was known. It is empty if the variant only has an order.
+	ChosenBy string   `json:"chosen_by,omitempty"`
+	Runners  []Runner `json:"runners"`
 	// Drained says why the VM gets no new job although it is ready.
 	Drained string `json:"drained_because,omitempty"`
 	// Reason and Since say why and since when the VM is broken or being deleted.

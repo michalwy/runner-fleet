@@ -60,7 +60,7 @@ func full() (status.Fleet, *status.Log) {
 		switch i {
 		case 0:
 			v.Variant, v.Machine, v.Drained = "fast", spot, "variant cheap is active"
-			v.Price, v.Choice = 0.1012, "the shortest time: 0.1012 USD an hour x job time 0.75 / 4 jobs = 0.0190"
+			v.Price, v.JobTime, v.ChosenBy, v.Choice = 0.1012, 0.75, "time", "the shortest time: 0.1012 USD an hour x job time 0.75 / 4 jobs = 0.0190"
 		case 6:
 			v.State, v.Reason, v.Since, v.Ordered = status.Deleting, "no job for 5m0s", now.Add(-40*time.Second), true
 		case 7:
