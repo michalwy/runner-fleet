@@ -357,6 +357,7 @@ func (c *Controller) report(ctx context.Context, v *vm) error {
 
 // take reads a report. It may be older than what the controller knows from GitHub, so it only ever adds.
 func (c *Controller) take(v *vm, r *cloud.Report) {
+	c.account(time.Now())
 	v.idleSince = later(v.idleSince, r.IdleSince)
 	if v.phase == policy.Starting {
 		v.phase = policy.Ready

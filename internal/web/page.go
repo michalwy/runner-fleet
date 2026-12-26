@@ -38,6 +38,8 @@ var functions = template.FuncMap{
 	"when":     when,
 	"iso":      iso,
 	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
+	"money":    money,
+	"part":     func(v float64) string { return fmt.Sprintf("%.0f %%", 100*v) },
 	"percent":  func(v float64) string { return fmt.Sprintf("%.3g %%", 100*v) },
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
@@ -102,6 +104,19 @@ func took(d time.Duration) string {
 		return d.Round(time.Second).String()
 	}
 	return span(d.Round(time.Minute))
+}
+
+// money writes USD. Zero is not known.
+func money(usd float64) string {
+	switch {
+	case usd <= 0:
+		return "–"
+	case usd < 0.001:
+		return "<$0.001"
+	case usd < 0.1:
+		return fmt.Sprintf("$%.3f", usd)
+	}
+	return fmt.Sprintf("$%.2f", usd)
 }
 
 type overview struct {
@@ -195,6 +210,24 @@ func (o overview) Short(repository string) string {
 // Day counts the jobs of all queues that ended.
 func (o overview) Day() status.Count { return status.CountJobs(o.Ended) }
 
+// Priced tells whether the price of any VM of the last 24 hours is known. Without one the page has no costs.
+func (o overview) Priced() bool { return o.Costs.Sum().Hours > 0 }
+
+// CostGap says why the costs are too low, or the unused part too high, or nothing.
+func (o overview) CostGap() string {
+	var all []string
+	if sum := o.Costs.Sum(); sum.Unpriced >= 0.05 {
+		all = append(all, fmt.Sprintf("Without %.1f VM hours whose price is not known.", sum.Unpriced))
+	}
+	if o.HoursProblem != "" {
+		all = append(all, o.HoursProblem)
+	}
+	if o.EndedGap() != "" {
+		all = append(all, "Not all jobs are known yet, and the slots of the others count as unused.")
+	}
+	return strings.Join(all, " ")
+}
+
 func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
 
 // The states of jobs that have no result yet.
@@ -221,7 +254,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	n := map[string]int{}
 	for _, j := range o.Current {
 		one := status.Job{
-			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL,
+			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost,
 			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
 		}
 		one.Ran = max(1, o.Now.Sub(j.Started))

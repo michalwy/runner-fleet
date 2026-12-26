@@ -651,6 +651,10 @@ from the image while it is read), the reasons EC2 gives for a VM that was taken 
   database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
   The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus, and
   nothing waits for it.
+- **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
+  which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is a metric for each VM, which the controller reads back from
+  Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.
+  Hours without a known price are named and never counted as free. The counters for longer times are added up while the controller runs.
 - **The page gets its new content with a script** of its own, so an update of the controller does not leave the error page of a browser behind. It
   is the only script: it is within the page, the browser accepts no other, and it only talks to the controller. Without scripts the page works
   too.

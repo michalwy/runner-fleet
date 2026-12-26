@@ -85,4 +85,6 @@ The [status page](watching.md) shows for each kind of VM its price, its cost and
 or `by order` if no price was known. Point at it to see the whole reason, which the log line `create VM` has in `choice`. The log and the page say
 why prices cannot be read. `runner_fleet_price_usd_per_hour` has the prices as a metric.
 
+What the VMs and the jobs cost in the last 24 hours is on the page too: [what it costs](watching.md#what-it-costs).
+
 [`simulate`](simulate.md) uses `job_time`, and `price` instead of the prices of now. The [dry run](dry-run.md) asks no cloud, so it knows only `price`.

@@ -157,6 +157,9 @@ type Controller struct {
 	blocks      map[policy.CandidateID]*block
 	prices      map[cloud.Kind]price // of Spot VMs
 	priceless   map[string]string    // why the prices of a cloud are not known or old, by cloud
+	paid        map[string]paid      // what each VM costs, by its name
+	spent       map[string]float64   // USD since the start, by cloud
+	accounted   time.Time            // up to when that is counted
 	history     status.History
 	shares      []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs        status.Jobs
@@ -217,6 +220,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 		prices: map[cloud.Kind]price{}, priceless: map[string]string{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
+		paid: map[string]paid{}, spent: map[string]float64{},
 	}
 	for name := range clouds {
 		n.reach[name] = &reach{unsure: make(chan struct{}, 1)}
@@ -574,6 +578,7 @@ func (c *Controller) listen(ctx context.Context, q *queue, handle func(github.Up
 func (c *Controller) hear(q *queue, u github.Update) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.account(time.Now())
 	if !q.heard {
 		c.log.Info("listening to GitHub", "repository", q.repo.Name, "profile", q.profile, "wanted", u.Wanted)
 	}
@@ -666,6 +671,7 @@ func (c *Controller) decide(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
+	c.account(now)
 	if _, ready := c.ready(now); !ready || !c.leads() || ctx.Err() != nil {
 		return
 	}
@@ -937,6 +943,7 @@ func (c *Controller) lose(v *vm) {
 
 // forget ends the worker of a VM that does not exist any more.
 func (c *Controller) forget(v *vm) {
+	c.account(time.Now())
 	v.gone, v.span.Until = true, time.Now()
 	delete(c.vms, v.Name)
 	v.wake()
