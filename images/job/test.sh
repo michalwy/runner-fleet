@@ -9,7 +9,7 @@ docker compose version
 gh --version
 [ "$(echo '{"works": true}' | jq .works)" = true ]
 [ "$(sudo --non-interactive id --user)" = 0 ]
-ldconfig -p | grep --quiet libatomic.so.1
+grep libatomic.so.1 <<< "$(ldconfig -p)"
 curl --silent --show-error --fail --location --output unzip-test.zip https://github.com/actions/checkout/archive/refs/tags/v7.0.1.zip
 unzip -q unzip-test.zip
 # As actions/cache packs and unpacks. If this program is missing, it uses gzip and does not say so.
