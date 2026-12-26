@@ -25,7 +25,7 @@ const (
 	// reportTime is how long after a failure the report surely says if it was the end of the VM.
 	reportTime = 5 * time.Second
 	// unsureTime is how long after a failure on an unknown VM the cloud surely says if it took that VM back.
-	unsureTime = time.Minute
+	unsureTime = 2 * time.Minute
 	// ordinaryAfter is after how many losses a job deserves a VM that nobody takes back, and ordinaryFor how long that wish lasts.
 	ordinaryAfter = 2
 	ordinaryFor   = 30 * time.Minute
@@ -165,8 +165,8 @@ func (c *Controller) recoverAll(ctx context.Context) {
 				taken, err = c.taken(ctx, since)
 				return err
 			})
-			if len(taken) == 0 {
-				return
+			if taken == nil {
+				taken = map[string]time.Time{}
 			}
 			c.mu.Lock()
 			for name, at := range taken {
@@ -174,7 +174,16 @@ func (c *Controller) recoverAll(ctx context.Context) {
 					c.lostVMs[name] = at
 				}
 			}
+			// A VM can have said that it goes before the cloud says that it is gone.
+			for name, at := range c.lostVMs {
+				if _, ok := taken[name]; !ok {
+					taken[name] = at
+				}
+			}
 			c.mu.Unlock()
+			if len(taken) == 0 {
+				return
+			}
 		}
 		repo := todo[i]
 		c.recoverIn(ctx, repo, source, since, taken)

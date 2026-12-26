@@ -9,6 +9,15 @@ provider:
     subnet: ci
     image: projects/my-ci-project/global/images/family/runner-fleet
     disk_gb: 60
+  aws:
+    bucket: example-runner-fleet
+    bucket_region: eu-central-1
+    subnet: ci
+    security_group: runner-fleet
+    image: runner-fleet
+    instance_profile: runner-fleet-vm
+    schedule_role: arn:aws:iam::123456789012:role/runner-fleet-schedule
+    disk_gb: 60
 limits:
   max_vms: 8
   soft_max_vms: 2

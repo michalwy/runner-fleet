@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
 )
 
@@ -77,5 +79,42 @@ func TestWorkloadIdentity(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Errorf("%d calls, want 2", calls)
+	}
+}
+
+// The same at AWS: the token of a pod is exchanged for keys that are valid for a short time, and nothing but the role and the file is set.
+func TestWebIdentity(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if action, token := r.FormValue("Action"), r.FormValue("WebIdentityToken"); action != "AssumeRoleWithWebIdentity" || token != fmt.Sprintf("pod-%d", calls) {
+			t.Errorf("call %d: %s with %q", calls, action, token)
+		}
+		fmt.Fprintf(w, `<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>key-%d</AccessKeyId>
+			<SecretAccessKey>secret</SecretAccessKey><SessionToken>session</SessionToken><Expiration>%s</Expiration></Credentials>
+			</AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`, calls, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	}))
+	defer server.Close()
+
+	identity := filepath.Join(t.TempDir(), "token")
+	for _, key := range []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "AWS_DEFAULT_REGION"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::123456789012:role/runner-fleet-controller")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", identity)
+	t.Setenv("AWS_ENDPOINT_URL_STS", server.URL)
+	c, err := awsKeys(t.Context(), "eu-central-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range 2 {
+		if err := os.WriteFile(identity, fmt.Appendf(nil, "pod-%d", n+1), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		keys, err := c.Credentials.Retrieve(t.Context())
+		c.Credentials.(*sdk.CredentialsCache).Invalidate() // as if they had ended
+		if want := fmt.Sprintf("key-%d", n+1); err != nil || keys.AccessKeyID != want {
+			t.Errorf("%q, %v, want %s", keys.AccessKeyID, err, want)
+		}
 	}
 }

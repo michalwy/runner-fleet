@@ -1,4 +1,4 @@
-// Package pretend holds a GitHub and a Google Cloud that exist only in memory. They speak the real protocols, are as slow as the
+// Package pretend holds a GitHub, a Google Cloud and an AWS that exist only in memory. They speak the real protocols, are as slow as the
 // real ones were in milestone 0, and can fail. In a testing/synctest bubble hours pass in milliseconds.
 package pretend
 

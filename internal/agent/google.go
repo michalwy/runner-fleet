@@ -83,18 +83,18 @@ func (g *Google) Report(ctx context.Context, r cloud.Report) error {
 	return err
 }
 
-// Preempted waits for the notice. An ordinary VM never gets one.
-func (g *Google) Preempted(ctx context.Context) error {
+// Preempted waits for the notice. An ordinary VM never gets one. Google does not say when the end comes, only that it is up to 30 seconds later.
+func (g *Google) Preempted(ctx context.Context) (time.Time, error) {
 	for etag := ""; ; {
 		b, next, err := g.next(ctx, "preempted", etag)
 		if err != nil {
-			return err
+			return time.Time{}, err
 		}
 		if strings.TrimSpace(string(b)) == "TRUE" {
-			return nil
+			return time.Now().Add(goodbye), nil
 		}
 		if next == "" {
-			return errors.New("metadata server: no ETag")
+			return time.Time{}, errors.New("metadata server: no ETag")
 		}
 		etag = next
 	}

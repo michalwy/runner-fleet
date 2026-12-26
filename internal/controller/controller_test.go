@@ -18,6 +18,7 @@ import (
 
 	"github.com/michalwy/runner-fleet/internal/agent"
 	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/cloud/aws"
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/github"
@@ -34,6 +35,7 @@ type fleet struct {
 	log      *slog.Logger
 
 	mu       sync.Mutex
+	aws      bool
 	last     *controller.Controller
 	ends     []error     // of all controllers
 	noBoot   func() bool // the agent of a new VM never starts
@@ -65,19 +67,28 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	if os.Getenv("RUNNER_FLEET_TEST_LOG") != "" {
 		f.log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
-	f.world.Google.Boot = func(vm context.Context, m *pretend.Machine) {
+	boot := func(vm context.Context, mailbox agent.Mailbox, shutdown func()) {
 		f.mu.Lock()
 		dead := f.noBoot != nil && f.noBoot()
 		f.mu.Unlock()
 		if dead {
 			return
 		}
+		if m, ok := mailbox.(*agent.AWS); ok && agent.Retry(vm, f.log, "mailbox", func() error { return m.Open(vm) }) != nil {
+			return
+		}
 		containers := pretend.NewContainers(vm, f.world.GitHub)
 		containers.Bad = f.badStart
-		agent.New(agent.NewGoogle(m.MetadataURL(f.world.URL), f.world.Client), containers, m.Shutdown, f.log).Run(vm)
+		agent.New(mailbox, containers, shutdown, f.log).Run(vm)
+	}
+	f.world.Google.Boot = func(vm context.Context, m *pretend.Machine) {
+		boot(vm, agent.NewGoogle(m.MetadataURL(f.world.URL), f.world.Client), m.Shutdown)
+	}
+	f.world.AWS.Boot = func(vm context.Context, m *pretend.Instance) {
+		boot(vm, agent.NewAWS(m.Client(f.world), f.world.Endpoint), m.Shutdown)
 	}
 	t.Cleanup(func() {
-		for _, m := range f.world.Google.All() {
+		for _, m := range f.machines() {
 			m.Vanish()
 		}
 		time.Sleep(time.Hour) // GitHub notices everything
@@ -123,10 +134,53 @@ func (f *fleet) provider() *google.Google {
 	}, f.world.URL+"/compute/v1", f.world.Client, f.world.Tokens())
 }
 
+// useAWS puts a tier at AWS between the two candidates at Google, and AWS alone below the other profile.
+func (f *fleet) useAWS() {
+	f.aws = true
+	at := func(tier int, zone string, spot bool) controller.Candidate {
+		return controller.Candidate{Tier: tier, Machine: cloud.Machine{Cloud: "aws", Type: "m7a.xlarge", Zone: zone, Spot: spot, DiskType: "gp3"}}
+	}
+	own, release := f.settings.Profiles["fleet"][""], f.settings.Profiles["release"][""]
+	last := own.Candidates[1]
+	last.Tier = 3
+	own.Candidates = []controller.Candidate{own.Candidates[0], at(2, "eu-central-1a", true), at(2, "eu-west-1b", true), last}
+	release.Candidates = []controller.Candidate{at(1, "eu-central-1b", false)}
+	f.settings.Profiles["fleet"], f.settings.Profiles["release"] = controller.Profile{"": own}, controller.Profile{"": release}
+}
+
+func (f *fleet) clouds() map[string]cloud.Provider {
+	all := map[string]cloud.Provider{"google": f.provider()}
+	if f.aws {
+		all["aws"] = aws.New(aws.Settings{
+			Fleet: "example", Bucket: "my-ci-mailbox", BucketRegion: "eu-central-1", Subnet: "ci", SecurityGroup: "ci", Image: "runner-fleet",
+			InstanceProfile: "runner-fleet-vm", DiskGB: 50, Zones: []string{"eu-central-1a", "eu-central-1b", "eu-west-1b"},
+		}, f.world.Keys(), f.world.Endpoint)
+	}
+	return all
+}
+
+// machine is a VM of any cloud.
+type machine struct {
+	Cloud, Name     string
+	Created, Gone   time.Time
+	Vanish, Preempt func()
+}
+
+// machines returns every VM that was ever created, those of Google first.
+func (f *fleet) machines() (all []machine) {
+	for _, m := range f.world.Google.All() {
+		all = append(all, machine{"google", m.Name, m.Created, m.Gone, m.Vanish, m.Preempt})
+	}
+	for _, m := range f.world.AWS.All() {
+		all = append(all, machine{"aws", m.Name, m.Created, m.Gone, m.Vanish, m.Preempt})
+	}
+	return all
+}
+
 func (f *fleet) run(ctx context.Context) error {
 	var err error
 	for ctx.Err() == nil { // the program ends with an error, and whoever runs it starts it again
-		c := controller.New(f.settings, map[string]cloud.Provider{"google": f.provider()}, f.log)
+		c := controller.New(f.settings, f.clouds(), f.log)
 		f.mu.Lock()
 		f.last = c
 		f.mu.Unlock()
@@ -173,10 +227,10 @@ func (f *fleet) check(jobs int, wait time.Duration) []pretend.Job {
 			f.t.Errorf("%s is still %s", j.Name, j.Status)
 		}
 	}
-	if vms := f.world.Google.VMs(); len(vms) > 0 {
+	if vms := append(f.world.Google.VMs(), f.world.AWS.VMs()...); len(vms) > 0 {
 		f.t.Errorf("VMs left: %v", vms)
 	}
-	if faults := f.world.Google.Faults; len(faults) > 0 {
+	if faults := slices.Concat(f.world.Google.Faults, f.world.AWS.Faults); len(faults) > 0 {
 		f.t.Errorf("%d faults, the first: %s", len(faults), faults[0])
 	}
 	if n := f.mostVMs(); n > f.settings.Policy.MaxVMs {
@@ -196,7 +250,7 @@ func (f *fleet) succeeded(jobs []pretend.Job) {
 
 // mostVMs counts how many VMs existed at the same time.
 func (f *fleet) mostVMs() (most int) {
-	all := f.world.Google.All()
+	all := f.machines()
 	for _, a := range all {
 		n := 0
 		for _, b := range all {
@@ -462,12 +516,22 @@ func TestRandom(t *testing.T) {
 	for seed := range uint64(40) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) { randomStory(t, seed) })
+			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, false) })
 		})
 	}
 }
 
-func randomStory(t *testing.T, seed uint64) {
+// TestRandomTwoClouds is the same with Google and AWS.
+func TestRandomTwoClouds(t *testing.T) {
+	for seed := range uint64(12) { // each combination of what depends on the seed once
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, true) })
+		})
+	}
+}
+
+func randomStory(t *testing.T, seed uint64, two bool) {
 	var mu sync.Mutex
 	source := rand.New(rand.NewPCG(seed, 0))
 	calm := false // at the end nothing goes wrong any more
@@ -487,6 +551,10 @@ func randomStory(t *testing.T, seed uint64) {
 		}
 		return []pretend.Trouble{pretend.Refused, pretend.AnswerLost}[number(2)]
 	})
+	if two {
+		f.useAWS()
+		f.world.AWS.Late = time.Duration(number(20)) * time.Second
+	}
 	f.settings.Policy.MaxVMs = 1 + number(4)
 	for name := range f.settings.Policy.Profiles {
 		f.profile(name, func(p *policy.Profile) {
@@ -512,7 +580,8 @@ func randomStory(t *testing.T, seed uint64) {
 			return "", false
 		})
 	}
-	f.world.Google.Full = func(string, string, bool) bool { return chance(0.2) }
+	f.world.Google.Full = func(string, string, bool) bool { return chance(0.2) || two && chance(0.4) }
+	f.world.AWS.Full = func(string, string, bool) bool { return chance(0.2) }
 	f.noBoot = func() bool { return chance(0.1) }
 	f.badStart = func() bool { return chance(0.05) }
 
@@ -540,11 +609,10 @@ func randomStory(t *testing.T, seed uint64) {
 			time.Sleep(time.Duration(number(200)) * time.Second)
 			stop = f.start()
 		case 3:
-			if vms := f.world.Google.VMs(); len(vms) > 0 && chance(0.5) {
-				_, name, _ := strings.Cut(vms[number(len(vms))], "/")
-				all := f.world.Google.All()
-				m := all[slices.IndexFunc(all, func(m *pretend.Machine) bool { return m.Name == name })]
-				vanished = append(vanished, name)
+			all := slices.DeleteFunc(f.machines(), func(m machine) bool { return !m.Gone.IsZero() })
+			if len(all) > 0 && chance(0.5) {
+				m := all[number(len(all))]
+				vanished = append(vanished, m.Name)
 				if chance(0.5) {
 					m.Preempt()
 				} else {

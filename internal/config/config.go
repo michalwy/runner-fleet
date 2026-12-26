@@ -41,15 +41,22 @@ type GitHub struct {
 // Provider holds the settings of the cloud.
 type Provider struct {
 	Google *Google `yaml:"google"`
+	AWS    *AWS    `yaml:"aws"`
 }
 
-// CloudGoogle is the name of a cloud, as in the configuration.
-const CloudGoogle = "google"
+// CloudGoogle and CloudAWS are the names of the clouds, as in the configuration.
+const (
+	CloudGoogle = "google"
+	CloudAWS    = "aws"
+)
 
 // Names returns the clouds that are configured.
 func (p Provider) Names() (names []string) {
 	if p.Google != nil {
 		names = append(names, CloudGoogle)
+	}
+	if p.AWS != nil {
+		names = append(names, CloudAWS)
 	}
 	return names
 }
@@ -60,6 +67,18 @@ type Google struct {
 	Subnet  string `yaml:"subnet"` // the name; it must exist in the region of every candidate
 	Image   string `yaml:"image"`  // projects/my-ci-project/global/images/family/runner-fleet
 	DiskGB  int    `yaml:"disk_gb"`
+}
+
+// AWS says where at AWS the VMs are created. The subnet, the security group and the image have the same names in every region.
+type AWS struct {
+	Bucket          string `yaml:"bucket"` // private; it holds the mailboxes of the VMs
+	BucketRegion    string `yaml:"bucket_region"`
+	Subnet          string `yaml:"subnet"`           // its tag Name; one in the zone of every candidate
+	SecurityGroup   string `yaml:"security_group"`   // its name
+	Image           string `yaml:"image"`            // the value of the tag runner-fleet-image
+	InstanceProfile string `yaml:"instance_profile"` // the name; with the role of the VMs
+	ScheduleRole    string `yaml:"schedule_role"`    // the ARN of the role that ends VMs
+	DiskGB          int    `yaml:"disk_gb"`
 }
 
 // Limits bound the cost, whatever the demand is.
@@ -134,8 +153,11 @@ type VM struct {
 
 // Cloud says by the zone which cloud a candidate belongs to: no two of them name their zones alike. It is empty for something else.
 func (v VM) Cloud() string {
-	if googleZone.MatchString(v.Zone) {
+	switch {
+	case googleZone.MatchString(v.Zone):
 		return CloudGoogle
+	case awsZone.MatchString(v.Zone):
+		return CloudAWS
 	}
 	return ""
 }
@@ -244,6 +266,10 @@ func (c *Config) setDefaults() {
 	if g := c.Provider.Google; g != nil {
 		setDefault(&g.DiskGB, 50)
 	}
+	if a := c.Provider.AWS; a != nil {
+		setDefault(&a.DiskGB, 50)
+		setDefault(&a.Image, "runner-fleet")
+	}
 	setDefault(&c.Limits.SoftMaxWait, Duration(15*time.Minute))
 	for name, p := range c.Profiles {
 		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
@@ -254,7 +280,7 @@ func (c *Config) setDefaults() {
 		}
 		for _, v := range p.All() {
 			for _, vm := range v.Candidates() {
-				setDefault(&vm.DiskType, "pd-balanced")
+				setDefault(&vm.DiskType, map[string]string{CloudGoogle: "pd-balanced", CloudAWS: "gp3"}[vm.Cloud()])
 			}
 		}
 		c.Profiles[name] = p
@@ -278,6 +304,13 @@ var (
 	googleName     = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
 	googleImage    = regexp.MustCompile(`^projects/[a-z0-9.:-]+/global/images/(family/)?[a-z0-9-]+$`)
 	googleZone     = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+-[a-z]$`)
+	awsRegion      = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
+	awsZone        = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+[a-z]$`)
+	awsType        = regexp.MustCompile(`^[a-z0-9-]+\.[a-z0-9-]+$`)
+	awsBucket      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
+	awsName        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	awsRole        = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
+	awsDisk        = regexp.MustCompile(`^gp[23]$`)
 )
 
 type checker struct{ errs []error }
@@ -294,13 +327,24 @@ func (c *Config) check() error {
 	k.that(c.GitHub.AppID > 0, "github.app_id: missing")
 	k.that(c.GitHub.PrivateKeyFile != "", "github.private_key_file: missing")
 
-	if g := c.Provider.Google; g == nil {
-		k.that(false, "provider.google: missing")
-	} else {
+	k.that(len(c.Provider.Names()) > 0, "provider: need google, aws or both")
+	if g := c.Provider.Google; g != nil {
 		k.that(googleName.MatchString(g.Project), "provider.google.project: need the id of a project")
 		k.that(googleName.MatchString(g.Subnet), "provider.google.subnet: need the name of a subnet")
 		k.that(googleImage.MatchString(g.Image), "provider.google.image: need projects/<project>/global/images/<name> or .../images/family/<name>")
 		k.that(g.DiskGB >= 20, "provider.google.disk_gb: need at least 20, the size of the image")
+	}
+
+	if a := c.Provider.AWS; a != nil {
+		k.that(awsBucket.MatchString(a.Bucket), "provider.aws.bucket: need the name of a bucket, without dots")
+		k.that(awsRegion.MatchString(a.BucketRegion), "provider.aws.bucket_region: need a region like eu-central-1")
+		for _, n := range []struct{ key, value string }{
+			{"subnet", a.Subnet}, {"security_group", a.SecurityGroup}, {"image", a.Image}, {"instance_profile", a.InstanceProfile},
+		} {
+			k.that(awsName.MatchString(n.value), "provider.aws.%s: need a name of letters, digits, dots, dashes and underscores", n.key)
+		}
+		k.that(awsRole.MatchString(a.ScheduleRole), "provider.aws.schedule_role: need arn:aws:iam::<account>:role/<name>")
+		k.that(a.DiskGB >= 20, "provider.aws.disk_gb: need at least 20, the size of the image")
 	}
 
 	// Both limits are required: nobody should find out by the bill that there was none.
@@ -311,7 +355,7 @@ func (c *Config) check() error {
 
 	k.that(len(c.Profiles) > 0, "profiles: need at least one")
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
-		c.Profiles[name].check(&k, name)
+		c.Profiles[name].check(&k, name, c.Provider.Names())
 	}
 
 	k.that(len(c.Repositories) > 0, "repositories: need at least one")
@@ -348,7 +392,7 @@ func (c *Config) check() error {
 	return errors.Join(k.errs...)
 }
 
-func (p Profile) check(k *checker, name string) {
+func (p Profile) check(k *checker, name string, clouds []string) {
 	at := "profiles." + name
 	k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
 	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
@@ -357,7 +401,7 @@ func (p Profile) check(k *checker, name string) {
 	k.that(*p.MaxRetries >= 0 && *p.MaxRetries <= 20, "%s.max_retries: need 0 to 20", at)
 	if p.Variants == nil {
 		k.that(p.DefaultVariant == "", "%s.default_variant: there are no variants", at)
-		p.Variant.check(k, at)
+		p.Variant.check(k, at, clouds)
 		return
 	}
 	k.that(p.Slots == 0 && p.JobMemory == 0 && p.DockerMemory == 0 && p.VMs == nil,
@@ -367,11 +411,11 @@ func (p Profile) check(k *checker, name string) {
 	for _, variant := range slices.Sorted(maps.Keys(p.Variants)) {
 		at := at + ".variants." + variant
 		k.that(profileName.MatchString(variant), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
-		p.Variants[variant].check(k, at)
+		p.Variants[variant].check(k, at, clouds)
 	}
 }
 
-func (v Variant) check(k *checker, at string) {
+func (v Variant) check(k *checker, at string, clouds []string) {
 	k.that(v.Slots >= 1 && v.Slots <= 32, "%s.slots: need 1 to 32", at)
 	k.that(v.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
 	k.that(v.DockerMemory == 0 || v.DockerMemory >= 256<<20 && v.DockerMemory <= v.JobMemory-256<<20,
@@ -385,9 +429,19 @@ func (v Variant) check(k *checker, at string) {
 			if len(tier) > 1 {
 				at += fmt.Sprintf("[%d]", j)
 			}
-			k.that(googleName.MatchString(vm.Type), "%s.type: need a machine type", at)
-			k.that(googleZone.MatchString(vm.Zone), "%s.zone: need a zone like europe-west1-b", at)
-			k.that(googleName.MatchString(vm.DiskType), "%s.disk_type: need a disk type", at)
+			types, disks := googleName, googleName
+			switch in := vm.Cloud(); in {
+			case "":
+				k.that(false, "%s.zone: need a zone like europe-west1-b (Google) or eu-central-1a (AWS)", at)
+				continue
+			case CloudAWS:
+				types, disks = awsType, awsDisk
+				fallthrough
+			default:
+				k.that(slices.Contains(clouds, in), "%s.zone: %s belongs to a cloud that is not configured: provider.%s is missing", at, vm.Zone, in)
+			}
+			k.that(types.MatchString(vm.Type), "%s.type: need a machine type of that cloud", at)
+			k.that(disks.MatchString(vm.DiskType), "%s.disk_type: need a disk type of that cloud", at)
 		}
 	}
 }

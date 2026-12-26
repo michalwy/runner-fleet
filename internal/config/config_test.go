@@ -176,7 +176,7 @@ func TestReportsEverythingAtOnce(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, want := range []string{"github.app_id", "provider.google", "limits.max_vms", "profiles", "repositories"} {
+	for _, want := range []string{"github.app_id", "provider: need google, aws or both", "limits.max_vms", "profiles", "repositories"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q is missing in:\n%v", want, err)
 		}
