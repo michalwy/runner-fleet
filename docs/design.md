@@ -79,7 +79,12 @@ GitHub hands jobs only to runners that are registered; it does not create machin
 GitHub gives a job to a runner at any moment, so "this runner is idle" may be wrong a second later. Before the controller deletes
 a VM it therefore **removes the VM's runners from GitHub**, which GitHub refuses for a runner with a job. Only then the VM goes.
 
-GitHub allows one listener for each scale set. That is also the lock between two controllers: the second one does nothing.
+GitHub allows one listener for each scale set. That is also the lock between two controllers: the second one waits and does not
+even look at the VMs. A controller that loses its session to another one ends with an error and has to be started again, because
+what it knows is old. *To verify:* how long GitHub keeps the session of a controller that crashed; until then the next one waits.
+
+A number that is too high would create VMs for nothing, again and again. If GitHub still wants runners but has sent no news for 10
+minutes, the controller opens a new session, which starts with fresh numbers.
 
 The client is a public preview, so it stays behind our own interface (`internal/github`). The fallback, asking the REST API
 which jobs wait, is known to work.
@@ -115,6 +120,7 @@ What makes these rules safe:
 - **A VM with a job is never deleted.** While jobs wait, a VM whose runner was started less than 5 minutes ago stays too, because
   that runner is about to get one.
 - **Every VM counts for the limits until it is gone**, also while it starts and while it is being deleted.
+- **The daily limit stops new VMs only.** Those that exist go on, for `max_age` at most, and so the hours can go above it.
 - **A lost job needs no new runner.** GitHub counts it as running for almost 10 more minutes, so the policy subtracts it.
 - A job that is done is sometimes still in GitHub's number, and then a runner too many starts. It does no harm: it takes the next
   job, and does not keep its VM alive.
@@ -154,8 +160,13 @@ something halfway. Such jobs belong in a profile without Spot.
 
 - Every VM carries the fleet's label. The cloud's list is the truth: the controller keeps no database, and rebuilds its
   state from the cloud and from GitHub after a restart. The orders in the VM's metadata name its runners.
+- A VM whose creation failed for any reason but missing capacity may exist all the same. The controller deletes it, and counts it
+  until it is missing in the cloud's list.
+- The VM hours of the last 24 hours are only in the controller's memory. After a restart it counts the VMs that exist, but not
+  those that were deleted before. `max_vms` holds in any case.
 - A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
-- Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us.
+- Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us: `max_age` and
+  6 hours, which is how long a job may take by GitHub's default.
 - An agent without a job and without a sign of the controller for 30 minutes shuts its VM down.
 
 ## 5. Configuration
@@ -274,7 +285,8 @@ second provider.
 - **Status page:** read-only, on the internal port: queue, VMs, what runs where, links to the jobs.
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything.
-- **Dry run:** `--dry-run` decides and logs, and changes nothing.
+- **Dry run:** `--dry-run` decides and logs, and changes nothing. (Milestone 3: learning the demand needs a scale set and its only
+  session, so this is more than a switch.)
 - **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it.
 - **If it fails**, jobs wait at GitHub. The way back is the label: `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}`. Jobs that
   already wait have to be started again.
@@ -343,7 +355,7 @@ Each one ends with something that can be shown.
 1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
    restart, falling back to other candidates. Policy tests and simulator. *Done when* a real repository has used it for a week without a VM left behind.
 2. **Losses and releases.** Repeating lost jobs, several profiles, isolation tests.
-3. **Several repositories.** Sharing, priorities, metrics, status page, MCP server, documentation for others, first tagged release.
+3. **Several repositories.** Sharing, priorities, metrics, status page, MCP server, dry run, documentation for others, first tagged release.
 4. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions

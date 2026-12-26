@@ -1,0 +1,356 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/policy"
+)
+
+const (
+	// readEvery keeps below Google's 10 reads per minute and VM.
+	readEvery = 7 * time.Second
+	// restEvery is for a VM where nothing is expected.
+	restEvery = 30 * time.Second
+	// firstRead is when a new VM may have reported.
+	firstRead = 40 * time.Second
+	// signEvery shows the agent that somebody still knows about it.
+	signEvery = 10 * time.Minute
+	// answerTime is how long an agent may take to follow an order.
+	answerTime = 3 * time.Minute
+	// deleteAgain is when a deletion that has not worked is ordered once more.
+	deleteAgain = 3 * time.Minute
+	failPause   = 10 * time.Second
+)
+
+// vm is one VM. Only its own worker talks to the cloud and to GitHub about it, one call after the other. So changes that come
+// while a call is under way are joined together.
+type vm struct {
+	cloud.Ref
+	candidate int // -1: created before the last start of the controller
+	created   time.Time
+	exists    time.Time // since when it must be in the cloud's list; zero while it is created
+	span      *policy.Span
+	phase     policy.Phase
+	before    policy.Phase // the phase before Deleting, if GitHub refuses to let a runner go
+	guarded   bool         // no runner of it can get a job any more, so it may be deleted
+	gone      bool
+	idleSince time.Time
+	runners   []*runner
+
+	changed    bool // the orders have not been sent
+	seq        int64
+	sent       time.Time // the last orders
+	sentSeq    int64
+	answered   int64     // the last orders that the agent has followed
+	unanswered time.Time // since when it owes an answer
+
+	read    time.Time // the last report
+	deleted time.Time // the last order to delete it
+	bell    chan struct{}
+}
+
+type runner struct {
+	cloud.Runner // without an ID it is not registered at GitHub yet
+	busy         bool
+}
+
+func newVM(ref cloud.Ref, created time.Time) *vm {
+	return &vm{Ref: ref, candidate: -1, created: created, idleSince: created, bell: make(chan struct{}, 1)}
+}
+
+func (v *vm) wake() {
+	select {
+	case v.bell <- struct{}{}:
+	default:
+	}
+}
+
+// drop takes a runner out of the orders, so that the agent removes its container.
+func (v *vm) drop(r *runner) {
+	v.runners = slices.DeleteFunc(v.runners, func(o *runner) bool { return o == r })
+	v.changed = true
+	v.wake()
+}
+
+// adopt takes over a VM that an earlier controller created.
+func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
+	v := newVM(found.Ref, found.Created)
+	v.exists, v.span = time.Now(), &policy.Span{From: found.Created}
+	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
+	for _, r := range found.Orders.Runners {
+		v.runners = append(v.runners, &runner{Runner: r})
+	}
+	if !found.Stopped {
+		// Without its report the VM would look as if it had never started.
+		v.read = time.Now()
+		r, err := c.cloud.Report(ctx, v.Ref)
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			c.mu.Lock()
+			c.take(v, r)
+			c.mu.Unlock()
+		}
+	}
+	c.log.Info("VM taken over", "vm", v.Name, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
+	return v, nil
+}
+
+// build creates the VM. If that fails, it makes sure that nothing is left. It returns whether there is still something to tend.
+func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
+	call, cancel := context.WithTimeout(ctx, callTime)
+	defer cancel()
+	err := c.cloud.Create(call, cloud.Spec{
+		Name: v.Name, Profile: c.settings.Profile, Machine: m,
+		MaxRunTime: c.settings.Policy.MaxAge + jobTime,
+		Orders:     cloud.Orders{JobMemory: c.settings.JobMemory},
+	})
+	if err == nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		v.exists, v.sent = time.Now(), time.Now()
+		return true
+	}
+	if ctx.Err() != nil {
+		return false // the next controller finds the VM, if there is one
+	}
+	level := c.log.Error
+	if errors.Is(err, cloud.ErrNoCapacity) {
+		level = c.log.Warn
+	}
+	level("VM not created", "vm", v.Name, "error", err)
+	c.mu.Lock()
+	c.block(v.candidate, err.Error())
+	v.phase = policy.Deleting
+	c.mu.Unlock()
+	for {
+		err := c.cloud.Delete(ctx, v.Ref)
+		if err == nil {
+			break
+		}
+		c.log.Error("VM not deleted after a failed creation", "vm", v.Name, "error", err)
+		if !pause(ctx, failPause) {
+			return false
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if errors.Is(err, cloud.ErrNoCapacity) {
+		c.forget(v)
+		return false
+	}
+	// It may exist although its creation failed. Then it counts for the limits until a list lacks it.
+	v.exists, v.guarded, v.deleted = time.Now(), true, time.Now()
+	return true
+}
+
+func pause(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// tend does one thing after the other for a VM, until the VM is gone.
+func (c *Controller) tend(ctx context.Context, v *vm) {
+	for ctx.Err() == nil {
+		c.mu.Lock()
+		if v.gone {
+			c.mu.Unlock()
+			return
+		}
+		do, wait := c.next(v, time.Now())
+		c.mu.Unlock()
+		if do == nil {
+			select {
+			case <-ctx.Done():
+			case <-v.bell:
+			case <-time.After(wait):
+			}
+			continue
+		}
+		call, cancel := context.WithTimeout(ctx, callTime)
+		err := do(call)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			c.log.Error("failed, trying again", "vm", v.Name, "error", err)
+			pause(ctx, failPause)
+		}
+	}
+}
+
+// next chooses what to do for a VM now, or says how long there is nothing to do. The lock must be held.
+func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error, wait time.Duration) {
+	if v.phase == policy.Deleting && c.heard {
+		switch {
+		case !v.guarded:
+			return func(ctx context.Context) error { return c.guard(ctx, v) }, 0
+		case v.guarded && now.Sub(v.deleted) >= deleteAgain:
+			return func(ctx context.Context) error { return c.delete(ctx, v) }, 0
+		}
+		return nil, 5 * time.Second
+	}
+	if i := slices.IndexFunc(v.runners, func(r *runner) bool { return r.ID == 0 }); i >= 0 && c.heard && v.phase != policy.Deleting {
+		r := v.runners[i]
+		return func(ctx context.Context) error { return c.register(ctx, v, r) }, 0
+	}
+	if c.heard && (v.changed || now.Sub(v.sent) >= signEvery) {
+		return func(ctx context.Context) error { return c.send(ctx, v) }, 0
+	}
+	due := v.read.Add(restEvery)
+	switch {
+	case v.phase == policy.Starting:
+		due = later(v.read.Add(readEvery), v.created.Add(firstRead))
+	case v.answered < v.sentSeq:
+		due = v.read.Add(readEvery)
+	}
+	if wait := due.Sub(now); wait > 0 {
+		return nil, min(wait, restEvery)
+	}
+	return func(ctx context.Context) error { return c.report(ctx, v) }, 0
+}
+
+// register makes a runner known to GitHub.
+func (c *Controller) register(ctx context.Context, v *vm, r *runner) error {
+	id, config, err := c.set.NewRunner(ctx, r.Name)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		// GitHub may have the runner although its answer was lost, so the next try needs another name.
+		r.Name = v.Name + "-" + random(2)
+		return err
+	}
+	r.ID, r.Config = id, config
+	v.changed = true
+	return nil
+}
+
+// send writes the complete orders.
+func (c *Controller) send(ctx context.Context, v *vm) error {
+	c.mu.Lock()
+	v.changed = false
+	v.seq++ // also after a failure: the call may have arrived
+	orders := cloud.Orders{Seq: v.seq, JobMemory: c.settings.JobMemory}
+	for _, r := range v.runners {
+		if r.ID != 0 {
+			orders.Runners = append(orders.Runners, r.Runner)
+		}
+	}
+	c.mu.Unlock()
+	err := c.cloud.Send(ctx, v.Ref, orders)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		v.changed = true
+		return err
+	}
+	v.sent, v.sentSeq = time.Now(), orders.Seq
+	if v.unanswered.IsZero() {
+		v.unanswered = time.Now()
+	}
+	return nil
+}
+
+func (c *Controller) report(ctx context.Context, v *vm) error {
+	c.mu.Lock()
+	v.read = time.Now()
+	c.mu.Unlock()
+	r, err := c.cloud.Report(ctx, v.Ref)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if r != nil {
+		c.take(v, r)
+	}
+	if v.phase == policy.Ready && !v.unanswered.IsZero() && time.Since(v.unanswered) > answerTime {
+		c.log.Error("the agent does not answer", "vm", v.Name)
+		v.phase = policy.Broken
+	}
+	c.tell()
+	return nil
+}
+
+// take reads a report. It may be older than what the controller knows from GitHub, so it only ever adds.
+func (c *Controller) take(v *vm, r *cloud.Report) {
+	v.idleSince = later(v.idleSince, r.IdleSince)
+	if v.phase == policy.Starting {
+		v.phase = policy.Ready
+		c.log.Info("VM ready", "vm", v.Name, "after", time.Since(v.created).Round(time.Second).String())
+	}
+	if r.Seq > v.answered {
+		v.answered, v.unanswered = r.Seq, time.Now()
+	}
+	if v.answered >= v.sentSeq {
+		v.unanswered = time.Time{}
+	}
+	for _, own := range slices.Clone(v.runners) {
+		switch r.Runners[own.Name] {
+		case cloud.Busy:
+			c.gotJob(v, own)
+		case cloud.Done:
+			c.log.Info("runner done", "vm", v.Name, "runner", own.Name)
+			v.drop(own)
+		}
+	}
+	if reason := r.Broken; v.phase == policy.Ready && (reason != "" || r.Preempted) {
+		if r.Preempted {
+			reason = "the cloud takes it back"
+		}
+		c.log.Error("the VM gets no more jobs", "vm", v.Name, "reason", reason)
+		v.phase = policy.Broken
+	}
+}
+
+// guard takes the runners of a VM away from GitHub before the VM is deleted. GitHub refuses if one has just got a job. Then the VM
+// stays.
+func (c *Controller) guard(ctx context.Context, v *vm) error {
+	c.mu.Lock()
+	runners := slices.Clone(v.runners)
+	c.mu.Unlock()
+	for _, r := range runners {
+		var err error
+		if r.ID != 0 {
+			err = c.set.RemoveRunner(ctx, r.ID)
+		}
+		c.mu.Lock()
+		switch {
+		case errors.Is(err, github.ErrBusy):
+			c.log.Info("the VM stays, it has just got a job", "vm", v.Name, "runner", r.Name)
+			c.gotJob(v, r)
+			v.phase = v.before
+			c.tell()
+			c.mu.Unlock()
+			return nil
+		case err != nil:
+			c.mu.Unlock()
+			return err
+		}
+		v.drop(r)
+		c.mu.Unlock()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A runner that GitHub said has finished meanwhile is no obstacle, and new ones do not come in this phase.
+	v.guarded = true
+	return nil
+}
+
+func (c *Controller) delete(ctx context.Context, v *vm) error {
+	if err := c.cloud.Delete(ctx, v.Ref); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v.deleted = time.Now()
+	return nil
+}

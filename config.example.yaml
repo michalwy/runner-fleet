@@ -15,7 +15,7 @@ provider:
 
 limits:                          # both are required
   max_vms: 8
-  max_vm_hours_per_day: 100      # in the last 24 hours; above it no new VM is created
+  max_vm_hours_per_day: 100      # in the last 24 hours; above it no new VM is created, and those that exist go on
 
 profiles:                        # this version: exactly one
   fleet:                         # the label in runs-on

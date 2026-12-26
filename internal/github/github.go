@@ -19,8 +19,16 @@ import (
 	"github.com/actions/scaleset"
 )
 
+// ErrTaken means that somebody else listens to the scale set. It can also be an earlier session of this controller, until GitHub
+// notices that it has ended.
+var ErrTaken = errors.New("another controller listens to the scale set")
+
 // ErrBusy means that a runner has a job, so GitHub does not remove it.
 var ErrBusy = errors.New("the runner has a job")
+
+// freshAfter is how long the last number of wanted runners is believed when no news comes. A number that is too high would create
+// VMs for nothing, again and again.
+const freshAfter = 10 * time.Minute
 
 // runnerGroup is the default group, the only one that a repository of a personal account has.
 const runnerGroup = 1
@@ -185,10 +193,19 @@ func (s *ScaleSet) SetCapacity(n int) {
 // Listen hands over news until the context ends or something fails. GitHub allows one listener for each scale set, so a
 // second controller fails here and does nothing.
 func (s *ScaleSet) Listen(ctx context.Context, handle func(Update)) error {
+	for {
+		if err := s.listenOnce(ctx, handle); err != nil {
+			return err
+		}
+	}
+}
+
+// listenOnce opens a session, which starts with fresh numbers. It returns nil when these are too old.
+func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
 	session, err := s.client.MessageSessionClient(ctx, s.id, "runner-fleet")
 	if err != nil {
 		if errors.Is(err, scaleset.ConflictError) {
-			return fmt.Errorf("another controller listens to scale set %s, or GitHub has not noticed yet that it stopped: %w", s.name, err)
+			return fmt.Errorf("%w %s: %w", ErrTaken, s.name, err)
 		}
 		return fmt.Errorf("session of scale set %s: %w", s.name, err)
 	}
@@ -199,8 +216,10 @@ func (s *ScaleSet) Listen(ctx context.Context, handle func(Update)) error {
 			s.log.Warn("session not closed; GitHub refuses the next one for a while", "scale_set", s.name, "error", err)
 		}
 	}()
+	wanted, news := 0, time.Now()
 	if first := session.Session().Statistics; first != nil {
-		handle(Update{Wanted: first.TotalAssignedJobs})
+		wanted = first.TotalAssignedJobs
+		handle(Update{Wanted: wanted})
 	}
 	for last := 0; ; {
 		s.mu.Lock()
@@ -215,11 +234,17 @@ func (s *ScaleSet) Listen(ctx context.Context, handle func(Update)) error {
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case err != nil && broken, err == nil && m == nil:
+			if wanted > 0 && time.Since(news) >= freshAfter {
+				return nil
+			}
 			continue // the capacity changed, or there was no news
 		case err != nil:
 			return fmt.Errorf("messages of scale set %s: %w", s.name, err)
 		}
-		last = m.MessageID
+		last, news = m.MessageID, time.Now()
+		if m.Statistics != nil {
+			wanted = m.Statistics.TotalAssignedJobs
+		}
 		if err := s.take(ctx, session, m, handle); err != nil {
 			return fmt.Errorf("message of scale set %s: %w", s.name, err)
 		}

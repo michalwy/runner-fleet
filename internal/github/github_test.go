@@ -146,3 +146,26 @@ func TestOpenFails(t *testing.T) {
 		}
 	})
 }
+
+func TestLostNews(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		s := scaleSet(t, w)
+		s.SetCapacity(1)
+		news := listen(t, s)
+		<-news
+		j := w.GitHub.Queue("test", "fleet", time.Minute)
+		if u := <-news; u.Wanted != 1 {
+			t.Fatalf("after the job was queued: %+v", u)
+		}
+		w.GitHub.Mute = true
+		w.GitHub.Cancel(j)
+		begin := time.Now()
+		if u := <-news; u.Wanted != 0 {
+			t.Errorf("after the lost news: %+v", u)
+		}
+		if took := time.Since(begin); took > 11*time.Minute {
+			t.Errorf("the old number was believed for %s", took)
+		}
+	})
+}
