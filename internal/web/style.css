@@ -33,6 +33,15 @@ a { color: var(--fill); }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 .runs { color: var(--fill); }
+.waits, .works { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 50%; vertical-align: -1px; }
+.works { background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s linear infinite; }
+  .waits { animation: breathe 1.5s ease-in-out infinite alternate; }
+  #lost:not([hidden]) ~ * :is(.waits, .works) { animation-play-state: paused; } /* nobody knows whether they still do */
+}
+@keyframes turn { to { rotate: 1turn; } }
+@keyframes breathe { to { opacity: .35; } }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px 24px; }
 .figures h2 { margin: 0; font-size: 13px; font-weight: normal; color: var(--quiet); }
 .figures p { margin: 0; font-size: 30px; line-height: 1.3; }

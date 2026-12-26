@@ -152,7 +152,7 @@ func TestFullPage(t *testing.T) {
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
-		"○ waiting</span>", "<td>15s ago</td>", "<td>58m ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
+		`<i class="waits"></i> waiting</span>`, "<td>15s ago</td>", "<td>58m ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", `<i class="works"></i> running</span>`, "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
 	} {
 		if !strings.Contains(untimed(page), want) {
 			t.Errorf("the page lacks %q", want)

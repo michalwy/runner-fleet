@@ -29,6 +29,13 @@
     return hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`;
   }
 
+  // All animations count from the start of the page and not of their element, so new content goes on where the old one was.
+  function align() {
+    for (const a of document.getAnimations()) {
+      a.startTime = 0;
+    }
+  }
+
   async function load() {
     clearTimeout(timer);
     const mine = ++turn;
@@ -69,6 +76,7 @@
     Object.assign(document.body.dataset, next.body.dataset);
     shown = Date.now();
     document.body.replaceChildren(...next.body.childNodes);
+    align();
     for (const [id, left, top] of areas) {
       document.getElementById(id)?.scrollTo(left, top);
     }
@@ -98,6 +106,7 @@
       }
     }
   });
+  addEventListener("load", align);
   addEventListener("DOMContentLoaded", () => {
     if (document.body.dataset.seen) {
       timer = setTimeout(load, every);
