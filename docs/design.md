@@ -1,6 +1,6 @@
 # runner-fleet: design
 
-Status: **draft**. The tool is not built yet. Milestone 0 tried the assumptions with a real repository and a real VM; section 10
+Status: **draft**. Milestone 1 is being built. Milestone 0 tried the assumptions with a real repository and a real VM; section 10
 has the measurements. A point marked *to verify* is still an assumption.
 
 ## 1. What it is
@@ -144,7 +144,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ## 5. Configuration
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
-their files.
+their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: one repository with one
+profile, and not yet `max_retries` and `priority`. What it does not understand, it refuses. This is the goal:
 
 ```yaml
 fleet: example
@@ -152,10 +153,13 @@ github:
   app_id: 123456
   private_key_file: /run/secrets/github-app.pem
 provider:
-  google: { project: my-ci-project, network: ci }
-limits:
+  google:
+    project: my-ci-project
+    subnet: ci                 # must exist in the region of every VM below
+    image: projects/my-ci-project/global/images/family/runner-fleet
+limits:                        # both are required
   max_vms: 8
-  max_vm_hours_per_day: 100    # above it: no new VM, and a metric to alert on
+  max_vm_hours_per_day: 100    # in the last 24 hours; above it: no new VM, and a metric to alert on
 profiles:
   fleet:
     slots: 2
@@ -164,19 +168,21 @@ profiles:
     max_age: 12h
     max_retries: 3
     vms:                       # tried in this order
-      - { type: n4d-standard-4, zone: europe-west1-b, spot: true }
-      - { type: n4d-standard-4, zone: europe-west1-c, spot: true }
-      - { type: n4d-standard-4, zone: europe-west1-b, spot: false }
+      - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
+      - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }
+      - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
   fleet-release:
     slots: 1
     job_memory: 12g
     idle_timeout: 2m
     vms:
-      - { type: n4d-standard-4, zone: europe-west1-b, spot: false }
+      - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
 repositories:
   - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }
   - { name: example/api, profiles: [fleet] }
 ```
+
+Not every machine type accepts every type of disk, so a candidate can name one; `pd-balanced` is the default.
 
 Profiles do not share VMs in the first version. That is simple and safe, and costs a little packing.
 

@@ -1,0 +1,218 @@
+// Package config reads the configuration file and checks all of it before anything is done.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// Config is the whole file. Secrets are not in it, only the paths of their files.
+type Config struct {
+	Fleet        string             `yaml:"fleet"`
+	GitHub       GitHub             `yaml:"github"`
+	Provider     Provider           `yaml:"provider"`
+	Limits       Limits             `yaml:"limits"`
+	Profiles     map[string]Profile `yaml:"profiles"`
+	Repositories []Repository       `yaml:"repositories"`
+}
+
+// GitHub names the GitHub App that the controller acts as.
+type GitHub struct {
+	AppID          int64  `yaml:"app_id"`
+	PrivateKeyFile string `yaml:"private_key_file"`
+}
+
+// Provider holds the settings of the cloud.
+type Provider struct {
+	Google *Google `yaml:"google"`
+}
+
+// Google says where in Google Cloud the VMs are created.
+type Google struct {
+	Project string `yaml:"project"`
+	Subnet  string `yaml:"subnet"` // the name; it must exist in the region of every candidate
+	Image   string `yaml:"image"`  // projects/my-ci-project/global/images/family/runner-fleet
+	DiskGB  int    `yaml:"disk_gb"`
+}
+
+// Limits bound the cost, whatever the demand is.
+type Limits struct {
+	MaxVMs           int     `yaml:"max_vms"`
+	MaxVMHoursPerDay float64 `yaml:"max_vm_hours_per_day"`
+}
+
+// Profile describes one kind of VM and how its jobs share it.
+type Profile struct {
+	Slots       int      `yaml:"slots"`
+	JobMemory   Size     `yaml:"job_memory"`
+	IdleTimeout Duration `yaml:"idle_timeout"`
+	MaxAge      Duration `yaml:"max_age"`
+	VMs         []VM     `yaml:"vms"`
+}
+
+// VM is a candidate: one way to create a VM. The candidates of a profile are tried in order.
+type VM struct {
+	Type     string `yaml:"type"`
+	Zone     string `yaml:"zone"`
+	Spot     bool   `yaml:"spot"`
+	DiskType string `yaml:"disk_type"`
+}
+
+// Repository is served by one scale set for each of its profiles.
+type Repository struct {
+	Name     string   `yaml:"name"` // owner/name
+	Profiles []string `yaml:"profiles"`
+}
+
+// Duration is written like 90s, 5m or 12h.
+type Duration time.Duration
+
+// UnmarshalText reads a duration.
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	if err != nil {
+		return fmt.Errorf("%q is not a duration like 5m or 12h", b)
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// Size is a number of bytes, written like 512m or 6g.
+type Size int64
+
+// UnmarshalText reads a size.
+func (s *Size) UnmarshalText(b []byte) error {
+	text := strings.ToLower(string(b))
+	shift := map[string]int{"m": 20, "g": 30}
+	if len(text) > 1 {
+		n, err := strconv.ParseInt(text[:len(text)-1], 10, 32)
+		if by, ok := shift[text[len(text)-1:]]; ok && err == nil {
+			*s = Size(n << by)
+			return nil
+		}
+	}
+	return fmt.Errorf("%q is not a size like 512m or 6g", b)
+}
+
+// Load reads and checks a file.
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c, err := Parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// Parse reads the content of a file, fills in the defaults, and reports everything that is wrong with it at once.
+func Parse(b []byte) (*Config, error) {
+	var c Config
+	if err := yaml.Load(b, &c, yaml.WithKnownFields()); err != nil {
+		return nil, err
+	}
+	c.setDefaults()
+	return &c, c.check()
+}
+
+func (c *Config) setDefaults() {
+	if g := c.Provider.Google; g != nil {
+		setDefault(&g.DiskGB, 50)
+	}
+	for name, p := range c.Profiles {
+		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
+		setDefault(&p.MaxAge, Duration(12*time.Hour))
+		for i := range p.VMs {
+			setDefault(&p.VMs[i].DiskType, "pd-balanced")
+		}
+		c.Profiles[name] = p
+	}
+}
+
+func setDefault[T comparable](v *T, def T) {
+	var zero T
+	if *v == zero {
+		*v = def
+	}
+}
+
+var (
+	// The name of the fleet becomes a label and the beginning of the names of VMs and runners.
+	fleetName   = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$`)
+	profileName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+	repoName    = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
+	googleName  = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
+	googleImage = regexp.MustCompile(`^projects/[a-z0-9.:-]+/global/images/(family/)?[a-z0-9-]+$`)
+	googleZone  = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+-[a-z]$`)
+)
+
+type checker struct{ errs []error }
+
+func (c *checker) that(ok bool, format string, args ...any) {
+	if !ok {
+		c.errs = append(c.errs, fmt.Errorf(format, args...))
+	}
+}
+
+func (c *Config) check() error {
+	var k checker
+	k.that(fleetName.MatchString(c.Fleet), "fleet: need a name of lowercase letters, digits and dashes, at most 30 long")
+	k.that(c.GitHub.AppID > 0, "github.app_id: missing")
+	k.that(c.GitHub.PrivateKeyFile != "", "github.private_key_file: missing")
+
+	if g := c.Provider.Google; g == nil {
+		k.that(false, "provider.google: missing")
+	} else {
+		k.that(googleName.MatchString(g.Project), "provider.google.project: need the id of a project")
+		k.that(googleName.MatchString(g.Subnet), "provider.google.subnet: need the name of a subnet")
+		k.that(googleImage.MatchString(g.Image), "provider.google.image: need projects/<project>/global/images/<name> or .../images/family/<name>")
+		k.that(g.DiskGB >= 10, "provider.google.disk_gb: need at least 10")
+	}
+
+	// Both limits are required: nobody should find out by the bill that there was none.
+	k.that(c.Limits.MaxVMs > 0, "limits.max_vms: need a number above 0")
+	k.that(c.Limits.MaxVMHoursPerDay > 0, "limits.max_vm_hours_per_day: need a number above 0")
+
+	k.that(len(c.Profiles) == 1, "profiles: this version needs exactly one, found %d", len(c.Profiles))
+	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
+		c.Profiles[name].check(&k, name)
+	}
+
+	k.that(len(c.Repositories) == 1, "repositories: this version needs exactly one, found %d", len(c.Repositories))
+	for i, r := range c.Repositories {
+		k.that(repoName.MatchString(r.Name), "repositories[%d].name: need owner/name", i)
+		k.that(len(r.Profiles) > 0, "repositories[%d].profiles: missing", i)
+		for j, p := range r.Profiles {
+			_, known := c.Profiles[p]
+			k.that(known, "repositories[%d].profiles: there is no profile %q", i, p)
+			k.that(!slices.Contains(r.Profiles[:j], p), "repositories[%d].profiles: %q is there twice", i, p)
+		}
+	}
+	return errors.Join(k.errs...)
+}
+
+func (p Profile) check(k *checker, name string) {
+	at := "profiles." + name
+	k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
+	k.that(p.Slots >= 1 && p.Slots <= 32, "%s.slots: need 1 to 32", at)
+	k.that(p.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
+	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
+	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
+	k.that(len(p.VMs) > 0, "%s.vms: need at least one", at)
+	for i, v := range p.VMs {
+		k.that(googleName.MatchString(v.Type), "%s.vms[%d].type: need a machine type", at, i)
+		k.that(googleZone.MatchString(v.Zone), "%s.vms[%d].zone: need a zone like europe-west1-b", at, i)
+		k.that(googleName.MatchString(v.DiskType), "%s.vms[%d].disk_type: need a disk type", at, i)
+	}
+}
