@@ -44,6 +44,8 @@ jobs:
       - run: docker build --file images/controller/Dockerfile --tag controller .
       - run: docker run --rm --volume "$PWD/config.example.yaml:/config.yaml:ro" controller check -config /config.yaml
       # The CI machine becomes a VM of the fleet, but its agent is not started.
+      # GitHub's own settings of Docker go first: a fresh Ubuntu has none.
+      - run: cat /etc/docker/daemon.json && sudo rm /etc/docker/daemon.json
       - run: sudo images/vm/install.sh
       - run: sudo images/vm/test.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
