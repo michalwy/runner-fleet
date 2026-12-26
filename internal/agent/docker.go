@@ -54,39 +54,36 @@ func (d *Docker) Prepare(ctx context.Context) error {
 		}
 	}
 	// Two chains of our own: what passes through the VM, and what is for the VM itself.
-	rules := [][]string{}
-	for _, to := range blocked {
-		rules = append(rules, []string{"RUNNER-FLEET", "-d", to, "-j", "REJECT"})
-	}
-	rules = append(rules, []string{"RUNNER-FLEET-HOST", "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN"},
-		[]string{"RUNNER-FLEET-HOST", "-j", "REJECT"})
 	for _, chain := range []string{"RUNNER-FLEET", "RUNNER-FLEET-HOST"} {
-		if _, err := iptables(ctx, "-n", "-L", chain); err != nil {
-			if _, err := iptables(ctx, "-N", chain); err != nil {
+		if _, err := run(ctx, nil, "iptables", "-w", "-n", "-L", chain); err != nil {
+			if _, err := run(ctx, nil, "iptables", "-w", "-N", chain); err != nil {
 				return err
 			}
 		}
 	}
-	for _, r := range rules {
-		if _, err := iptables(ctx, append([]string{"-C"}, r...)...); err != nil {
-			if _, err := iptables(ctx, append([]string{"-A"}, r...)...); err != nil {
-				return err
-			}
+	for _, to := range blocked {
+		if err := rule(ctx, "iptables", "-A", "RUNNER-FLEET", "-d", to, "-j", "REJECT"); err != nil {
+			return err
 		}
 	}
-	for from, to := range map[string]string{"DOCKER-USER": "RUNNER-FLEET", "INPUT": "RUNNER-FLEET-HOST"} {
-		jump := []string{from, "-i", bridge, "-j", to}
-		if _, err := iptables(ctx, append([]string{"-C"}, jump...)...); err != nil {
-			if _, err := iptables(ctx, append([]string{"-I"}, jump...)...); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return errors.Join(
+		rule(ctx, "iptables", "-A", "RUNNER-FLEET-HOST", "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN"),
+		rule(ctx, "iptables", "-A", "RUNNER-FLEET-HOST", "-j", "REJECT"),
+		rule(ctx, "iptables", "-I", "DOCKER-USER", "-i", bridge, "-j", "RUNNER-FLEET"),
+		rule(ctx, "iptables", "-I", "INPUT", "-i", bridge, "-j", "RUNNER-FLEET-HOST"),
+		// The network has no IPv6, but root in a job can turn it on, and then the bridge answers at its link-local address.
+		rule(ctx, "ip6tables", "-I", "INPUT", "-i", bridge, "-j", "DROP"),
+		rule(ctx, "ip6tables", "-I", "FORWARD", "-i", bridge, "-j", "DROP"),
+	)
 }
 
-func iptables(ctx context.Context, args ...string) (string, error) {
-	return run(ctx, nil, "iptables", append([]string{"-w"}, args...)...)
+// rule adds a rule to the firewall (-A at the end of its chain, -I at the start), if it is not there yet.
+func rule(ctx context.Context, command, how string, rule ...string) error {
+	if _, err := run(ctx, nil, command, append([]string{"-w", "-C"}, rule...)...); err == nil {
+		return nil
+	}
+	_, err := run(ctx, nil, command, append([]string{"-w", how}, rule...)...)
+	return err
 }
 
 // List names the containers of runners.

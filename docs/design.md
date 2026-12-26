@@ -271,8 +271,11 @@ second provider.
 - **Each job has its own container and its own Docker daemon** under [Sysbox](https://github.com/nestybox/sysbox): root in the
   job is an ordinary user on the VM. No privileged container, no Docker socket of the VM.
 - **Jobs reach the internet only:** not the VM, not other jobs, not private networks, **not the metadata server**, where the
-  one-job configurations of their neighbours are. The agent sets up this firewall before it starts the first runner. *To verify:*
-  no test proves it yet, so do not rely on it before milestone 2.
+  one-job configurations of their neighbours are. The agent sets up this firewall before it starts the first runner. For IPv6 it
+  drops everything: the network of the jobs has none, but root in a job can turn it on, and the VM would answer. CI proves all this
+  with root in the job.
+- **Jobs of a VM share one Ethernet.** Root in a job can claim the address of the job beside it and so disturb its connections. What
+  goes over TLS stays secret.
 - **What stays:** one kernel for all jobs of a VM, and VMs are reused. A kernel exploit in one job can reach the jobs beside it and
   after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job. Jobs with
   production keys should run in such a profile or elsewhere.
@@ -298,7 +301,7 @@ second provider.
 |---|---|
 | Policy | Table tests and random sequences: never above `max_vms`, no VM with a job is deleted, every waiting job gets a runner in the end, no VM lives forever |
 | Controller | Against a pretended GitHub and a pretended cloud (`internal/pretend`) that speak the real protocols, are as slow as the real ones, and can fail, have no capacity and take VMs back; also restarts at every step. The clock is pretended too, so hours pass in milliseconds |
-| Agent, isolation | On the CI machine itself: start jobs, and prove what a job can **not** reach |
+| Agent, isolation | On the CI machine itself: start jobs, and prove what a job can **not** reach. The same questions without the firewall must be answered |
 | Simulator | `runner-fleet simulate`: replays a list of real jobs through the policy and prints cost, waiting time and VM hours for different settings ([how to](simulate.md)) |
 | Real cloud | Never in CI, because it costs money. A script for one manual run before a release |
 
@@ -354,8 +357,8 @@ Each one ends with something that can be shown.
 0. **Try the assumptions.** *Done, December 2026.* A throwaway program and one VM: the scale set client with a repository of a
    personal account, how long GitHub waits for a runner, the delay of the mailbox, repeating one job. The results are in section 10.
 1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
-   restart, falling back to other candidates. Policy tests and simulator. *Done when* a real repository has used it for a week without a VM left behind.
-2. **Losses and releases.** Repeating lost jobs, several profiles, isolation tests.
+   restart, falling back to other candidates. Policy tests, simulator, isolation tests. *Done when* a real repository has used it for a week without a VM left behind.
+2. **Losses and releases.** Repeating lost jobs, several profiles.
 3. **Several repositories.** Sharing, priorities, metrics, status page, MCP server, dry run, documentation for others, first tagged release.
 4. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
 

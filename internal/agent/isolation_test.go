@@ -151,7 +151,6 @@ func TestIsolation(t *testing.T) {
 			})
 		}
 	}
-	t.Log(string(resolvers), docker(t, "exec", "job", "cat", "/etc/resolv.conf"))
 	if out, err := exec.CommandContext(t.Context(), "docker", "exec", "job", "nc", "-z", "-w", "10", "github.com", "443").CombinedOutput(); err != nil {
 		t.Errorf("the job does not reach the internet: %v: %s\n%s", err, out, docker(t, "exec", "job", "cat", "/etc/resolv.conf"))
 	}
