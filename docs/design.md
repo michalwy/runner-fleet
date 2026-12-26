@@ -128,6 +128,11 @@ What makes these rules safe:
 **Slots, not CPUs, in the first version.** A profile says how many jobs fit on its VM. Each job has a memory limit and may
 use all CPUs that are free.
 
+**Docker's data in memory, if wanted.** Installing packages and unpacking images write many small files, and disks that are reached
+over the network are slow at that. With `docker_memory` the images and containers of a job's own Docker live in memory instead, up to
+that size. It is a part of the job's memory limit, so `job_memory` must be large enough for both. When it is full, the job gets "no
+space left on device". The checkout and everything else outside of Docker stay on the disk.
+
 ### Where to create a VM
 
 A profile lists candidates in order: machine type, zone, Spot or ordinary. If the cloud has no capacity, the next one is
@@ -235,6 +240,7 @@ profiles:
   fleet-release:               # without variants
     slots: 1
     job_memory: 12g
+    docker_memory: 6g          # part of job_memory; without it Docker's data is on the disk
     idle_timeout: 2m
     vms:
       - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }

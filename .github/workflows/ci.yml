@@ -43,11 +43,14 @@ jobs:
       - run: git ls-files '*.sh' | xargs shellcheck
       - run: docker build --file images/controller/Dockerfile --tag controller .
       - run: docker run --rm --volume "$PWD/config.example.yaml:/config.yaml:ro" controller check -config /config.yaml
-      # The CI machine becomes a VM of the fleet, but its agent is not started.
+      # The CI machine becomes a VM of the fleet, but its agent is not started. GitHub's own settings of Docker go first: some of its
+      # machines have a name server there, and a fresh Ubuntu has none.
+      - run: sudo rm -f /etc/docker/daemon.json
       - run: sudo images/vm/install.sh
       - run: sudo images/vm/test.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # What a job cannot reach. Changes the firewall and the routes of the CI machine, so it is the last step.
-      - run: go test -count=1 -v -run '^TestIsolation$' -exec 'sudo env RUNNER_FLEET_TEST_ISOLATION=1' ./internal/agent
+      # What needs a VM of the fleet, such as the proof what a job cannot reach. Changes the firewall and the routes of the CI machine,
+      # so it is the last step.
+      - run: go test -count=1 -v -run '^TestVM' -exec 'sudo env RUNNER_FLEET_TEST_VM=1' ./internal/agent

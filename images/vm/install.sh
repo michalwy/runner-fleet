@@ -29,7 +29,9 @@ echo "$sysbox_sha256  $package" | sha256sum --check
 chmod -R a+rX "$(dirname "$package")"
 apt-get install --yes "$package"
 rm "$package"
-systemctl is-active sysbox
+# A part of Sysbox sometimes hangs when it starts, and starts at once at the next try.
+for _ in 1 2 3; do systemctl start sysbox && break; done
+systemctl is-active sysbox || { journalctl --no-pager --lines 50 --unit 'sysbox*'; exit 1; }
 
 docker build --tag runner-fleet-job images/job
 docker run --rm --volume "$PWD:/src:ro" --volume /usr/local/bin:/out --workdir /src --env CGO_ENABLED=0 "$golang" \

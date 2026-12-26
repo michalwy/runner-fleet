@@ -40,7 +40,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	f := &fleet{
 		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
 		settings: controller.Settings{
-			Fleet: "example", Profile: "fleet", JobMemory: 6 << 30,
+			Fleet: "example", Profile: "fleet", Limits: cloud.JobLimits{Memory: 6 << 30},
 			Policy: policy.Settings{Slots: 2, MaxVMs: 4, MaxVMHours: 100, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
 			Machines: []cloud.Machine{
 				{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
@@ -63,7 +63,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 		agent.New(agent.NewGoogle(m.MetadataURL(f.world.URL), f.world.Client), containers, m.Shutdown, f.log).Run(vm)
 	}
 	t.Cleanup(func() {
-		for _, m := range f.world.Google.All {
+		for _, m := range f.world.Google.All() {
 			m.Vanish()
 		}
 		time.Sleep(time.Hour) // GitHub notices everything
@@ -146,7 +146,7 @@ func (f *fleet) succeeded(jobs []pretend.Job) {
 
 // mostVMs counts how many VMs existed at the same time.
 func (f *fleet) mostVMs() (most int) {
-	all := f.world.Google.All
+	all := f.world.Google.All()
 	for _, a := range all {
 		n := 0
 		for _, b := range all {
@@ -164,7 +164,7 @@ func TestFromZeroAndBack(t *testing.T) {
 		f := newFleet(t, nil)
 		f.start()
 		time.Sleep(10 * time.Minute)
-		if n := len(f.world.Google.All); n > 0 {
+		if n := len(f.world.Google.All()); n > 0 {
 			t.Fatalf("%d VMs without a job", n)
 		}
 		f.queue(3, 4*time.Minute)
@@ -172,7 +172,7 @@ func TestFromZeroAndBack(t *testing.T) {
 		f.queue(4, 4*time.Minute) // the VMs are still warm
 		jobs := f.check(7, 30*time.Minute)
 		f.succeeded(jobs)
-		if n := len(f.world.Google.All); n != 2 {
+		if n := len(f.world.Google.All()); n != 2 {
 			t.Errorf("%d VMs, want 2 that are used again", n)
 		}
 		for i, j := range jobs {
@@ -187,7 +187,7 @@ func TestFromZeroAndBack(t *testing.T) {
 		if n := f.world.GitHub.Runners(); n > 0 {
 			t.Errorf("%d runners left at GitHub", n)
 		}
-		for _, m := range f.world.Google.All {
+		for _, m := range f.world.Google.All() {
 			if life := m.Gone.Sub(m.Created); life > 25*time.Minute {
 				t.Errorf("%s lived for %s", m.Name, life)
 			}
@@ -204,7 +204,7 @@ func TestLimits(t *testing.T) {
 		f.queue(24, 30*time.Minute) // 6 hours for two VMs
 		time.Sleep(4 * time.Hour)
 		used := 0.0
-		for _, m := range f.world.Google.All {
+		for _, m := range f.world.Google.All() {
 			until := m.Gone
 			if until.IsZero() {
 				until = time.Now()
@@ -212,7 +212,7 @@ func TestLimits(t *testing.T) {
 			used += until.Sub(m.Created).Hours()
 		}
 		// What exists at the limit goes on, but nothing new comes.
-		if n := len(f.world.Google.All); n != 2 {
+		if n := len(f.world.Google.All()); n != 2 {
 			t.Errorf("%d VMs, want 2", n)
 		}
 		t.Logf("%.1f VM hours at the limit of 3", used)
@@ -227,7 +227,7 @@ func TestNextCandidate(t *testing.T) {
 		f.start()
 		f.queue(1, time.Minute)
 		f.succeeded(f.check(1, 30*time.Minute))
-		if m := f.world.Google.All; len(m) != 1 || m[0].Spot || m[0].Zone != "europe-west1-c" {
+		if m := f.world.Google.All(); len(m) != 1 || m[0].Spot || m[0].Zone != "europe-west1-c" {
 			t.Errorf("want one ordinary VM in the other zone, got %+v", m)
 		}
 	})
@@ -241,7 +241,7 @@ func TestBadImage(t *testing.T) {
 		f.start()
 		f.queue(1, time.Minute)
 		time.Sleep(2 * time.Hour)
-		if n := len(f.world.Google.All); n > 24 {
+		if n := len(f.world.Google.All()); n > 24 {
 			t.Errorf("%d VMs in two hours, although none works", n)
 		}
 		f.mu.Lock()
@@ -277,7 +277,7 @@ func TestPublicRepository(t *testing.T) {
 		time.Sleep(time.Hour)
 		f.queue(1, time.Minute)
 		time.Sleep(time.Hour)
-		if n := len(f.world.Google.All); n > 0 {
+		if n := len(f.world.Google.All()); n > 0 {
 			t.Errorf("%d VMs for a public repository", n)
 		}
 		synctest.Wait()
@@ -294,12 +294,12 @@ func TestSecondControllerDoesNothing(t *testing.T) {
 		f.start()
 		f.queue(2, 10*time.Minute)
 		time.Sleep(5 * time.Minute)
-		if n := len(f.world.Google.All); n != 1 {
+		if n := len(f.world.Google.All()); n != 1 {
 			t.Errorf("%d VMs, want 1", n)
 		}
 		_ = first() // the second one takes over
 		f.succeeded(f.check(2, 30*time.Minute))
-		if n := len(f.world.Google.All); n != 1 {
+		if n := len(f.world.Google.All()); n != 1 {
 			t.Errorf("%d VMs, want 1", n)
 		}
 	})
@@ -379,7 +379,7 @@ func randomStory(t *testing.T, seed uint64) {
 		case 3:
 			if vms := f.world.Google.VMs(); len(vms) > 0 && chance(0.5) {
 				_, name, _ := strings.Cut(vms[number(len(vms))], "/")
-				all := f.world.Google.All
+				all := f.world.Google.All()
 				m := all[slices.IndexFunc(all, func(m *pretend.Machine) bool { return m.Name == name })]
 				vanished = append(vanished, name)
 				if chance(0.5) {

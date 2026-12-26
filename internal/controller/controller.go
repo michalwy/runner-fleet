@@ -33,11 +33,11 @@ const (
 
 // Settings are the part of the configuration that the controller needs.
 type Settings struct {
-	Fleet     string
-	Profile   string
-	Policy    policy.Settings
-	JobMemory int64
-	Machines  []cloud.Machine // the candidates, in order
+	Fleet    string
+	Profile  string
+	Policy   policy.Settings
+	Limits   cloud.JobLimits
+	Machines []cloud.Machine // the candidates, in order
 }
 
 // Repository is the part of github.Repository that the controller needs.

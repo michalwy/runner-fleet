@@ -35,7 +35,7 @@ type Google struct {
 	vms    map[string]*Machine // by zone/name
 	ops    map[string]*op
 	last   int
-	All    []*Machine // also those that are gone
+	all    []*Machine // also those that are gone
 	Faults []string   // what the caller did wrong
 }
 
@@ -83,6 +83,13 @@ func (c *Google) VMs() []string {
 	c.Lock()
 	defer c.Unlock()
 	return slices.Sorted(maps.Keys(c.vms))
+}
+
+// All returns every VM that was ever created, in that order.
+func (c *Google) All() []*Machine {
+	c.Lock()
+	defer c.Unlock()
+	return slices.Clone(c.all)
 }
 
 func refuse(status int, reason, message string) (int, any) {
@@ -221,7 +228,7 @@ func (c *Google) create(r *http.Request) (int, any) {
 		})
 	}
 	c.vms[key] = m
-	c.All = append(c.All, m)
+	c.all = append(c.all, m)
 	ctx, stop := context.WithCancel(context.Background())
 	m.stop = stop
 	seconds, _ := strconv.Atoi(schedule["maxRunDuration"].(map[string]any)["seconds"].(string))

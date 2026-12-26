@@ -21,13 +21,19 @@ const (
 	serve = "mkdir /www; echo reached > /www/index.html; httpd -p " + testPort + " -h /www; "
 )
 
+// needVM skips a test outside of a VM of the fleet.
+func needVM(t *testing.T) {
+	t.Helper()
+	if os.Getenv("RUNNER_FLEET_TEST_VM") == "" {
+		t.Skip("only for a machine that is thrown away, after images/vm/install.sh: RUNNER_FLEET_TEST_VM=1")
+	}
+}
+
 // Proves what a job cannot reach, with root in the job and with the network of the real agent. It needs root, changes the firewall and
 // the routes of the machine and leaves the firewall behind, so it is for a machine that is thrown away afterwards: the one of CI, after
 // images/vm/install.sh.
-func TestIsolation(t *testing.T) {
-	if os.Getenv("RUNNER_FLEET_TEST_ISOLATION") == "" {
-		t.Skip("only for a machine that is thrown away: RUNNER_FLEET_TEST_ISOLATION=1")
-	}
+func TestVMIsolation(t *testing.T) {
+	needVM(t)
 	docker(t, "build", "--quiet", "--tag", testImage, "testdata/job")
 
 	// The VM listens on all its addresses.
@@ -65,7 +71,7 @@ func TestIsolation(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"job", "neighbour"} {
-		if err := d.Start(t.Context(), cloud.Runner{Name: name, Config: serve + "sleep 900"}, 256<<20); err != nil {
+		if err := d.Start(t.Context(), cloud.Runner{Name: name, Config: serve + "sleep 900"}, cloud.JobLimits{Memory: 256 << 20}); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = d.Remove(context.Background(), name) })
@@ -152,7 +158,8 @@ func TestIsolation(t *testing.T) {
 		}
 	}
 	if out, err := exec.CommandContext(t.Context(), "docker", "exec", "job", "nc", "-z", "-w", "10", "github.com", "443").CombinedOutput(); err != nil {
-		t.Errorf("the job does not reach the internet: %v: %s\n%s", err, out, docker(t, "exec", "job", "cat", "/etc/resolv.conf"))
+		settings, _ := os.ReadFile("/etc/docker/daemon.json")
+		t.Errorf("the job does not reach the internet: %v: %s\n%s\n%s", err, out, docker(t, "exec", "job", "cat", "/etc/resolv.conf"), settings)
 	}
 }
 
