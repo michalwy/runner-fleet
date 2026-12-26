@@ -49,8 +49,6 @@ func TestVMDockerMemory(t *testing.T) {
 	if out, _ := job("stat --file-system --format %T /var/lib/docker; df --output=size -BM /var/lib/docker | tail -n 1"); strings.Join(strings.Fields(out), " ") != "tmpfs 512M" {
 		t.Errorf("the data of Docker is in %s", out)
 	}
-	places, _ := job("du -sm /var/lib/docker /var/lib/containerd; docker images; docker info; grep -m1 'path=\"/var' /var/log/dockerd.log")
-	t.Log(places)
 	fill := "docker run --rm docker.io/library/busybox:1.38 dd if=/dev/zero of=/file bs=1M count=1000"
 	if out, err := job(fill); err == nil || !strings.Contains(out, "No space left on device") {
 		t.Errorf("more than its part: %v: %s", err, out)
