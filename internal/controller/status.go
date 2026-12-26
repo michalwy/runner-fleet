@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
 
+	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/policy"
 	"github.com/michalwy/runner-fleet/internal/status"
 )
@@ -92,6 +94,10 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	return f
 }
 
+func sharing(slots int, limits cloud.JobLimits) status.Sharing {
+	return status.Sharing{Slots: slots, JobMemory: limits.Memory, DockerMemory: limits.DockerMemory}
+}
+
 // changeable compares the settings of the configuration with those that count.
 func changeable(file, now policy.Settings, wrong map[string]error) []status.Setting {
 	var all []status.Setting
@@ -127,13 +133,17 @@ func (c *Controller) profile(name string, rules policy.Profile, known policy.Sta
 	}
 	for _, variant := range slices.Sorted(maps.Keys(c.settings.Profiles[name])) {
 		own := c.settings.Profiles[name][variant]
-		v := status.Variant{Name: variant, JobMemory: own.Limits.Memory, DockerMemory: own.Limits.DockerMemory}
-		v.Slots, _ = rules.SlotsOf(variant)
+		v := status.Variant{Name: variant}
+		slots, _ := rules.SlotsOf(variant)
+		v.Sharing = sharing(slots, own.Limits)
 		v.VMHours = hours[kind{name, variant}]
 		for i, m := range own.Candidates {
 			candidate := status.Candidate{Tier: m.Tier, Machine: status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
 				candidate.AloneUntil, candidate.Reason = b.until, b.reason
+			}
+			if of := sharing(cmp.Or(m.Slots, v.Slots), own.limits(m)); of != v.Sharing {
+				candidate.Own = &of
 			}
 			v.Candidates = append(v.Candidates, candidate)
 		}

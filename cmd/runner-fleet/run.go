@@ -169,8 +169,10 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		for variant, v := range p.All() {
 			own := controller.Variant{Limits: cloud.JobLimits{Memory: int64(v.JobMemory), DockerMemory: int64(v.DockerMemory)}}
 			for tier, m := range v.Candidates() {
+				share := v.Share(m)
 				own.Candidates = append(own.Candidates, controller.Candidate{
 					Tier: tier, Machine: cloud.Machine{Cloud: m.Cloud(), Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType},
+					Slots: share.Slots, Limits: &cloud.JobLimits{Memory: int64(share.JobMemory), DockerMemory: int64(share.DockerMemory)},
 				})
 				zones[m.Cloud()] = append(zones[m.Cloud()], m.Zone)
 			}

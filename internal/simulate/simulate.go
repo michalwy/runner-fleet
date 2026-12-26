@@ -38,8 +38,10 @@ type Result struct {
 	VMs     int           // created
 	MostVMs int           // at once
 	VMTime  time.Duration // all VMs together
-	JobTime time.Duration // all jobs together
-	Waits   []time.Duration
+	// SlotTime counts the VMTime of each VM as often as it has slots.
+	SlotTime time.Duration
+	JobTime  time.Duration // all jobs together
+	Waits    []time.Duration
 }
 
 // Wait returns the waiting time that the given part of the jobs did not exceed.
@@ -98,18 +100,26 @@ type runner struct {
 	job   Job
 }
 
-// Run replays the jobs of some queues, which share the limits. Every profile has one candidate.
-func Run(s policy.Settings, queues []policy.Queue, d Delays, jobs []Job) (Result, error) {
-	return newWorld(s, queues, d, rand.New(rand.NewPCG(1, 2))).run(jobs)
+// Run replays the jobs of some queues, which share the limits. Without candidates every profile has one, with the slots of its settings.
+func Run(s policy.Settings, candidates []policy.Candidate, queues []policy.Queue, d Delays, jobs []Job) (Result, error) {
+	return newWorld(s, candidates, queues, d, rand.New(rand.NewPCG(1, 2))).run(jobs)
 }
 
-func newWorld(s policy.Settings, queues []policy.Queue, d Delays, random *rand.Rand) *world {
-	w := &world{settings: s, delays: d, random: random}
-	for _, q := range queues {
-		w.queues = append(w.queues, &queue{Queue: q, room: s.MaxVMs * s.Profiles[q.Profile].Slots})
+func newWorld(s policy.Settings, candidates []policy.Candidate, queues []policy.Queue, d Delays, random *rand.Rand) *world {
+	w := &world{settings: s, delays: d, random: random, ways: slices.Clone(candidates)}
+	if len(w.ways) == 0 {
+		for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
+			w.ways = append(w.ways, policy.Candidate{ID: policy.CandidateID{Profile: name}})
+		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
-		w.ways = append(w.ways, policy.Candidate{ID: policy.CandidateID{Profile: name}})
+	for _, q := range queues {
+		slots := s.Profiles[q.Profile].Slots
+		for _, c := range w.ways {
+			if c.ID.Profile == q.Profile {
+				slots = max(slots, c.Slots)
+			}
+		}
+		w.queues = append(w.queues, &queue{Queue: q, room: s.MaxVMs * slots})
 	}
 	return w
 }
@@ -136,7 +146,7 @@ func (w *world) run(jobs []Job) (Result, error) {
 
 func (w *world) decide() error {
 	w.match()
-	state := policy.State{Now: w.now, VMHours: policy.Hours(w.spans, w.now), Candidates: w.ways}
+	state := policy.State{Now: w.now, Seed: w.random.Uint64(), VMHours: policy.Hours(w.spans, w.now), Candidates: w.ways}
 	waiting := 0
 	for _, q := range w.queues {
 		q.Wanted, q.Lost = max(q.running+q.lost, min(len(q.jobs)+q.running+q.lost, q.room)), q.lost
@@ -170,13 +180,13 @@ func (w *world) decide() error {
 		w.start(w.find(a.VM), a.Queue)
 	}
 	for _, a := range d.Create {
-		w.create(a.Candidate)
+		w.create(a)
 	}
 	for _, a := range d.Delete {
 		v := w.find(a.VM)
 		v.Phase, v.runners = policy.Deleting, nil
 		if a.Failed {
-			w.block(v.Profile)
+			w.block(v.Candidate)
 		}
 		w.after(w.delays.Delete, func() { w.remove(v) })
 	}
@@ -195,21 +205,21 @@ func (w *world) find(name string) *vm {
 
 func (w *world) chance(p float64) bool { return p > 0 && w.random.Float64() < p }
 
-func (w *world) block(profile string) {
-	i := slices.IndexFunc(w.ways, func(c policy.Candidate) bool { return c.ID.Profile == profile })
+func (w *world) block(candidate policy.CandidateID) {
+	i := slices.IndexFunc(w.ways, func(c policy.Candidate) bool { return c.ID == candidate })
 	w.ways[i].Blocked = w.now.Add(time.Minute)
 }
 
-func (w *world) create(candidate policy.CandidateID) {
+func (w *world) create(a policy.Create) {
 	if w.chance(w.faults.noCapacity) {
-		w.block(candidate.Profile)
+		w.block(a.Candidate)
 		return
 	}
 	w.result.VMs++
 	w.spans = append(w.spans, policy.Span{From: w.now})
 	v := &vm{span: len(w.spans) - 1, VM: policy.VM{
 		Name: fmt.Sprintf("vm-%06d", w.result.VMs), Created: w.now,
-		Profile: candidate.Profile, Candidate: candidate, Slots: w.settings.Profiles[candidate.Profile].Slots,
+		Profile: a.Candidate.Profile, Variant: a.Candidate.Variant, Candidate: a.Candidate, Slots: a.Slots,
 	}}
 	w.vms = append(w.vms, v)
 	if !w.chance(w.faults.noBoot) {
@@ -256,6 +266,7 @@ func (w *world) remove(v *vm) {
 	v.gone, v.runners = true, nil
 	w.spans[v.span].Until = w.now
 	w.result.VMTime += w.now.Sub(v.Created)
+	w.result.SlotTime += w.now.Sub(v.Created) * time.Duration(v.Slots)
 	w.vms = slices.DeleteFunc(w.vms, func(o *vm) bool { return o == v })
 }
 

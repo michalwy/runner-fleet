@@ -40,7 +40,7 @@ type Settings struct {
 
 // Profile is one kind of runner. Profiles do not share VMs.
 type Profile struct {
-	Slots       int // runners on a new VM, if there are no variants
+	Slots       int // runners on a new VM, if there are no variants and its candidate says nothing else
 	IdleTimeout time.Duration
 	MaxAge      time.Duration
 	WaitForSlot time.Duration      // how long jobs that would not fill a new VM wait for a slot of the others; 0: not at all
@@ -50,7 +50,7 @@ type Profile struct {
 
 // Variant is one kind of VM of a profile.
 type Variant struct {
-	Slots int // runners on a new VM
+	Slots int // runners on a new VM, if its candidate says nothing else
 }
 
 // Choice is what a person chose for a profile.
@@ -67,7 +67,7 @@ func (p Profile) Active(c Choice, now time.Time) string {
 	return p.Default
 }
 
-// SlotsOf returns how many runners a new VM of a variant has, or false if there is no such variant.
+// SlotsOf returns how many runners a new VM of a variant has if its candidate says nothing else, or false if there is no such variant.
 func (p Profile) SlotsOf(variant string) (int, bool) {
 	if len(p.Variants) == 0 {
 		return p.Slots, variant == ""
@@ -148,6 +148,7 @@ type CandidateID struct {
 type Candidate struct {
 	ID      CandidateID
 	Tier    int       // one of the same tier is drawn at random; the next tier comes only when none of this one can be tried
+	Slots   int       // runners on a new VM; 0: as its variant says
 	Spot    bool      // the cloud can take it back
 	Blocked time.Time // until then it must be left alone
 }
@@ -220,6 +221,7 @@ type Start struct {
 // Create a VM from a candidate.
 type Create struct {
 	Candidate CandidateID
+	Slots     int
 	Reason    string
 	Choice    string // why this candidate
 }
@@ -266,7 +268,8 @@ type plan struct {
 	now        State
 	random     *rand.Rand
 	active     map[string]string // variant of each profile
-	slots      map[string]int    // of a new VM of each profile
+	candidates []Candidate       // of the active variants, with their slots
+	most       map[string]int    // slots of the largest new VM of each profile
 	demands    []demand
 	free       []int                // slots for each queue, for the reasons only
 	jobs       []int                // without a runner at the beginning, for the reasons only
@@ -287,11 +290,21 @@ func newPlan(s Settings, now State) *plan {
 		settings: s, now: now, random: rand.New(rand.NewPCG(now.Seed, 0)), demands: demands(now), underLimit: now.VMHours+now.AssumedHours < s.MaxVMHours,
 		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
 		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
-		active: map[string]string{}, slots: map[string]int{},
+		active: map[string]string{}, most: map[string]int{},
 	}
 	for name, profile := range s.Profiles {
 		p.active[name] = profile.Active(now.Choices[name], now.Now)
-		p.slots[name], _ = profile.SlotsOf(p.active[name])
+	}
+	for _, c := range now.Candidates {
+		profile, known := s.Profiles[c.ID.Profile]
+		if !known || c.ID.Variant != p.active[c.ID.Profile] {
+			continue
+		}
+		if c.Slots == 0 {
+			c.Slots, _ = profile.SlotsOf(c.ID.Variant)
+		}
+		p.candidates = append(p.candidates, c)
+		p.most[c.ID.Profile] = max(p.most[c.ID.Profile], c.Slots)
 	}
 	return p
 }
@@ -399,7 +412,7 @@ func (p *plan) serve(q int, missing []int) bool {
 	if p.takeBack(q) {
 		return true
 	}
-	candidates := p.candidates(p.now.Queues[q])
+	candidates := p.ways(p.now.Queues[q])
 	if !p.underLimit || len(candidates) == 0 {
 		return false
 	}
@@ -407,21 +420,30 @@ func (p *plan) serve(q int, missing []int) bool {
 		p.Soft[q] = missing[q]
 		return false
 	}
-	if p.holds(q, missing) {
-		p.Held[q] = missing[q]
-		return false
+	if p.holds(q) {
+		jobs := p.together(profile, missing)
+		candidates = slices.DeleteFunc(candidates, func(c Candidate) bool { return jobs < c.Slots })
+		if len(candidates) == 0 {
+			p.Held[q] = missing[q]
+			return false
+		}
+	}
+	slots := 0 // of the VM that comes when another one is gone: which one is drawn only then, so perhaps it is the largest
+	for _, c := range candidates {
+		slots = max(slots, c.Slots)
 	}
 	switch {
 	case len(p.now.VMs)+len(p.Create) < p.settings.MaxVMs:
 		drawn := candidates[p.random.IntN(len(candidates))]
-		p.Create = append(p.Create, Create{drawn.ID, p.reason(q), p.choice(drawn, len(candidates))})
+		slots = drawn.Slots
+		p.Create = append(p.Create, Create{drawn.ID, slots, p.reason(q), p.choice(drawn, len(candidates))})
 	case p.room > 0:
 		p.room-- // a VM is going; the new one comes when it is gone
 	case !p.claim(q, missing):
 		return false
 	}
 	p.count[profile]++
-	p.coming[profile] += p.slots[profile] - 1
+	p.coming[profile] += slots - 1
 	return true
 }
 
@@ -432,31 +454,35 @@ func (p *plan) atSoftLimit() bool {
 	return p.settings.SoftMaxVMs > 0 && len(p.now.VMs)+len(p.Create) >= p.settings.SoftMaxVMs
 }
 
-// holds tells whether a job should wait for a slot of the VMs that its profile has, because the jobs that wait would not fill a new one.
-// It never does without a VM that will have a slot: one that gets no new runner any more does not count.
-func (p *plan) holds(q int, missing []int) bool {
+// holds tells whether a job should wait for a slot of the VMs that its profile has, except if the jobs that wait fill a new one. It never
+// does without a VM that will have a slot: one that gets no new runner any more does not count.
+func (p *plan) holds(q int) bool {
 	name := p.now.Queues[q].Profile
 	if p.waited(q) >= p.settings.Profiles[name].WaitForSlot {
 		return false
 	}
-	jobs := 0
-	for i, other := range p.now.Queues {
-		if other.Profile == name {
+	return slices.ContainsFunc(p.Create, func(a Create) bool { return a.Candidate.Profile == name }) ||
+		slices.ContainsFunc(p.now.VMs, func(v VM) bool {
+			return v.Profile == name && p.claimed[v.Name] == "" && (p.accepts(v) || v.Phase == Starting && !p.leaves(v) && p.drained(v) == "")
+		})
+}
+
+// together counts the jobs of all queues of a profile that nothing has been done for.
+func (p *plan) together(profile string, missing []int) (jobs int) {
+	for i, q := range p.now.Queues {
+		if q.Profile == profile {
 			jobs += missing[i]
 		}
 	}
-	return jobs < p.slots[name] && (slices.ContainsFunc(p.Create, func(a Create) bool { return a.Candidate.Profile == name }) ||
-		slices.ContainsFunc(p.now.VMs, func(v VM) bool {
-			return v.Profile == name && p.claimed[v.Name] == "" && (p.accepts(v) || v.Phase == Starting && !p.leaves(v) && p.drained(v) == "")
-		}))
+	return jobs
 }
 
-// candidates returns those of which one is drawn for a new VM: all of the first tier that has any that can be tried. A queue that asks for
+// ways returns those of which one is drawn for a new VM: all of the first tier that has any that can be tried. A queue that asks for
 // ordinary VMs gets the first tier that has one, if there is any, and only the ordinary ones of it.
-func (p *plan) candidates(q Queue) []Candidate {
+func (p *plan) ways(q Queue) []Candidate {
 	var all, ordinary []Candidate
-	for _, c := range p.now.Candidates {
-		if c.ID.Profile != q.Profile || c.ID.Variant != p.active[q.Profile] || p.now.Now.Before(c.Blocked) || p.failed[c.ID] {
+	for _, c := range p.candidates {
+		if c.ID.Profile != q.Profile || p.now.Now.Before(c.Blocked) || p.failed[c.ID] {
 			continue
 		}
 		if len(all) == 0 || c.Tier == all[0].Tier {
@@ -475,8 +501,8 @@ func (p *plan) candidates(q Queue) []Candidate {
 // choice says for the log how a candidate was found.
 func (p *plan) choice(drawn Candidate, from int) string {
 	tier := 0
-	for _, c := range p.now.Candidates {
-		if c.ID.Profile == drawn.ID.Profile && c.ID.Variant == drawn.ID.Variant && c.Tier == drawn.Tier {
+	for _, c := range p.candidates {
+		if c.ID.Profile == drawn.ID.Profile && c.Tier == drawn.Tier {
 			tier++
 		}
 	}
@@ -674,10 +700,10 @@ func (p *plan) capacity(q int) int {
 	queue := p.now.Queues[q]
 	n := queue.Lost // GitHub still counts them
 	if p.underLimit && p.settings.SoftMaxVMs > 0 {
-		return n + max(everyJob, p.settings.MaxVMs*p.slots[queue.Profile])
+		return n + max(everyJob, p.settings.MaxVMs*p.most[queue.Profile])
 	}
 	if p.underLimit {
-		return n + p.settings.MaxVMs*p.slots[queue.Profile]
+		return n + p.settings.MaxVMs*p.most[queue.Profile]
 	}
 	// Only what exists is used: the runners of the queue, and the slots that are free for everybody.
 	for _, v := range p.now.VMs {

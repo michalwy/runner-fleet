@@ -567,6 +567,9 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 			p.MaxAge = time.Duration(20+number(100)) * time.Minute
 		})
 	}
+	if seed%5 > 2 {
+		f.settings.Profiles["fleet"][""].Candidates[number(2)].Slots = 1 + number(5)
+	}
 	labels := map[string][]string{"example/app": {"fleet"}}
 	if seed%2 > 0 {
 		f.serve("example/api", number(2), "fleet", "release")

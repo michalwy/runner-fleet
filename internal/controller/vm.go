@@ -112,6 +112,9 @@ func (c *Controller) adopt(ctx context.Context, in string, found cloud.VM) (*vm,
 	if n, ok := c.settings.Policy.Profiles[v.profile].SlotsOf(v.variant); ok && n > 0 {
 		v.slots = n
 	}
+	if n := found.Orders.Slots; n > 0 { // it was made for them, and so was the memory of its jobs
+		v.slots = n
+	}
 	v.machine = status.Machine{Cloud: in, Type: found.Type, Zone: found.Zone, Spot: found.Spot}
 	v.exists = time.Now()
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
@@ -149,7 +152,7 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	err := c.of(v).Create(call, cloud.Spec{
 		Name: v.Name, Profile: v.profile, Variant: v.variant, Machine: m,
 		MaxRunTime: c.settings.Policy.Profiles[v.profile].MaxAge + jobTime,
-		Orders:     cloud.Orders{Limits: v.limits},
+		Orders:     cloud.Orders{Limits: v.limits, Slots: v.slots},
 	})
 	if err == nil {
 		c.mu.Lock()
@@ -299,7 +302,7 @@ func (c *Controller) send(ctx context.Context, v *vm) error {
 	c.mu.Lock()
 	v.changed = false
 	v.seq++ // also after a failure: the call may have arrived
-	orders := cloud.Orders{Seq: v.seq, Limits: v.limits}
+	orders := cloud.Orders{Seq: v.seq, Limits: v.limits, Slots: v.slots}
 	for _, r := range v.runners {
 		if r.ID != 0 {
 			orders.Runners = append(orders.Runners, r.Runner)

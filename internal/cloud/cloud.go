@@ -79,9 +79,11 @@ type VM struct {
 // Orders are everything that the agent should know, always complete: the last ones win. They are also the memory of the
 // controller, which reads them back after a restart.
 type Orders struct {
-	Seq     int64     `json:"seq"` // never used twice
-	Limits  JobLimits `json:"limits"`
-	Runners []Runner  `json:"runners"`
+	Seq    int64     `json:"seq"` // never used twice
+	Limits JobLimits `json:"limits"`
+	// Slots is how many runners the VM was made for. The agent does not need it. 0: from a version that did not write it.
+	Slots   int      `json:"slots,omitempty"`
+	Runners []Runner `json:"runners"`
 }
 
 // JobLimits are what each runner may use, in bytes.

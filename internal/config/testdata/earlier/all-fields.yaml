@@ -51,6 +51,7 @@ profiles:
       - { type: e2-standard-4, zone: europe-west1-b }
       - - { type: e2-standard-4, zone: europe-west1-c }
         - { type: n4d-standard-4, zone: europe-west1-c, disk_type: hyperdisk-balanced }
+        - { type: n4d-standard-8, zone: europe-west1-c, disk_type: hyperdisk-balanced, slots: 3, job_memory: 10g, docker_memory: 0m }
 choices:
   kubernetes: { config_map: runner-fleet-choices }
 repositories:

@@ -149,6 +149,31 @@ type VM struct {
 	Zone     string `yaml:"zone"`
 	Spot     bool   `yaml:"spot"`
 	DiskType string `yaml:"disk_type"`
+	// These are for a machine that is larger or smaller than the others. Without them those of the variant count.
+	Slots        int   `yaml:"slots"`
+	JobMemory    Size  `yaml:"job_memory"`
+	DockerMemory *Size `yaml:"docker_memory"` // 0m: on the disk, whatever the variant says
+}
+
+// Share is how the jobs of a VM share it.
+type Share struct {
+	Slots                   int
+	JobMemory, DockerMemory Size
+}
+
+// Share returns that of a VM of this candidate.
+func (v Variant) Share(vm *VM) Share {
+	s := Share{Slots: v.Slots, JobMemory: v.JobMemory, DockerMemory: v.DockerMemory}
+	if vm.Slots != 0 {
+		s.Slots = vm.Slots
+	}
+	if vm.JobMemory != 0 {
+		s.JobMemory = vm.JobMemory
+	}
+	if vm.DockerMemory != nil {
+		s.DockerMemory = *vm.DockerMemory
+	}
+	return s
 }
 
 // Cloud says by the zone which cloud a candidate belongs to: no two of them name their zones alike. It is empty for something else.
@@ -416,10 +441,8 @@ func (p Profile) check(k *checker, name string, clouds []string) {
 }
 
 func (v Variant) check(k *checker, at string, clouds []string) {
-	k.that(v.Slots >= 1 && v.Slots <= 32, "%s.slots: need 1 to 32", at)
-	k.that(v.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
-	k.that(v.DockerMemory == 0 || v.DockerMemory >= 256<<20 && v.DockerMemory <= v.JobMemory-256<<20,
-		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
+	own := Share{v.Slots, v.JobMemory, v.DockerMemory}
+	own.check(k, at)
 	k.that(len(v.VMs) > 0, "%s.vms: need at least one", at)
 	for i, tier := range v.VMs {
 		at := fmt.Sprintf("%s.vms[%d]", at, i)
@@ -428,6 +451,9 @@ func (v Variant) check(k *checker, at string, clouds []string) {
 			at := at
 			if len(tier) > 1 {
 				at += fmt.Sprintf("[%d]", j)
+			}
+			if s := v.Share(&vm); s != own {
+				s.check(k, at)
 			}
 			types, disks := googleName, googleName
 			switch in := vm.Cloud(); in {
@@ -444,6 +470,13 @@ func (v Variant) check(k *checker, at string, clouds []string) {
 			k.that(disks.MatchString(vm.DiskType), "%s.disk_type: need a disk type of that cloud", at)
 		}
 	}
+}
+
+func (s Share) check(k *checker, at string) {
+	k.that(s.Slots >= 1 && s.Slots <= 32, "%s.slots: need 1 to 32", at)
+	k.that(s.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
+	k.that(s.DockerMemory == 0 || s.DockerMemory >= 256<<20 && s.DockerMemory <= s.JobMemory-256<<20,
+		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
 }
 
 // Policy returns the settings that the decisions depend on.
