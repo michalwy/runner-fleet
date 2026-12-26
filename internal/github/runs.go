@@ -147,28 +147,51 @@ func (r *Repository) Ended(ctx context.Context, since time.Time, wanted func(run
 	return ended, from, nil
 }
 
-func (r *Repository) endedIn(ctx context.Context, run Run, since time.Time, wanted func(string) bool) ([]EndedJob, error) {
-	// A job that was not repeated is in the later attempts too, with the same runner.
-	first, last := map[string]EndedJob{}, map[string]int{}
+// everyAttempt returns the jobs of all attempts of a run. A job that was not repeated is in the later attempts too, with the same runner.
+func (r *Repository) everyAttempt(ctx context.Context, run int64) (all []EndedJob, err error) {
 	for page := 1; ; page++ {
 		var reply struct {
 			Jobs []EndedJob `json:"jobs"`
 		}
-		path := fmt.Sprintf("/actions/runs/%d/jobs?filter=all&per_page=%d&page=%d", run.ID, pageSize, page)
+		path := fmt.Sprintf("/actions/runs/%d/jobs?filter=all&per_page=%d&page=%d", run, pageSize, page)
 		if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
-			return nil, fmt.Errorf("jobs of run %d of %s: %w", run.ID, r.name, err)
+			return nil, fmt.Errorf("jobs of run %d of %s: %w", run, r.name, err)
 		}
-		for _, j := range reply.Jobs {
-			if j.Completed.Before(since) || !wanted(j.Runner) {
-				continue
-			}
-			last[j.Runner] = max(last[j.Runner], j.Attempt)
-			if known, ok := first[j.Runner]; !ok || j.Attempt < known.Attempt {
-				first[j.Runner] = j
-			}
-		}
+		all = append(all, reply.Jobs...)
 		if len(reply.Jobs) < pageSize {
-			break
+			return all, nil
+		}
+	}
+}
+
+// Queued says when the jobs of a run were queued that have got a runner, by the name of the runner.
+func (r *Repository) Queued(ctx context.Context, run int64) (map[string]time.Time, error) {
+	jobs, err := r.everyAttempt(ctx, run)
+	if err != nil {
+		return nil, err
+	}
+	queued := map[string]time.Time{}
+	for _, j := range jobs {
+		if known, ok := queued[j.Runner]; j.Runner != "" && !j.Created.IsZero() && (!ok || j.Created.Before(known)) {
+			queued[j.Runner] = j.Created
+		}
+	}
+	return queued, nil
+}
+
+func (r *Repository) endedIn(ctx context.Context, run Run, since time.Time, wanted func(string) bool) ([]EndedJob, error) {
+	jobs, err := r.everyAttempt(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	first, last := map[string]EndedJob{}, map[string]int{}
+	for _, j := range jobs {
+		if j.Completed.Before(since) || !wanted(j.Runner) {
+			continue
+		}
+		last[j.Runner] = max(last[j.Runner], j.Attempt)
+		if known, ok := first[j.Runner]; !ok || j.Attempt < known.Attempt {
+			first[j.Runner] = j
 		}
 	}
 	var ended []EndedJob

@@ -45,6 +45,14 @@ func (j *Jobs) Finish(job Job) {
 	j.byRunner[job.Runner] = job
 }
 
+// Waited says how long a job waited, if it has ended already.
+func (j *Jobs) Waited(runner string, waited time.Duration) {
+	if job, known := j.byRunner[runner]; known {
+		job.Waited = waited
+		j.byRunner[runner] = job
+	}
+}
+
 // Fill adds jobs that are not known yet.
 func (j *Jobs) Fill(jobs []Job) {
 	for _, job := range jobs {

@@ -29,8 +29,8 @@ func TestHistory(t *testing.T) {
 	const nothing = `{"status":"success","data":{"resultType":"matrix","result":[]}}`
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("query")
-		if r.URL.Path != "/prefix/api/v1/query_range" || r.FormValue("step") != "600" || r.FormValue("end") != fmt.Sprint(noon.Unix()) ||
-			r.FormValue("start") != fmt.Sprint(noon.Add(10*time.Minute-24*time.Hour).Unix()) || !strings.Contains(q, `job="fleet"`) {
+		if r.URL.Path != "/prefix/api/v1/query_range" || r.FormValue("step") != "60" || r.FormValue("end") != fmt.Sprint(noon.Unix()) ||
+			r.FormValue("start") != fmt.Sprint(noon.Add(time.Minute-24*time.Hour).Unix()) || !strings.Contains(q, `job="fleet"`) {
 			t.Errorf("a wrong question: %s", r.URL)
 		}
 		answer := nothing
@@ -38,21 +38,17 @@ func TestHistory(t *testing.T) {
 		case strings.Contains(q, "runner_fleet_vms{"):
 			answer = matrix(noon.Add(-20*time.Minute), 3, noon, 5)
 		case strings.Contains(q, "waiting"):
-			answer = matrix(noon, 2)
+			answer = matrix(noon.Add(-20*time.Minute), "NaN", noon, 2)
 		case strings.Contains(q, "vm_hours"):
 			answer = matrix(noon, 1.5)
-		case strings.Contains(q, "increase"):
-			answer = matrix(noon.Add(-20*time.Minute), "NaN", noon, 3.96)
-		case strings.Contains(q, "recent_max"):
-			answer = matrix(noon.Add(-20*time.Minute), 75, noon, 0)
 		}
 		fmt.Fprint(w, answer)
 	}))
 	defer s.Close()
-	got, err := Server{s.URL + "/prefix/", `job="fleet"`, s.Client()}.History(t.Context(), noon.Add(3*time.Minute))
+	got, err := Server{s.URL + "/prefix/", `job="fleet"`, s.Client()}.History(t.Context(), noon.Add(30*time.Second))
 	want := []status.Point{
-		{Start: noon.Add(-30 * time.Minute), VMs: 3, Started: 1, LongestWait: 75 * time.Second},
-		{Start: noon.Add(-10 * time.Minute), VMs: 5, Waiting: 2, VMHours: 1.5, Started: 4},
+		{Start: noon.Add(-21 * time.Minute), VMs: 3},
+		{Start: noon.Add(-time.Minute), VMs: 5, Waiting: 2, VMHours: 1.5},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v", got, err)

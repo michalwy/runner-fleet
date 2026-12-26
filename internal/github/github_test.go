@@ -66,14 +66,15 @@ func TestOneJob(t *testing.T) {
 			t.Fatal(err)
 		}
 		go func() { _ = w.GitHub.Run(context.Background(), config, func() {}) }()
-		if u := <-news; u.Wanted != 1 || len(u.Started) != 1 || u.Started[0].Runner != "example-1" || u.Started[0].Waited != 3*time.Second {
+		if u := <-news; u.Wanted != 1 || len(u.Started) != 1 || u.Started[0].Runner != "example-1" || u.Started[0].AtLeast != 3*time.Second {
 			t.Errorf("after the start: %+v", u)
 		}
 		if err := s.RemoveRunner(t.Context(), id); !errors.Is(err, github.ErrBusy) {
 			t.Errorf("removing a runner with a job: %v", err)
 		}
 		if u := <-news; u.Wanted != 0 || len(u.Finished) != 1 || u.Finished[0] != (github.Finished{
-			Runner: "example-1", Job: github.Job{Name: "test", Run: 1}, Result: "succeeded", At: time.Now().UTC(), Waited: 3 * time.Second, Ran: 10 * time.Minute,
+			Runner: "example-1", Job: github.Job{Name: "test", Run: 1}, Result: "succeeded", At: time.Now().UTC(),
+			Began: time.Now().UTC().Add(-10 * time.Minute), Ran: 10 * time.Minute, Wait: github.Wait{AtLeast: 3 * time.Second},
 		}) {
 			t.Errorf("after the end: %+v", u)
 		}

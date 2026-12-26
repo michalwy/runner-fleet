@@ -203,6 +203,9 @@ func (s *Source) Ended(_ context.Context, since time.Time, _ func(string) bool) 
 	return nil, since, nil
 }
 
+// Queued is part of controller.Source. The imagined runners know how long their jobs waited.
+func (s *Source) Queued(context.Context, int64) (map[string]time.Time, error) { return nil, errDry }
+
 // Run is part of controller.Source.
 func (s *Source) Run(context.Context, int64) (github.Run, error) { return github.Run{}, errDry }
 
@@ -295,7 +298,8 @@ func (q *queue) take(live []github.Live, now time.Time) (finished []github.Finis
 			r.done = true
 			q.world.rests(name, now)
 			finished = append(finished, github.Finished{
-				Runner: name, Job: q.live[r.job].Job, Result: "ended", At: now, Waited: r.waited, Ran: max(0, now.Sub(r.since)),
+				Runner: name, Job: q.live[r.job].Job, Result: "ended", Began: r.since, At: now,
+				Ran: max(0, now.Sub(r.since)), Wait: github.Wait{Waited: r.waited},
 			})
 		}
 	}
@@ -323,8 +327,8 @@ func (q *queue) work(now time.Time) (wanted int, started []github.Started) {
 	for _, name := range slices.Sorted(maps.Keys(q.runners)) {
 		r := q.runners[name]
 		if len(waiting) > 0 && r.job == 0 && q.world.up(name, now) {
-			r.job, r.since, r.waited = waiting[0].ID, now, now.Sub(waiting[0].Queued)
-			started = append(started, github.Started{Runner: name, Job: waiting[0].Job, Waited: r.waited})
+			r.job, r.since, r.waited = waiting[0].ID, now, max(time.Millisecond, now.Sub(waiting[0].Queued))
+			started = append(started, github.Started{Runner: name, Job: waiting[0].Job, At: now, Wait: github.Wait{Waited: r.waited}})
 			waiting = waiting[1:]
 		}
 	}

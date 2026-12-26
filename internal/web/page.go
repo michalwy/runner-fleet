@@ -27,7 +27,8 @@ var functions = template.FuncMap{
 	"span":     span,
 	"plain":    strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace, // a duration within a text
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
-	"until":    func(t time.Time) string { return t.Add(status.Step).UTC().Format("15:04") },
+	"until":    func(t time.Time, step time.Duration) string { return t.Add(step).UTC().Format("15:04") },
+	"script":   func() template.JS { return script },
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
 	"size": func(n int64) string {
@@ -64,13 +65,22 @@ type overview struct {
 	Trouble    []entry
 	CanSwitch  bool
 	Prometheus bool
+	Period     period
 }
 
 func (o overview) Waiting() int { n, _ := o.Jobs(); return n }
 
 func (o overview) Running() int { _, n := o.Jobs(); return n }
 
-func (o overview) Charts() []chart { return charts(o.Fleet) }
+func (o overview) Charts() []chart { return charts(o.Fleet, o.Period) }
+
+// Begins is when the history begins, if that is within the period.
+func (o overview) Begins() time.Time {
+	if len(o.History) > 0 && o.Now.Sub(o.History[0].Start) < o.Period.length {
+		return o.History[0].Start
+	}
+	return time.Time{}
+}
 
 func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
 
@@ -164,8 +174,10 @@ func entries(lines []status.Line) []entry {
 	return all
 }
 
-func (s *Server) overview(w http.ResponseWriter, _ *http.Request) {
-	o := overview{Fleet: s.fleet(), Log: entries(s.log.Last(status.Kept)), CanSwitch: s.Switch != nil, Prometheus: s.Prometheus}
+func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	o := overview{
+		Fleet: s.fleet(), Log: entries(s.log.Last(status.Kept)), CanSwitch: s.Switch != nil, Prometheus: s.Prometheus, Period: periodOf(r),
+	}
 	if len(o.Log) > shown {
 		for _, e := range o.Log[shown:] {
 			if e.Level != "INFO" && len(o.Trouble) < trouble {
@@ -178,13 +190,13 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request) {
 }
 
 // jobs shows all jobs that ended.
-func (s *Server) jobs(w http.ResponseWriter, _ *http.Request) {
-	s.show(w, http.StatusOK, "jobs.html", overview{Fleet: s.fleet()})
+func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
+	s.show(w, http.StatusOK, "jobs.html", overview{Fleet: s.fleet(), Period: periodOf(r)})
 }
 
 // decisions shows all lines of the log that are kept.
-func (s *Server) decisions(w http.ResponseWriter, _ *http.Request) {
-	s.show(w, http.StatusOK, "log.html", overview{Fleet: s.fleet(), Log: entries(s.log.Last(status.Kept))})
+func (s *Server) decisions(w http.ResponseWriter, r *http.Request) {
+	s.show(w, http.StatusOK, "log.html", overview{Fleet: s.fleet(), Log: entries(s.log.Last(status.Kept)), Period: periodOf(r)})
 }
 
 // show writes a whole page or an error, never half a page.

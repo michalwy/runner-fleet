@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -11,15 +12,16 @@ import (
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-// The charts are plain SVG, so the page needs no script. In them, x is in minutes, stretched to the width of the page, and y in pixels.
+// The charts are plain SVG, so the page needs no script. In them, x is stretched to the width of the page, and y is in pixels.
 const (
 	top    = 20.0  // of the largest value; above is room for the name of a limit
 	bottom = 132.0 // of zero
-	day    = 24 * 60.0
+	width  = 1440.0
 )
 
 type chart struct {
 	Title   string
+	Long    string // the period
 	Summary string // for people who do not see it
 	Ticks   []mark
 	Hours   []mark
@@ -49,10 +51,81 @@ type series struct {
 	of          func(status.Point) float64
 }
 
+// period is how far the charts go back. A longer one has wider steps, so the page stays small.
+type period struct {
+	Name   string
+	Long   string
+	length time.Duration
+	Step   time.Duration
+	marks  time.Duration // between the times below the charts
+}
+
+// periods are those to choose from. The first one is the default.
+var periods = []period{
+	{"24h", "24 hours", status.Remembered, 10 * time.Minute, 6 * time.Hour},
+	{"6h", "6 hours", 6 * time.Hour, 2 * time.Minute, time.Hour},
+	{"1h", "hour", time.Hour, time.Minute, 10 * time.Minute},
+}
+
+// periodOf returns what the address asks for with ?last=6h. So the choice stays when the page is loaded again.
+func periodOf(r *http.Request) period {
+	name := r.FormValue("last")
+	return periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))]
+}
+
+// Query is what a link needs to keep the choice.
+func (p period) Query() string {
+	if p.Name == periods[0].Name {
+		return ""
+	}
+	return "?last=" + p.Name
+}
+
+// All is for the links between them.
+func (period) All() []period { return periods }
+
+// row is what happened within one step of a period.
+type row struct {
+	status.Point
+	Seen        bool // the point is known; without it there is only what GitHub knows about jobs
+	Started     int  // jobs that got a runner
+	LongestWait time.Duration
+}
+
+// rows returns the steps of a period in which something is known, the oldest first.
+func rows(f status.Fleet, p period) []row {
+	byStart := map[time.Time]*row{}
+	at := func(t time.Time) *row {
+		start := t.UTC().Truncate(p.Step)
+		if f.Now.Sub(start) >= p.length+p.Step || start.After(f.Now) {
+			return &row{} // for nobody
+		}
+		if byStart[start] == nil {
+			byStart[start] = &row{Point: status.Point{Start: start}}
+		}
+		return byStart[start]
+	}
+	for _, point := range f.History {
+		r := at(point.Start)
+		r.Seen = true
+		r.Join(point)
+	}
+	for _, s := range f.Starts {
+		r := at(s.At)
+		r.Started++
+		r.LongestWait = max(r.LongestWait, s.Waited)
+	}
+	var all []row
+	for _, start := range slices.SortedFunc(maps.Keys(byStart), time.Time.Compare) {
+		all = append(all, *byStart[start])
+	}
+	return all
+}
+
 // charts draws the history of a fleet.
-func charts(f status.Fleet) []chart {
+func charts(f status.Fleet, p period) []chart {
 	number := func(v float64) string { return fmt.Sprintf("%g", math.Round(v*10)/10) }
-	d := drawing{f.History, f.Now}
+	d := drawing{rows(f, p), f.Now, p}
 	vms := series{"VMs", "first", func(p status.Point) float64 { return float64(p.VMs) }}
 	running := series{"Running", "first", func(p status.Point) float64 { return float64(p.Running) }}
 	waiting := series{"Waiting", "second", func(p status.Point) float64 { return float64(p.Waiting) }}
@@ -71,13 +144,14 @@ type limit struct {
 }
 
 type drawing struct {
-	points []status.Point
-	now    time.Time
+	rows []row
+	now  time.Time
+	period
 }
 
 // x is the place of a moment.
 func (d drawing) x(t time.Time) float64 {
-	return max(0, min(day, day-math.Round(d.now.Sub(t).Minutes()*10)/10))
+	return max(0, min(width, width-math.Round(d.now.Sub(t).Seconds()/d.length.Seconds()*width*10)/10))
 }
 
 func y(value, highest float64) float64 {
@@ -86,11 +160,12 @@ func y(value, highest float64) float64 {
 
 // lines draws one line for each of the series. A single one is filled.
 func (d drawing) lines(title string, write func(float64) string, l limit, all ...series) chart {
+	seen := slices.DeleteFunc(slices.Clone(d.rows), func(r row) bool { return !r.Seen })
 	peaks := make([]float64, len(all))
 	peak := 0.0
 	for i, s := range all {
-		for _, p := range d.points {
-			peaks[i] = max(peaks[i], s.of(p))
+		for _, r := range seen {
+			peaks[i] = max(peaks[i], s.of(r.Point))
 		}
 		peak = max(peak, peaks[i])
 	}
@@ -110,17 +185,19 @@ func (d drawing) lines(title string, write func(float64) string, l limit, all ..
 		if len(all) > 1 {
 			drawn.Name = s.name
 		}
-		drawn.Path, drawn.Area = d.steps(s, highest)
+		drawn.Path, drawn.Area = d.steps(seen, s, highest)
 		if len(all) > 1 {
 			drawn.Area = ""
 		}
 		c.Lines = append(c.Lines, drawn)
-		c.Summary += fmt.Sprintf("%s: at most %s, now %s. ", s.name, write(peaks[i]), write(s.of(d.points[len(d.points)-1])))
+		if len(seen) > 0 {
+			c.Summary += fmt.Sprintf("%s: at most %s, at the end %s. ", s.name, write(peaks[i]), write(s.of(seen[len(seen)-1].Point)))
+		}
 	}
-	c.Spots = d.spots(func(p status.Point) string {
+	c.Spots = d.spots(seen, func(r row) string {
 		var texts []string
 		for _, s := range all {
-			texts = append(texts, s.name+": "+write(s.of(p)))
+			texts = append(texts, s.name+": "+write(s.of(r.Point)))
 		}
 		return strings.Join(texts, "\n")
 	})
@@ -128,11 +205,11 @@ func (d drawing) lines(title string, write func(float64) string, l limit, all ..
 }
 
 // steps returns a line and the area below it. Both have a gap where points are missing.
-func (d drawing) steps(s series, highest float64) (path, area string) {
+func (d drawing) steps(seen []row, s series, highest float64) (path, area string) {
 	var line, fill strings.Builder
-	for i, p := range d.points {
-		from, to, at := d.x(p.Start), d.x(p.Start.Add(status.Step)), y(s.of(p), highest)
-		if i > 0 && d.points[i-1].Start.Add(status.Step).Equal(p.Start) {
+	for i, r := range seen {
+		from, to, at := d.x(r.Start), d.x(r.Start.Add(d.Step)), y(s.of(r.Point), highest)
+		if i > 0 && seen[i-1].Start.Add(d.Step).Equal(r.Start) {
 			fmt.Fprintf(&line, "V%g", at)
 		} else {
 			fmt.Fprintf(&line, "M%g %g", from, at)
@@ -146,9 +223,9 @@ func (d drawing) steps(s series, highest float64) (path, area string) {
 // waits draws a column for each step in which a job got a runner.
 func (d drawing) waits(title string) chart {
 	longest, jobs := time.Duration(0), 0
-	for _, p := range d.points {
-		longest = max(longest, p.LongestWait)
-		jobs += p.Started
+	for _, r := range d.rows {
+		longest = max(longest, r.LongestWait)
+		jobs += r.Started
 	}
 	highest := scale[len(scale)-1]
 	if i := slices.IndexFunc(scale, func(d time.Duration) bool { return d >= longest }); i >= 0 {
@@ -161,22 +238,22 @@ func (d drawing) waits(title string) chart {
 		return span(time.Duration(s * float64(time.Second)))
 	})
 	c.Summary = fmt.Sprintf("At most %s, for %d jobs.", longest.Round(time.Second), jobs)
-	for _, p := range d.points {
-		if p.LongestWait > 0 {
-			from, to := d.x(p.Start), d.x(p.Start.Add(status.Step))
-			at := min(bottom-2, y(p.LongestWait.Seconds(), highest.Seconds())) // a short wait is to be seen too
+	for _, r := range d.rows {
+		if r.LongestWait > 0 {
+			from, to := d.x(r.Start), d.x(r.Start.Add(d.Step))
+			at := min(bottom-2, y(r.LongestWait.Seconds(), highest.Seconds())) // a short wait is to be seen too
 			c.Columns = append(c.Columns, box{X: from + 1, Y: at, Width: max(1, to-from-2), Height: bottom - at})
 		}
 	}
-	c.Spots = d.spots(func(p status.Point) string {
-		if p.Started == 0 {
+	c.Spots = d.spots(d.rows, func(r row) string {
+		if r.Started == 0 {
 			return "No job got a runner"
 		}
 		wait := "not known"
-		if p.LongestWait > 0 {
-			wait = p.LongestWait.Round(time.Second).String()
+		if r.LongestWait > 0 {
+			wait = r.LongestWait.Round(time.Second).String()
 		}
-		return fmt.Sprintf("Longest wait: %s\nJobs that got a runner: %d", wait, p.Started)
+		return fmt.Sprintf("Longest wait: %s\nJobs that got a runner: %d", wait, r.Started)
 	})
 	return c
 }
@@ -184,7 +261,7 @@ func (d drawing) waits(title string) chart {
 // endedChart draws a column for each hour in which jobs ended.
 func endedChart(f status.Fleet) chart {
 	const hour = time.Hour
-	d := drawing{now: f.Now}
+	d := drawing{now: f.Now, period: periods[0]}
 	type bar struct{ good, bad int }
 	bars := map[time.Time]bar{}
 	most := 1
@@ -253,38 +330,36 @@ func round(v float64) float64 {
 
 // chart returns one with axes and without data.
 func (d drawing) chart(title string, highest float64, write func(float64) string) chart {
-	c := chart{Title: title}
+	c := chart{Title: title, Long: d.Long}
 	for _, v := range []float64{0, highest / 2, highest} {
 		c.Ticks = append(c.Ticks, mark{Y: y(v, highest), Text: write(v)})
 	}
-	const every = 6 * time.Hour
-	for t := d.now.UTC().Truncate(every); d.now.Sub(t) < status.Remembered; t = t.Add(-every) {
-		if x := 100 * d.x(t) / day; x > 4 && x < 96 { // the text is centered there
+	for t := d.now.UTC().Truncate(d.marks); d.now.Sub(t) < d.length; t = t.Add(-d.marks) {
+		if x := 100 * d.x(t) / width; x > 4 && x < 96 { // the text is centered there
 			c.Hours = append(c.Hours, mark{X: math.Round(x*10) / 10, Text: t.Format("15:04")})
 		}
 	}
 	return c
 }
 
-func (d drawing) spots(text func(status.Point) string) []box {
+func (d drawing) spots(rows []row, text func(row) string) []box {
 	var all []box
-	for _, p := range d.points {
-		from, to := d.x(p.Start), d.x(p.Start.Add(status.Step))
-		when := fmt.Sprintf("%s to %s UTC\n", p.Start.Format("15:04"), p.Start.Add(status.Step).Format("15:04"))
-		all = append(all, box{X: from, Y: top, Width: to - from, Height: bottom - top, Text: when + text(p)})
+	for _, r := range rows {
+		from, to := d.x(r.Start), d.x(r.Start.Add(d.Step))
+		when := fmt.Sprintf("%s to %s UTC\n", r.Start.Format("15:04"), r.Start.Add(d.Step).Format("15:04"))
+		all = append(all, box{X: from, Y: top, Width: to - from, Height: bottom - top, Text: when + text(r)})
 	}
 	return all
 }
 
-type numbers struct{ status.Fleet }
-
-func (n numbers) Newest() []status.Point {
-	all := slices.Clone(n.History)
+// Newest returns the numbers of the charts, the newest first.
+func (o overview) Newest() []row {
+	all := rows(o.Fleet, o.Period)
 	slices.Reverse(all)
 	return all
 }
 
 // history shows the numbers of the charts as a table.
-func (s *Server) history(w http.ResponseWriter, _ *http.Request) {
-	s.show(w, http.StatusOK, "history.html", numbers{s.fleet()})
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	s.show(w, http.StatusOK, "history.html", overview{Fleet: s.fleet(), Period: periodOf(r)})
 }

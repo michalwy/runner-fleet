@@ -207,7 +207,25 @@ type Job struct {
 type Started struct {
 	Runner string
 	Job    Job
-	Waited time.Duration // from the queue to the runner
+	At     time.Time // when it got the runner; zero if GitHub does not say it
+	Wait
+}
+
+// Wait is how long a job waited for its runner. GitHub's messages do not say when it was queued, although they have a place for it, only
+// when it was given to the scale set. That is later if the scale set had no room or if no runner came for 5 minutes.
+type Wait struct {
+	Waited  time.Duration // 0 if it is not known; Repository.Queued helps then
+	AtLeast time.Duration
+}
+
+func waitOf(m scaleset.JobMessageBase) (w Wait) {
+	if !m.RunnerAssignTime.IsZero() && !m.QueueTime.IsZero() {
+		w.Waited = max(0, m.RunnerAssignTime.Sub(m.QueueTime))
+	}
+	if !m.RunnerAssignTime.IsZero() && !m.ScaleSetAssignTime.IsZero() {
+		w.AtLeast = max(0, m.RunnerAssignTime.Sub(m.ScaleSetAssignTime))
+	}
+	return w
 }
 
 // Finished is a job that ended.
@@ -215,9 +233,10 @@ type Finished struct {
 	Runner string
 	Job    Job
 	Result string
+	Began  time.Time // when it got the runner; zero if GitHub does not say it
 	At     time.Time
-	Waited time.Duration // from the queue to the runner; 0 if GitHub does not say it
-	Ran    time.Duration // the same, from then to the end
+	Ran    time.Duration // 0 if GitHub does not say it
+	Wait
 }
 
 // SetCapacity changes how many jobs GitHub may assign. It arrives at once, not after the current long poll.
@@ -315,22 +334,18 @@ func (s *ScaleSet) take(ctx context.Context, session *scaleset.MessageSessionCli
 	if m.Statistics != nil {
 		u := Update{Wanted: m.Statistics.TotalAssignedJobs}
 		for _, j := range m.JobStartedMessages {
-			started := Started{Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}}
-			if !j.QueueTime.IsZero() && !j.RunnerAssignTime.IsZero() {
-				started.Waited = j.RunnerAssignTime.Sub(j.QueueTime)
-			}
-			u.Started = append(u.Started, started)
+			u.Started = append(u.Started, Started{
+				Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, At: j.RunnerAssignTime, Wait: waitOf(j.JobMessageBase),
+			})
 		}
 		for _, j := range m.JobCompletedMessages {
 			if j.RunnerName != "" { // without one it was withdrawn or cancelled before it started
-				f := Finished{Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, Result: j.Result, At: j.FinishTime}
-				if !j.RunnerAssignTime.IsZero() {
-					if !j.QueueTime.IsZero() {
-						f.Waited = max(0, j.RunnerAssignTime.Sub(j.QueueTime))
-					}
-					if !j.FinishTime.IsZero() {
-						f.Ran = max(0, j.FinishTime.Sub(j.RunnerAssignTime))
-					}
+				f := Finished{
+					Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, Result: j.Result,
+					Began: j.RunnerAssignTime, At: j.FinishTime, Wait: waitOf(j.JobMessageBase),
+				}
+				if !f.Began.IsZero() && !f.At.IsZero() {
+					f.Ran = max(0, f.At.Sub(f.Began))
 				}
 				u.Finished = append(u.Finished, f)
 			}

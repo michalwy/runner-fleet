@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
@@ -103,6 +105,27 @@ func TestPage(t *testing.T) {
 	}
 	if code, _ := get(t, server(fleet), "/page.html"); code != 404 {
 		t.Errorf("the template is served: %d", code)
+	}
+}
+
+// The browser runs the script of the page and no other.
+func TestScript(t *testing.T) {
+	w := httptest.NewRecorder()
+	server(fleet).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	_, rest, _ := strings.Cut(w.Body.String(), "<script>")
+	script, _, _ := strings.Cut(rest, "</script>")
+	sum := sha256.Sum256([]byte(script))
+	want := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "';"
+	if got := w.Header().Get("Content-Security-Policy"); !strings.Contains(script, "fetch(") || !strings.Contains(got, want) {
+		t.Errorf("the policy %q lacks %q", got, want)
+	}
+	if n := strings.Count(w.Body.String(), "<script"); n != 1 {
+		t.Errorf("%d scripts", n)
+	}
+	for _, part := range []string{`data-seen="12:00:00 UTC"`, `id="lost"`, "<span></span>", `<noscript><meta http-equiv="refresh"`} { // the script needs them
+		if !strings.Contains(w.Body.String(), part) {
+			t.Errorf("the page lacks %q", part)
+		}
 	}
 }
 

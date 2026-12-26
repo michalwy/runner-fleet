@@ -3,17 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="10">
+<noscript><meta http-equiv="refresh" content="10"></noscript>
 <title>{{.Name}} · runner-fleet</title>
 <link rel="stylesheet" href="style.css">
+<script>{{script}}</script>
 </head>
-<body class="full">
+<body class="full" data-seen="{{clock .Now}}">
 <header>
   <h1>{{.Name}}</h1>
   {{if .Active}}<p class="good">● Working</p>{{else}}<p class="bad">▲ Decides nothing now</p>{{end}}
-  <p class="quiet">{{clock .Now}}, a new page every 10 seconds</p>
+  <p class="quiet">{{clock .Now}}, new every 10 seconds</p>
 </header>
 <main>
+<p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span></span>. The page goes on by itself
+  when the controller answers. <a href="">Try now</a></p>
 {{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.</p>{{end}}
 <section class="figures">
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
@@ -105,7 +108,7 @@
   <div>
     {{if .Ended}}
     {{template "jobs" .LastEnded}}
-    <p class="quiet"><a href="jobs">All {{len .Ended}} of them</a></p>
+    <p class="quiet"><a href="jobs{{.Period.Query}}">All {{len .Ended}} of them</a></p>
     {{else}}<p class="quiet">None yet.</p>{{end}}
   </div>
   </div>
@@ -113,12 +116,12 @@
 
 {{if .History}}
 <section>
-  <h2>Last 24 hours</h2>
+  <div class="title"><h2>Last {{.Period.Long}}</h2>{{template "periods" .Period}}</div>
   <div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div>
-  <p class="quiet">Each point is the highest value within 10 minutes, and times are in UTC.
-    {{if .Prometheus}}What was before the last start of the controller comes from Prometheus, within some minutes.
-    {{else}}The history is only in the memory of the controller, so it begins again when that restarts.{{end}} It goes back to {{day (index .History 0).Start}}.
-    <a href="history">All numbers</a></p>
+  <p class="quiet">Each point is the highest value within {{plain .Period.Step.String}}, and times are in UTC.
+    Of the time before the last start of the controller {{if .Prometheus}}the waits come from GitHub and the rest from Prometheus{{else}}only the waits are known, from GitHub{{end}}.
+    {{if not .Begins.IsZero}}It goes back to {{day .Begins}}.{{end}}
+    <a href="history{{.Period.Query}}">All numbers</a></p>
 </section>
 {{end}}
 
@@ -129,7 +132,7 @@
   <h3>Warnings and errors before that</h3>
   {{template "log" .}}
   {{end}}
-  <p class="quiet"><a href="log">More of them</a></p>
+  <p class="quiet"><a href="log{{.Period.Query}}">More of them</a></p>
 </section>
 
 <section>
@@ -177,12 +180,14 @@
 <span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
 {{range $i, $c := .Candidates}}<br>{{inc $i}}. {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock $c.AloneUntil}}</span>{{end}}{{end}}</span>
 {{end}}
+{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+
 {{define "chart"}}
 <figure>
   <figcaption><h3>{{.Title}}</h3>{{range .Lines}}{{if .Name}}<span class="key {{.Class}}">{{.Name}}</span>{{end}}{{end}}</figcaption>
   <div class="chart">
     <svg class="axis" aria-hidden="true">{{range .Ticks}}<text x="100%" y="{{.Y}}" dy="4">{{.Text}}</text>{{end}}</svg>
-    <svg class="plot" role="img" aria-label="{{.Title}}, last 24 hours. {{.Summary}}">
+    <svg class="plot" role="img" aria-label="{{.Title}}, last {{.Long}}. {{.Summary}}">
       {{range .Ticks}}<line class="grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>{{end}}
       {{range .Hours}}<text x="{{.X}}%" y="150">{{.Text}}</text>{{end}}
       {{with .Limit}}<line class="limit" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/><text class="limit" x="100%" y="{{.Y}}" dy="-5">{{.Text}}</text>{{end}}

@@ -1,9 +1,12 @@
 package controller_test
 
 import (
+	"cmp"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -90,4 +93,64 @@ func TestEndedJobsNotKnown(t *testing.T) {
 			t.Error("lost")
 		}
 	})
+}
+
+// GitHub's messages do not say when a job was queued, so a wait for room at the limit is only known from its REST API.
+func TestWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var silent atomic.Bool
+		f := newFleet(t, func(r *http.Request) pretend.Trouble {
+			if silent.Load() && strings.HasSuffix(r.URL.Path, "/jobs") {
+				return pretend.Refused
+			}
+			return pretend.None
+		})
+		stop := f.start()
+		const slots = 8 // of 4 VMs
+		f.queue(slots, 20*time.Minute)
+		late := f.world.GitHub.Queue("late", "fleet", 10*time.Minute)
+		queued := time.Now()
+		time.Sleep(28 * time.Minute)
+		s := f.status()
+		want := late.Started.Sub(queued)
+		if len(s.Starts) != slots+1 || want < 20*time.Minute || s.LongestWait != want || total(s.Queues[0].Totals.Waits) != slots+1 {
+			t.Errorf("%d starts, the longest wait %s, want %s", len(s.Starts), s.LongestWait, want)
+		}
+
+		// The next controller knows the same, once each, also of a job that goes on meanwhile.
+		time.Sleep(time.Hour)
+		f.world.GitHub.Queue("across", "fleet", 30*time.Minute)
+		time.Sleep(5 * time.Minute)
+		before := f.status()
+		_ = stop()
+		f.start()
+		time.Sleep(time.Hour)
+		after := f.status()
+		if !reflect.DeepEqual(sorted(before.Starts), sorted(after.Starts)) {
+			t.Errorf("before %+v, after %+v", sorted(before.Starts), sorted(after.Starts))
+		}
+		if j := after.Ended[0]; j.Name != "across" || j.Waited < 10*time.Second {
+			t.Errorf("the job across the restart: %+v", j)
+		}
+
+		// Without an answer it is at least the time that the message says.
+		silent.Store(true)
+		f.queue(1, 5*time.Minute)
+		time.Sleep(20 * time.Minute)
+		s = f.status()
+		if j := s.Ended[0]; len(s.Starts) != len(after.Starts)+1 || j.Waited < 10*time.Second {
+			t.Errorf("without an answer: %d starts, %+v", len(s.Starts), j)
+		}
+	})
+}
+
+func total(w status.Waits) (n int) {
+	for _, m := range w.Counts {
+		n += m
+	}
+	return n
+}
+
+func sorted(starts []status.Start) []status.Start {
+	return slices.SortedFunc(slices.Values(starts), func(a, b status.Start) int { return cmp.Or(a.At.Compare(b.At), cmp.Compare(a.Waited, b.Waited)) })
 }

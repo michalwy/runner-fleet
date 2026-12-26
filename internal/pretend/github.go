@@ -351,7 +351,8 @@ func (g *GitHub) tell(s *set, kind scaleset.MessageType, j *Job, urgent bool) {
 	}
 	s.inbox = append(s.inbox, map[string]any{
 		"messageType": kind, "jobDisplayName": j.Name, "result": j.Result, "runnerName": j.Runner,
-		"workflowRunId": j.run.id, "queueTime": j.Queued, "runnerAssignTime": j.Started, "finishTime": j.ended,
+		"workflowRunId": j.run.id, "scaleSetAssignTime": j.assigned, "runnerAssignTime": j.Started, "finishTime": j.ended,
+		"queueTime": time.Time{}, // the real one does not fill it either
 	})
 	s.urgent = s.urgent || urgent
 }
