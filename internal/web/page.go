@@ -17,6 +17,8 @@ const shown = 50
 var functions = template.FuncMap{
 	"clock": func(t time.Time) string { return t.UTC().Format("15:04:05 UTC") },
 	"hours": func(h float64) string { return fmt.Sprintf("%.1f", h) },
+	"day":   func(t time.Time) string { return t.UTC().Format("Mon 2 Jan, 15:04 UTC") },
+	"inc":   func(i int) int { return i + 1 },
 	"span":  span,
 	"size": func(n int64) string {
 		if n%(1<<30) == 0 {
@@ -37,7 +39,8 @@ func span(d time.Duration) string {
 
 type overview struct {
 	status.Fleet
-	Log []status.Line
+	Log       []status.Line
+	CanSwitch bool
 }
 
 func (o overview) Waiting() (n int) {
@@ -56,10 +59,12 @@ func (o overview) Running() (n int) {
 
 func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
 
+func (o overview) Left(t time.Time) string { return span(t.Sub(o.Now)) }
+
 func (o overview) Ago(t time.Time) string { return span(o.Now.Sub(t)) }
 
 func (s *Server) overview(w http.ResponseWriter, _ *http.Request) {
-	s.show(w, http.StatusOK, "page.html", overview{s.fleet(), s.log.Last(shown)})
+	s.show(w, http.StatusOK, "page.html", overview{s.fleet(), s.log.Last(shown), s.Switch != nil})
 }
 
 // show writes a whole page or an error, never half a page.

@@ -88,7 +88,12 @@ Every repository in the configuration names the profiles that its jobs may use. 
 - Profiles do not share VMs. At `max_vms`, a profile that needs a VM gets one from another profile when the jobs there are done. So
   `max_vms` should be at least the number of profiles, better twice as much.
 
-## 6. Workflows
+## 6. Several kinds of VMs
+
+A profile can have several variants, for example cheap VMs and fast ones, and you switch between them on the status page:
+[Variants](variants.md).
+
+## 7. Workflows
 
 ```yaml
 jobs:

@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/michalwy/runner-fleet/internal/choices"
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/github"
@@ -88,6 +89,72 @@ func TestServe(t *testing.T) {
 			t.Errorf("a public repository: %v", err)
 		}
 	})
+}
+
+// TestChosenVariant starts with a choice that somebody wrote into the file, and switches back.
+func TestChosenVariant(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status = nil
+	p := c.Profiles["fleet"]
+	fast := p.Variant
+	fast.VMs = fast.VMs[2:]
+	p.Variants, p.DefaultVariant, p.Variant = map[string]config.Variant{"cheap": p.Variant, "fast": fast}, "cheap", config.Variant{}
+	c.Profiles["fleet"] = p
+	place := choices.File{Path: filepath.Join(t.TempDir(), "choices")}
+	c.Choices = new(config.Choices)
+	c.Choices.File = &struct {
+		Path string `yaml:"path"`
+	}{place.Path}
+	if err := place.Save(t.Context(), choices.Choices{Profiles: map[string]choices.Choice{"fleet": {Variant: "fast"}}}); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		at := places{github.Address{Web: w.URL, API: w.URL + "/api/v3"}, w.URL + "/compute/v1"}
+		ended := make(chan error)
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			ended <- serve(ctx, c, pretend.AppKey(), at, w.Client, w.Tokens(), slog.New(slog.DiscardHandler))
+		}()
+		w.GitHub.Queue("test", "fleet", 10*time.Minute)
+		time.Sleep(2 * time.Minute)
+		if err := os.WriteFile(place.Path, []byte("{}"), 0o600); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(2 * time.Minute) // the file is read every minute
+		w.GitHub.Queue("test", "fleet", time.Minute)
+		time.Sleep(2 * time.Minute)
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		all := w.Google.All()
+		if len(all) != 2 || all[0].Type != "e2-standard-4" || all[1].Type != "n4d-standard-4" {
+			t.Errorf("want a VM of the variant fast and then one of the default: %d VMs", len(all))
+		}
+		for _, m := range all {
+			m.Vanish()
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
+func TestPassword(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "password")
+	for content, want := range map[string]string{"correct horse battery\n": "correct horse battery", "short\n": "", " with spaces 12 ": " with spaces 12 "} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := readPassword(path); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", content, got, err)
+		}
+	}
+	if _, err := readPassword(path + "-missing"); err == nil {
+		t.Error("no error without a file")
+	}
 }
 
 func TestListen(t *testing.T) {

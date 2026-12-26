@@ -10,12 +10,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-//go:embed page.html style.css
+//go:embed page.html switch.html style.css
 var files embed.FS
 
 // Server answers from copies of the state.
@@ -24,13 +25,23 @@ type Server struct {
 	log   *status.Log
 	mux   *http.ServeMux
 	page  *template.Template
+
+	// Switch chooses a variant of a profile until a time, or, with zero, until somebody changes it. Without it the page only reads.
+	Switch func(ctx context.Context, profile, variant string, until time.Time) error
+	// Password is what a person must know to switch.
+	Password string
+
+	mu    sync.Mutex
+	wrong time.Time // the last wrong password
 }
 
 // New returns a server for a fleet. The log is where it reads the last decisions and the errors.
 func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 	s := &Server{fleet: fleet, log: log, mux: http.NewServeMux()}
-	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html"))
+	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html", "switch.html"))
 	s.mux.HandleFunc("GET /{$}", s.overview)
+	s.mux.HandleFunc("GET /switch", s.form)
+	s.mux.Handle("POST /switch", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.change)))
 	s.mux.Handle("GET /style.css", http.FileServerFS(files))
 	s.mux.HandleFunc("GET /metrics", s.metrics)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })

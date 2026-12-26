@@ -21,6 +21,7 @@ func runSimulate(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("simulate", flag.ContinueOnError)
 	path := flags.String("config", "runner-fleet.yaml", "configuration `file`")
 	name := flags.String("profile", "", "`name` of the profile that all jobs are for (default: the only one)")
+	variant := flags.String("variant", "", "`name` of the variant of the profile (default: the default variant)")
 	list := flags.String("jobs", "", "CSV `file` with the columns queued (RFC 3339) and seconds")
 	slots := flags.String("slots", "", "`numbers` of slots to compare, like 1,2,4 (default: the configured one)")
 	idle := flags.String("idle-timeout", "", "idle `times` to compare, like 2m,10m (default: the configured one)")
@@ -40,6 +41,13 @@ func runSimulate(args []string, out io.Writer) error {
 	if !ok {
 		return fmt.Errorf("-profile: need one of %s", strings.Join(slices.Sorted(maps.Keys(c.Profiles)), ", "))
 	}
+	if *variant == "" {
+		*variant = profile.Default
+	}
+	configured, ok := profile.SlotsOf(*variant)
+	if !ok {
+		return fmt.Errorf("-variant: %s has no variant %q", *name, *variant)
+	}
 	base := c.Policy()
 	f, err := os.Open(*list)
 	if err != nil {
@@ -50,15 +58,15 @@ func runSimulate(args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", *list, err)
 	}
-	allSlots, err := choices(*slots, profile.Slots, positive)
+	allSlots, err := values(*slots, configured, positive)
 	if err != nil {
 		return fmt.Errorf("-slots: %w", err)
 	}
-	allIdle, err := choices(*idle, profile.IdleTimeout, time.ParseDuration)
+	allIdle, err := values(*idle, profile.IdleTimeout, time.ParseDuration)
 	if err != nil {
 		return fmt.Errorf("-idle-timeout: %w", err)
 	}
-	allVMs, err := choices(*vms, base.MaxVMs, positive)
+	allVMs, err := values(*vms, base.MaxVMs, positive)
 	if err != nil {
 		return fmt.Errorf("-max-vms: %w", err)
 	}
@@ -98,8 +106,8 @@ func positive(s string) (int, error) {
 	return n, err
 }
 
-// choices reads a list like 1,2,4. Without a list there is one choice, the configured value.
-func choices[T any](list string, configured T, parse func(string) (T, error)) ([]T, error) {
+// values reads a list like 1,2,4. Without a list there is one choice, the configured value.
+func values[T any](list string, configured T, parse func(string) (T, error)) ([]T, error) {
 	if list == "" {
 		return []T{configured}, nil
 	}

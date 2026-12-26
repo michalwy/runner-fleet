@@ -53,7 +53,9 @@ func (l *Log) Enabled(ctx context.Context, level slog.Level) bool {
 func (l *Log) Handle(ctx context.Context, r slog.Record) error {
 	line := Line{Time: r.Time, Level: r.Level.String(), Message: r.Message}
 	add := func(a slog.Attr) bool {
-		line.Details = append(line.Details, Detail{a.Key, a.Value.Resolve().String()})
+		if value := a.Value.Resolve().String(); value != "" {
+			line.Details = append(line.Details, Detail{a.Key, value})
+		}
 		return true
 	}
 	for _, a := range l.attrs {
