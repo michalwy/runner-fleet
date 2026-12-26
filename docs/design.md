@@ -212,6 +212,8 @@ second provider.
   used, jobs lost and repeated, errors by kind, time since GitHub and the cloud last answered.
 - **Log:** one JSON line per decision, with its reason ("create: 3 jobs, 1 free slot").
 - **Status page:** read-only, on the internal port: queue, VMs, what runs where, links to the jobs.
+- **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
+  answer why a job waits or how many VMs run. It has no tool that changes anything.
 - **Dry run:** `--dry-run` decides and logs, and changes nothing.
 - **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it.
 - **If it fails**, jobs wait at GitHub. The way back is the label: `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}`. Jobs that
@@ -255,7 +257,7 @@ Each one ends with something that can be shown.
 1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
    restart. Policy tests and simulator. *Done when* a real repository has used it for a week without a VM left behind.
 2. **Losses and releases.** Repeating lost jobs, falling back to other candidates, several profiles, isolation tests.
-3. **Several repositories.** Sharing, priorities, metrics, status page, documentation for others, first tagged release.
+3. **Several repositories.** Sharing, priorities, metrics, status page, MCP server, documentation for others, first tagged release.
 4. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
