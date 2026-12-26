@@ -133,6 +133,24 @@ Every repository in the configuration names the profiles that its jobs may use. 
 A profile can have several variants, for example cheap VMs and fast ones, and you switch between them on the status page:
 [Variants](variants.md).
 
+The VMs of one list can also have different sizes. Then say for each how many jobs it runs at once, and if needed how much memory each of them gets:
+
+```yaml
+    slots: 2                     # for every VM that says nothing else
+    job_memory: 6g
+    docker_memory: 4g
+    vms:
+      - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
+      - { type: n4d-standard-8, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced, slots: 5 }
+      - { type: c4d-standard-8-lssd, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced, slots: 4, docker_memory: 0m }    # on its local disk
+```
+
+- `slots` times `job_memory` should fit into the memory of the machine, with about 1 GB left for the system. Nothing checks that.
+- Measure how many jobs at once are good for a machine: more of them share its CPUs, so each takes longer.
+- `max_vms` counts VMs, so with larger VMs more jobs run within the same limit.
+- With `wait_for_slot`, jobs wait only until there are enough of them for the VM that would be next.
+- A VM keeps the numbers that it was created with. A change counts for new VMs.
+
 ## 7. Workflows
 
 ```yaml

@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"io"
@@ -37,16 +38,16 @@ func fleet() status.Fleet {
 				Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, WaitForSlot: 10 * time.Minute,
 				Active: "fast", Default: "cheap", Until: now.Add(150 * time.Minute),
 				Variants: []status.Variant{
-					{Name: "cheap", Slots: 2, JobMemory: 6 << 30, Candidates: []status.Candidate{{Tier: 1, Machine: e2}}, VMHours: 2.34},
+					{Name: "cheap", Sharing: status.Sharing{Slots: 2, JobMemory: 6 << 30}, Candidates: []status.Candidate{{Tier: 1, Machine: e2}}, VMHours: 2.34},
 					{
-						Name: "fast", Slots: 2, JobMemory: 6 << 30, DockerMemory: 4 << 30, VMHours: 10,
+						Name: "fast", Sharing: status.Sharing{Slots: 2, JobMemory: 6 << 30, DockerMemory: 4 << 30}, VMHours: 10,
 						Candidates: []status.Candidate{{Tier: 1, Machine: n4d, AloneUntil: now.Add(4 * time.Minute), Reason: "no capacity"}, {Tier: 1, Machine: e2}, {Tier: 2, Machine: e2}},
 					},
 				},
 			},
 			{
 				Name: "fleet-release", IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour,
-				Variants: []status.Variant{{Slots: 1, JobMemory: 12 << 30, Candidates: []status.Candidate{{Tier: 1, Machine: e2}}}},
+				Variants: []status.Variant{{Sharing: status.Sharing{Slots: 1, JobMemory: 12 << 30}, Candidates: []status.Candidate{{Tier: 1, Machine: e2}}}},
 			},
 		},
 		VMs: []status.VM{
@@ -87,6 +88,23 @@ var times = regexp.MustCompile(`</?time[^>]*>| data-at="[^>]*`)
 
 // untimed leaves out the marks around the times, so only their text is left.
 func untimed(page string) string { return times.ReplaceAllString(page, "") }
+
+// TestMixedSizes has a variant whose VMs have different numbers of slots. Then each kind of VM says its own.
+func TestMixedSizes(t *testing.T) {
+	f := fleet()
+	f.Profiles[0].Variants[0].Candidates[0].Own = &status.Sharing{Slots: 5, JobMemory: 3 << 30, DockerMemory: 1 << 30}
+	h := newServer(func() status.Fleet { return f })
+	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
+	_, page := get(t, h, "/")
+	if !strings.Contains(page, `<td class="n">5</td><td class="n">3 GB <small>1 GB Docker</small></td>`) || strings.Count(page, `<th class="n">Jobs per VM</th>`) != 1 ||
+		strings.Count(page, "<dt>Jobs per VM</dt>") != 2 {
+		t.Error("the page does not say how many jobs a large VM has")
+	}
+	code, page := get(t, h, "/switch?profile=fleet")
+	if want := "5 jobs per VM, 3 GB each, of which 1 GB hold the data of Docker"; code != 200 || !strings.Contains(page, want) {
+		t.Errorf("status %d, and the page of the switch lacks %q", code, want)
+	}
+}
 
 func TestPage(t *testing.T) {
 	code, page := get(t, server(fleet), "/")

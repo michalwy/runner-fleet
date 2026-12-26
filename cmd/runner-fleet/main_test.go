@@ -58,6 +58,13 @@ func TestSimulate(t *testing.T) {
 	if !strings.Contains(out.String(), "1m30s") || !strings.Contains(out.String(), "forever") || strings.Count(out.String(), "2, 7m") != 3 {
 		t.Errorf("not all times are there:\n%s", out.String())
 	}
+	out.Reset()
+	if err := start([]string{"simulate", "-config", "../../internal/config/testdata/earlier/all-fields.yaml", "-profile", "fleet-release", "-jobs", jobs}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(out.String(), "\n"); len(lines) < 2 || strings.Fields(lines[1])[0] != "1-3" {
+		t.Errorf("the VMs have 1 or 3 slots:\n%s", out.String())
+	}
 }
 
 // TestServe checks that the configuration arrives where it should. The controller has its own tests.

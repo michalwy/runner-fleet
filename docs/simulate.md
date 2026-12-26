@@ -32,6 +32,9 @@ gh api --paginate "repos/$repo/actions/runs?created=>=$since&per_page=100" --jq 
 
 GitHub returns at most 1,000 runs for one search, so take a shorter time for a busy repository.
 
+Without `-slots`, each kind of VM in `vms` has the slots that the configuration gives it, and those of the first tier are drawn as in the real fleet. With `-slots`,
+every VM has that number.
+
 With [variants](variants.md), `-variant fast` replays the jobs with that one. Without it the default variant counts.
 
 To follow the jobs of today instead, use the [dry run](dry-run.md).

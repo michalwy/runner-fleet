@@ -142,6 +142,17 @@ What makes these rules safe:
 **Slots, not CPUs, in the first version.** A profile says how many jobs fit on its VM. Each job has a memory limit and may
 use all CPUs that are free.
 
+**VMs of different sizes.** A candidate can have its own number of slots, and its own memory for each job and for Docker's data; without them
+those of the variant count. The number is a decision of whoever measured the machine, and never derived from its CPUs.
+
+- A new VM counts with the slots of the candidate that was drawn. If it can only come when another VM is gone, nobody knows yet which one it will be, so
+  it counts as the largest that is possible, and no more VMs than needed make room.
+- With `wait_for_slot`, "fill a new VM" (below) means one of the candidates whose turn it is: those with more slots than jobs wait are not drawn then. If none is
+  left, the jobs wait. A later tier does not come because its VMs are smaller.
+- The fullest VM is the one with the most runners, whatever its size, because it is the last one to empty.
+- `max_vms`, `soft_max_vms` and sharing between profiles count VMs, not slots. GitHub is told `max_vms` times the slots of the largest candidate.
+- The slots are in the orders of the VM, beside the memory that it was made for. So a VM keeps them after a restart, also when the configuration has changed.
+
 **Waiting for a slot instead of a new VM, if wanted.** A VM for one job often outlives its neighbours half empty: a short and a long job
 share a VM, another long one comes and gets its own, the short one ends, and two VMs go on with one job each. With `wait_for_slot` in
 a profile, the third job waits for the slot of the short one. It costs waiting time and saves VM hours, so it is off by default. The rules:
@@ -217,7 +228,7 @@ A profile can have several **variants**, for example a cheap one and a fast one,
 them is active. The status page switches between them (section 8). Workflows do not notice: the label in `runs-on` is the
 profile, whatever variant is active.
 
-- A variant has its own `vms`, `slots` and `job_memory`, and any later setting that depends on the machine. Everything else belongs
+- A variant has its own `vms`, `slots` and `job_memory` (which a candidate can replace for its VMs), and any later setting that depends on the machine. Everything else belongs
   to the profile, and `limits` count the VMs of all variants together. A switch can never raise a limit.
 - **The configuration defines the variants, the status page only chooses one.** The choice is kept outside of the configuration
   (section 5), so that a deployment does not undo it. The controller only reads the configuration. A wrong definition costs money
@@ -229,7 +240,7 @@ profile, whatever variant is active.
   finish, then it goes. Until then it counts for the limits, so at `max_vms` the first VM of the new variant has to wait for it.
 - Whether a VM is drained for this reason is decided anew each time and not remembered. After switching back, the VMs that are still
   there are used again.
-- Every VM has its variant as a label, and its orders keep the `job_memory` that it was created with. So a restart in the middle of
+- Every VM has its variant as a label, and its orders keep the `slots` and the `job_memory` that it was created with. So a restart in the middle of
   a switch changes nothing. A VM whose variant is not in the configuration any more is drained.
 
 The policy stays a pure function: the choice is one more input, and with the time, which it already gets, it knows the active variant.
@@ -357,6 +368,7 @@ profiles:
         vms:
           - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
           - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
+          - { type: n4d-standard-8, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced, slots: 4 }    # also job_memory, docker_memory
   fleet-release:               # without variants
     slots: 1
     job_memory: 12g

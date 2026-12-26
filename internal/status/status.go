@@ -162,12 +162,30 @@ type Profile struct {
 
 // Variant is one of the ways in which a profile gets its VMs.
 type Variant struct {
-	Name         string      `json:"name,omitempty"`
-	Slots        int         `json:"slots_per_vm"`
-	JobMemory    int64       `json:"job_memory_bytes"`
-	DockerMemory int64       `json:"docker_memory_bytes,omitempty"` // part of JobMemory; 0: Docker's data is on the disk
-	Candidates   []Candidate `json:"candidates"`
-	VMHours      float64     `json:"vm_hours_last_24h"`
+	Name string `json:"name,omitempty"`
+	Sharing
+	Candidates []Candidate `json:"candidates"`
+	VMHours    float64     `json:"vm_hours_last_24h"`
+}
+
+// Sharing is how the jobs of a VM share it.
+type Sharing struct {
+	Slots        int   `json:"slots_per_vm"`
+	JobMemory    int64 `json:"job_memory_bytes"`
+	DockerMemory int64 `json:"docker_memory_bytes,omitempty"` // part of JobMemory; 0: Docker's data is on the disk
+}
+
+// Mixed tells whether the VMs of some candidates are shared in another way than the variant says.
+func (v Variant) Mixed() bool {
+	return slices.ContainsFunc(v.Candidates, func(c Candidate) bool { return c.Own != nil })
+}
+
+// Of returns how the jobs share a VM of a candidate.
+func (v Variant) Of(c Candidate) Sharing {
+	if c.Own != nil {
+		return *c.Own
+	}
+	return v.Sharing
 }
 
 // Draws tells whether there is a tier with several candidates, of which one is drawn.
@@ -193,6 +211,8 @@ type Candidate struct {
 	Machine
 	// Tier is its place in the order, from 1 on. For a new VM one of those with the same number is drawn.
 	Tier int `json:"tier"`
+	// Own is how jobs share its VMs, if that is not as in the variant.
+	Own *Sharing `json:"other_than_variant,omitempty"`
 	// AloneUntil is when it may be tried again after a failure.
 	AloneUntil time.Time `json:"left_alone_until,omitzero"`
 	Reason     string    `json:"left_alone_because,omitempty"`

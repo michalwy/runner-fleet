@@ -66,6 +66,16 @@ type Variant struct {
 type Candidate struct {
 	cloud.Machine
 	Tier int // one of the same tier is drawn at random for each VM
+	// How many jobs share a VM and what each may use, if that is not as in the variant: 0 and nil mean that it is.
+	Slots  int
+	Limits *cloud.JobLimits
+}
+
+func (v Variant) limits(of Candidate) cloud.JobLimits {
+	if of.Limits != nil {
+		return *of.Limits
+	}
+	return v.Limits
 }
 
 // Repository is one that the fleet serves.
@@ -704,7 +714,7 @@ func (c *Controller) state(now time.Time) policy.State {
 	}
 	for _, id := range c.candidates {
 		own := c.settings.Profiles[id.Profile][id.Variant].Candidates[id.Index]
-		way := policy.Candidate{ID: id, Tier: own.Tier, Spot: own.Spot}
+		way := policy.Candidate{ID: id, Tier: own.Tier, Slots: own.Slots, Spot: own.Spot}
 		if b := c.blocks[id]; b != nil {
 			way.Blocked = b.until
 		}
@@ -747,18 +757,18 @@ func (c *Controller) state(now time.Time) policy.State {
 func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time) {
 	id := a.Candidate
 	variant := c.settings.Profiles[id.Profile][id.Variant]
-	m := variant.Candidates[id.Index].Machine
+	own := variant.Candidates[id.Index]
+	m := own.Machine
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, id.Profile, id.Variant, now)
 	v.machine = status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
-	v.candidate, v.limits = id, variant.Limits
-	v.slots, _ = c.settings.Policy.Profiles[id.Profile].SlotsOf(id.Variant)
+	v.candidate, v.limits, v.slots = id, variant.limits(own), a.Slots
 	c.vms[v.Name], c.homes[v.Name] = v, m.Cloud
 	c.spans = append(c.spans, v.span)
 	if !m.Spot {
 		c.anOrdinaryOne(id)
 	}
-	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "cloud", m.Cloud, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "reason", a.Reason,
-		"choice", a.Choice)
+	c.log.Info("create VM", "vm", v.Name, "profile", v.profile, "variant", v.variant, "cloud", m.Cloud, "type", m.Type, "zone", m.Zone, "spot", m.Spot, "slots", v.slots,
+		"reason", a.Reason, "choice", a.Choice)
 	c.workers.Go(func() {
 		if c.build(ctx, v, m) {
 			c.tend(ctx, v)

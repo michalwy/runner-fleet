@@ -23,7 +23,7 @@ func runSimulate(args []string, out io.Writer) error {
 	name := flags.String("profile", "", "`name` of the profile that all jobs are for (default: the only one)")
 	variant := flags.String("variant", "", "`name` of the variant of the profile (default: the default variant)")
 	list := flags.String("jobs", "", "CSV `file` with the columns queued (RFC 3339) and seconds")
-	slots := flags.String("slots", "", "`numbers` of slots to compare, like 1,2,4 (default: the configured one)")
+	slots := flags.String("slots", "", "`numbers` of slots to compare, like 1,2,4 (default: the configured ones, of each kind of VM)")
 	idle := flags.String("idle-timeout", "", "idle `times` to compare, like 2m,10m (default: the configured one)")
 	hold := flags.String("wait-for-slot", "", "`times` to compare that jobs wait before a new VM that they would not fill, like 0,10m,forever (default: the configured one)")
 	vms := flags.String("max-vms", "", "`numbers` of VMs to compare (default: the configured one)")
@@ -60,6 +60,14 @@ func runSimulate(args []string, out io.Writer) error {
 	jobs, err := simulate.ReadJobs(f)
 	if err != nil {
 		return fmt.Errorf("%s: %w", *list, err)
+	}
+	var ways []policy.Candidate // one with the slots of the profile if they are compared
+	var sizes []int
+	if kind := c.Profiles[*name].All()[*variant]; *slots == "" {
+		for tier, vm := range kind.Candidates() {
+			ways = append(ways, policy.Candidate{ID: policy.CandidateID{Profile: *name, Index: len(ways)}, Tier: tier, Slots: kind.Share(vm).Slots})
+			sizes = append(sizes, kind.Share(vm).Slots)
+		}
 	}
 	allSlots, err := values(*slots, configured, positive)
 	if err != nil {
@@ -111,13 +119,19 @@ func runSimulate(args []string, out io.Writer) error {
 	for _, c := range choices {
 		p, s := c.profile, c.settings
 		s.Profiles = map[string]policy.Profile{*name: p}
-		r, err := simulate.Run(s, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
+		r, err := simulate.Run(s, ways, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
 		if err != nil {
 			return err
 		}
 		used, cost, softLimit := 0.0, "-", "-"
+		size := strconv.Itoa(p.Slots)
+		if len(sizes) > 0 {
+			if size = strconv.Itoa(slices.Min(sizes)); slices.Max(sizes) > slices.Min(sizes) {
+				size += "-" + strconv.Itoa(slices.Max(sizes))
+			}
+		}
 		if r.VMTime > 0 {
-			used = 100 * r.JobTime.Hours() / (r.VMTime.Hours() * float64(p.Slots))
+			used = 100 * r.JobTime.Hours() / r.SlotTime.Hours()
 		}
 		if *price > 0 {
 			cost = fmt.Sprintf("%.2f", r.VMTime.Hours()**price)
@@ -125,7 +139,7 @@ func runSimulate(args []string, out io.Writer) error {
 		if s.SoftMaxVMs > 0 {
 			softLimit = fmt.Sprintf("%d, %s", s.SoftMaxVMs, short(s.SoftMaxWait))
 		}
-		fmt.Fprintf(t, "%d\t%s\t%s\t%d\t%s\t%d\t%d\t%d\t%.1f\t%.0f %%\t%s\t%s\t%s\t%s\t\n", p.Slots, short(p.IdleTimeout), short(p.WaitForSlot), s.MaxVMs,
+		fmt.Fprintf(t, "%s\t%s\t%s\t%d\t%s\t%d\t%d\t%d\t%.1f\t%.0f %%\t%s\t%s\t%s\t%s\t\n", size, short(p.IdleTimeout), short(p.WaitForSlot), s.MaxVMs,
 			softLimit, r.Jobs, r.VMs, r.MostVMs, r.VMTime.Hours(), used, short(r.Wait(0.5)), short(r.Wait(0.95)), short(r.Wait(1)), cost)
 	}
 	return t.Flush()

@@ -22,11 +22,11 @@ func full() (status.Fleet, *status.Log) {
 	f.Profiles = []status.Profile{{
 		Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, Active: "cheap", Default: "cheap",
 		Variants: []status.Variant{
-			{Name: "cheap", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 27.1, Candidates: []status.Candidate{
+			{Name: "cheap", Sharing: status.Sharing{Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30}, VMHours: 27.1, Candidates: []status.Candidate{
 				{Tier: 1, Machine: other}, {Tier: 1, Machine: spot, AloneUntil: now.Add(4 * time.Minute), Reason: "ZONE_RESOURCE_POOL_EXHAUSTED"},
-				{Tier: 2, Machine: status.Machine{Cloud: "google", Type: "e2-standard-8", Zone: "europe-west1-d"}},
+				{Tier: 2, Machine: status.Machine{Cloud: "google", Type: "e2-standard-16", Zone: "europe-west1-d"}, Own: &status.Sharing{Slots: 9, JobMemory: 6 << 30}},
 			}},
-			{Name: "fast", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 4.3, Candidates: []status.Candidate{
+			{Name: "fast", Sharing: status.Sharing{Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30}, VMHours: 4.3, Candidates: []status.Candidate{
 				{Tier: 1, Machine: spot}, {Tier: 2, Machine: status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-c"}},
 			}},
 		},

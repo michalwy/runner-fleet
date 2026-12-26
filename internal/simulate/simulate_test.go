@@ -19,7 +19,7 @@ var (
 )
 
 func TestOneJob(t *testing.T) {
-	r, err := Run(settings, queues, DefaultDelays, []Job{{Queued: noon, Duration: 3 * time.Minute}})
+	r, err := Run(settings, nil, queues, DefaultDelays, []Job{{Queued: noon, Duration: 3 * time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestReuseAndPacking(t *testing.T) {
 		{Queued: noon, Duration: 5 * time.Minute}, {Queued: noon, Duration: 5 * time.Minute}, // one VM
 		{Queued: noon.Add(8 * time.Minute), Duration: time.Minute}, // the same one, still warm
 	}
-	r, err := Run(settings, queues, DefaultDelays, jobs)
+	r, err := Run(settings, nil, queues, DefaultDelays, jobs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,13 +63,44 @@ func TestWaitForSlot(t *testing.T) {
 	} {
 		profile := fleet
 		profile.WaitForSlot = test.wait
-		r, err := Run(policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": profile}}, queues, DefaultDelays, jobs)
+		r, err := Run(policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": profile}}, nil, queues, DefaultDelays, jobs)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if r.VMs != test.vms || r.Wait(1) < test.longest || r.Wait(1) > test.longest+tick {
 			t.Errorf("wait %s: %d VMs and a longest wait of %s, want %d and about %s", test.wait, r.VMs, r.Wait(1), test.vms, test.longest)
 		}
+	}
+}
+
+// TestSizes has one tier with a small and a large VM: both come, and each gets as many jobs as it has slots.
+func TestSizes(t *testing.T) {
+	ways := []policy.Candidate{
+		{ID: policy.CandidateID{Profile: "fleet", Index: 0}, Tier: 1}, {ID: policy.CandidateID{Profile: "fleet", Index: 1}, Tier: 1, Slots: 6},
+	}
+	var jobs []Job
+	for i := range 40 {
+		for range 6 {
+			jobs = append(jobs, Job{Queued: noon.Add(time.Duration(i) * time.Hour), Duration: 10 * time.Minute})
+		}
+	}
+	w := newWorld(settings, ways, queues, DefaultDelays, rand.New(rand.NewPCG(1, 2)))
+	most := map[int]int{} // runners at once, by the slots of the VM
+	w.check = func(state policy.State, d policy.Decision) error {
+		for _, v := range state.VMs {
+			most[v.Slots] = max(most[v.Slots], len(v.Runners))
+		}
+		return broken(settings, state, d)
+	}
+	r, err := w.run(jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(most) != 2 || most[2] != 2 || most[6] != 6 || r.SlotTime <= 2*r.VMTime || r.SlotTime >= 6*r.VMTime {
+		t.Errorf("runners at once %v, %s in VMs and %s in slots", most, r.VMTime, r.SlotTime)
+	}
+	if longest := DefaultDelays.Boot + DefaultDelays.Runner + tick; len(r.Waits) != len(jobs) || r.Wait(1) > longest {
+		t.Errorf("%d jobs ran, and the longest wait was %s, want %s at most", len(r.Waits), r.Wait(1), longest)
 	}
 }
 
@@ -84,6 +115,7 @@ func TestRandom(t *testing.T) {
 				s.SoftMaxVMs, s.SoftMaxWait = 1+random.IntN(s.MaxVMs), time.Duration(1+random.IntN(30))*time.Minute
 			}
 			var queues []policy.Queue
+			var ways []policy.Candidate
 			for i := range 1 + random.IntN(3) {
 				name := fmt.Sprint("profile-", i)
 				s.Profiles[name] = policy.Profile{
@@ -92,11 +124,14 @@ func TestRandom(t *testing.T) {
 					MaxAge:      time.Duration(20+random.IntN(300)) * time.Minute,
 					WaitForSlot: []time.Duration{0, 3 * time.Minute, 15 * time.Minute, policy.Forever}[random.IntN(4)],
 				}
+				for j := range 1 + random.IntN(4) { // similar VMs or not, of the same size or not
+					ways = append(ways, policy.Candidate{ID: policy.CandidateID{Profile: name, Index: j}, Tier: 1 + j/2, Slots: random.IntN(5)})
+				}
 				for range 1 + random.IntN(3) {
 					queues = append(queues, policy.Queue{Profile: name, Priority: random.IntN(3)})
 				}
 			}
-			w := newWorld(s, queues, DefaultDelays, random)
+			w := newWorld(s, ways, queues, DefaultDelays, random)
 			if seed%3 > 0 {
 				w.faults = faults{noCapacity: 0.3, noBoot: 0.1, lost: 0.01, breaks: 0.01}
 			}
@@ -195,7 +230,7 @@ func TestSharing(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			profile := policy.Profile{Slots: 1, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour}
 			s := policy.Settings{MaxVMs: test.vms, MaxVMHours: 1000, Profiles: map[string]policy.Profile{"a": profile, "b": profile}}
-			w := newWorld(s, []policy.Queue{{Profile: "a", Priority: test.priority}, {Profile: "b"}}, DefaultDelays, rand.New(rand.NewPCG(1, 2)))
+			w := newWorld(s, nil, []policy.Queue{{Profile: "a", Priority: test.priority}, {Profile: "b"}}, DefaultDelays, rand.New(rand.NewPCG(1, 2)))
 			var jobs []Job
 			for i := range 80 {
 				jobs = append(jobs, Job{noon, 10 * time.Minute, i % 2})
