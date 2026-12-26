@@ -193,7 +193,13 @@ func TestIncompleteHours(t *testing.T) {
 	if _, text := get(t, h, "/metrics"); !strings.Contains(text, "runner_fleet_vm_hours_assumed 30.5\n") {
 		t.Error("the metrics lack the assumed hours")
 	}
-	if _, page := get(t, server(fleet), "/"); strings.Contains(page, "incomplete") {
+	const lost = "more VM hours in 24 hours are in no variant"
+	f := fleet()
+	f.NoVariant = 7.25
+	if _, page := get(t, server(func() status.Fleet { return f }), "/"); !strings.Contains(page, "7.2 "+lost) {
+		t.Error("the page does not say how many hours are in no variant")
+	}
+	if _, page := get(t, server(fleet), "/"); strings.Contains(page, "incomplete") || strings.Contains(page, lost) {
 		t.Error("complete hours are called incomplete")
 	}
 }

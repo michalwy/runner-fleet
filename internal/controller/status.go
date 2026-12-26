@@ -33,9 +33,10 @@ func (c *Controller) runURL(repository string, run int64) string {
 }
 
 // Remember adds what somebody else knows about the last 24 hours, such as the controller before this one.
-func (c *Controller) Remember(points []status.Point) {
+func (c *Controller) Remember(points []status.Point, shares []status.Share) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.shares = shares
 	c.history.Add(time.Now(), points)
 }
 
@@ -48,6 +49,8 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
 		AssumedHours: known.AssumedHours, HoursProblem: c.pastProblem(now),
 	}
+	var hours map[kind]float64
+	hours, f.NoVariant = c.hoursOf(now)
 	drained := policy.Drained(s.Policy, known)
 	busy := map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
@@ -81,13 +84,13 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		f.Queues = append(f.Queues, q)
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
-		f.Profiles = append(f.Profiles, c.profile(name, known))
+		f.Profiles = append(f.Profiles, c.profile(name, known, hours))
 	}
 	return f
 }
 
 // profile describes one. The lock must be held.
-func (c *Controller) profile(name string, known policy.State) status.Profile {
+func (c *Controller) profile(name string, known policy.State, hours map[kind]float64) status.Profile {
 	rules, choice, now := c.settings.Policy.Profiles[name], known.Choices[name], known.Now
 	p := status.Profile{
 		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, Active: rules.Active(choice, now), Default: rules.Default,
@@ -105,13 +108,7 @@ func (c *Controller) profile(name string, known policy.State) status.Profile {
 		own := c.settings.Profiles[name][variant]
 		v := status.Variant{Name: variant, JobMemory: own.Limits.Memory, DockerMemory: own.Limits.DockerMemory}
 		v.Slots, _ = rules.SlotsOf(variant)
-		var spans []policy.Span
-		for _, s := range c.spans {
-			if s.Profile == name && s.Variant == variant {
-				spans = append(spans, *s)
-			}
-		}
-		v.VMHours = policy.Hours(spans, now)
+		v.VMHours = hours[kind{name, variant}]
 		for i, m := range own.Machines {
 			candidate := status.Candidate{Machine: status.Machine{Cloud: c.settings.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {

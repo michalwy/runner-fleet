@@ -148,6 +148,12 @@ func (f *fleet) status() status.Fleet {
 	return f.last.Status()
 }
 
+func (f *fleet) remember(shares []status.Share) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last.Remember(nil, shares)
+}
+
 func (f *fleet) queue(n int, d time.Duration) {
 	for i := range n {
 		f.world.GitHub.Queue(fmt.Sprintf("job-%d", i), "fleet", d)

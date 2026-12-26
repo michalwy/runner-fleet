@@ -250,8 +250,11 @@ If a part is not known, the limit rather stops too much than too little, but nev
 - The status page, the metrics and the log say when the count is incomplete, why, and how many hours are assumed.
 
 What stays: without the permission, a controller that is restarted again and again after more than 10 minutes can still pass the limit,
-because each one only guesses. A zone that was removed from the configuration is not asked. The cloud's operations do not name the
-variant, so VMs that were deleted before the start are in the total and not in the hours of a variant.
+because each one only guesses. A zone that was removed from the configuration is not asked.
+
+The cloud's operations do not name the variant. So VMs that were deleted before the start are in the total, and the page says how many hours
+are in no variant. If a Prometheus is configured, the controller reads back how many VMs of each variant there were, and divides these hours like
+that. This is for the page, `/metrics` and `/mcp` only: the limit counts the total, which comes from the cloud alone.
 
 ### Never forget a VM
 

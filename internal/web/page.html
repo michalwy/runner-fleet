@@ -147,6 +147,7 @@
   {{range .Variants}}<div>{{with .Name}}<h4>{{.}}</h4>{{end}}{{template "machines" .}}<small>{{hours .VMHours}} VM hours in 24 hours</small></div>{{end}}
   </div>
   {{end}}
+  {{with .NoVariant}}<p class="quiet">{{hours .}} more VM hours in 24 hours are in no variant above. These VMs were gone before the controller started, and nobody knows of which variant they were.</p>{{end}}
 </section>
 </main>
 </body>
