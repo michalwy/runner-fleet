@@ -3,7 +3,7 @@
 Without this, a fleet tries the entries of `vms` in the order that you wrote. With `choose_by` it takes for each new VM the kind with the lowest cost of
 a job, or the fastest one, at the prices of now. It is a setting of a [variant](variants.md), or of a profile without variants.
 
-**New, and not tried with real prices yet.** It has only been tested against pretended clouds.
+**New.** Reading the prices works with the real Google Cloud. AWS has only been tested as a pretended cloud.
 
 ```yaml
 provider:
@@ -72,7 +72,7 @@ The controller asks at the start and then every hour. This needs one more permis
 
 | Cloud | Source | Permission of the controller |
 |---|---|---|
-| Google | [Price history](https://docs.cloud.google.com/compute/docs/instances/view-spot-preemption-price), one price for a region. A preview of Google | `compute.advice.capacityHistory` on the project |
+| Google | [Price history](https://docs.cloud.google.com/compute/docs/instances/view-spot-preemption-price), one price for a region. A preview of Google | `compute.advice.capacityHistory` on the project; a custom role can have it |
 | AWS | [Spot price history](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSpotPriceHistory.html), one price for a zone | `ec2:DescribeSpotPriceHistory` on `*` |
 
 **If a price cannot be read,** the last known one counts, then `price` from the configuration. A kind of VM without any price comes after all others, in the order
