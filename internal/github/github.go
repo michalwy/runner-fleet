@@ -215,6 +215,9 @@ type Finished struct {
 	Runner string
 	Job    Job
 	Result string
+	At     time.Time
+	Waited time.Duration // from the queue to the runner; 0 if GitHub does not say it
+	Ran    time.Duration // the same, from then to the end
 }
 
 // SetCapacity changes how many jobs GitHub may assign. It arrives at once, not after the current long poll.
@@ -320,7 +323,16 @@ func (s *ScaleSet) take(ctx context.Context, session *scaleset.MessageSessionCli
 		}
 		for _, j := range m.JobCompletedMessages {
 			if j.RunnerName != "" { // without one it was withdrawn or cancelled before it started
-				u.Finished = append(u.Finished, Finished{j.RunnerName, Job{j.JobDisplayName, j.WorkflowRunID}, j.Result})
+				f := Finished{Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, Result: j.Result, At: j.FinishTime}
+				if !j.RunnerAssignTime.IsZero() {
+					if !j.QueueTime.IsZero() {
+						f.Waited = max(0, j.RunnerAssignTime.Sub(j.QueueTime))
+					}
+					if !j.FinishTime.IsZero() {
+						f.Ran = max(0, j.FinishTime.Sub(j.RunnerAssignTime))
+					}
+				}
+				u.Finished = append(u.Finished, f)
 			}
 		}
 		handle(u)

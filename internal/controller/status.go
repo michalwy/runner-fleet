@@ -20,7 +20,15 @@ func (c *Controller) Status() status.Fleet {
 	defer c.mu.Unlock()
 	f := c.status(time.Now())
 	f.History, f.LongestWait = c.history.Points(), c.history.LongestWait(f.Now)
+	c.addEnded(&f)
 	return f
+}
+
+func (c *Controller) runURL(repository string, run int64) string {
+	if run == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/actions/runs/%d", c.settings.GitHubURL, repository, run)
 }
 
 // Remember adds what somebody else knows about the last 24 hours, such as the controller before this one.
@@ -51,10 +59,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()
 		}
 		for _, r := range v.runners {
-			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.job.Name}
-			if r.job.Run != 0 {
-				runner.URL = fmt.Sprintf("%s/%s/actions/runs/%d", s.GitHubURL, r.Repository, r.job.Run)
-			}
+			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.job.Name, URL: c.runURL(r.Repository, r.job.Run)}
 			if r.busy {
 				busy[r.queue]++
 				one.IdleSince = time.Time{}

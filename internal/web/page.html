@@ -18,6 +18,7 @@
 <section class="figures">
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
+  <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
   <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small></p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter>
     {{with .HoursProblem}}<small class="bad" title="{{.}}">▲ incomplete, +{{hours $.AssumedHours}} assumed</small>{{end}}</div>
@@ -45,11 +46,9 @@
         {{- if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}</td>
       <td class="n big">{{.Waiting}}</td><td class="n big">{{.Running}}</td>
     </tr>
-    <tr class="more"><td colspan="3"><small>{{.Totals.Succeeded}} succeeded, {{.Totals.Others}} other, {{if .Totals.Lost}}<span class="bad">{{.Totals.Lost}} lost</span>{{else}}0 lost{{end}}</small></td></tr>
     {{end}}
     </tbody>
   </table>
-  <p class="quiet">Jobs that ended, since the controller started. Other: failed or cancelled.</p>
 </section>
 </div>
 
@@ -64,7 +63,7 @@
       <ul>
         {{- range .Runners}}
         {{- if .Busy}}
-        <li><span title="{{or .Job "a job"}}">{{if .URL}}<a href="{{.URL}}">{{or .Job "a job"}}</a>{{else}}{{or .Job "a job"}}{{end}}</span> <small title="{{.Repository}}">{{$.Short .Repository}}</small></li>
+        <li><span title="{{or .Job "a job"}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Job "a job"}}</a>{{else}}{{or .Job "a job"}}{{end}}</span> <small title="{{.Repository}}">{{$.Short .Repository}}</small></li>
         {{- else}}
         <li class="quiet">a runner waits for a job, for {{$.Ago .Started}}</li>
         {{- end}}{{end}}
@@ -83,6 +82,34 @@
   {{else}}<p class="quiet">None. The next job creates one.</p>{{end}}
 </section>
 </div>
+
+<section>
+  <h2>Jobs that ended in the last 24 hours</h2>
+  <div class="ended">
+  <div>
+    <div class="wide"><table>
+      <thead><tr><th>Repository</th><th class="n">Succeeded</th><th class="n">Failed</th><th class="n">Cancelled</th>{{if .Day.Others}}<th class="n">Other</th>{{end}}<th class="n">Lost</th><th class="n">Repeated</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
+      <tbody>
+      {{range .Queues}}
+      <tr><td>{{.Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}</td>
+        <td class="n">{{.Day.Of "succeeded"}}</td><td class="n">{{.Day.Of "failed"}}</td><td class="n">{{.Day.Of "canceled"}}</td>{{if $.Day.Others}}<td class="n">{{.Day.Others}}</td>{{end}}
+        <td class="n">{{if .Day.Lost}}<span class="bad">{{.Day.Lost}}</span>{{else}}0{{end}}</td><td class="n">{{.Day.Repeated}}</td>
+        <td class="n">{{average .Day.Waited}}</td><td class="n">{{average .Day.Ran}}</td></tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <p class="quiet">Waited for a runner and ran: on average. A lost job had its VM taken away. GitHub calls it failed, and it is repeated.
+      {{with .EndedGap}}<br><span class="bad">▲ {{.}}</span>{{end}}</p>
+    {{if .Ended}}<div class="charts">{{template "chart" .EndedChart}}</div>{{end}}
+  </div>
+  <div>
+    {{if .Ended}}
+    {{template "jobs" .LastEnded}}
+    <p class="quiet"><a href="jobs">All {{len .Ended}} of them</a></p>
+    {{else}}<p class="quiet">None yet.</p>{{end}}
+  </div>
+  </div>
+</section>
 
 {{if .History}}
 <section>
@@ -120,6 +147,21 @@
 </main>
 </body>
 </html>
+{{define "jobs"}}
+<div class="wide"><table class="jobs">
+  <thead><tr><th>Ended, UTC</th><th>Result</th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
+  <tbody>
+  {{range .Ended}}
+  <tr><td>{{$.When .Ended}}</td>
+    <td>{{if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
+      {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}</td>
+    <td title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
+    <td title="{{.Repository}}">{{$.Short .Repository}}</td>
+    <td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td></tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{end}}
 {{define "log"}}
 <table class="log">
   <thead><tr><th>Time in UTC</th><th>What</th><th>VM</th><th>Repository</th><th>Why, and the rest</th></tr></thead>
@@ -145,8 +187,8 @@
       {{range .Hours}}<text x="{{.X}}%" y="150">{{.Text}}</text>{{end}}
       {{with .Limit}}<line class="limit" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/><text class="limit" x="100%" y="{{.Y}}" dy="-5">{{.Text}}</text>{{end}}
       <svg width="100%" height="152" viewBox="0 0 1440 152" preserveAspectRatio="none">
-        {{range .Lines}}{{if .Area}}<path class="area {{.Class}}" d="{{.Area}}"/>{{end}}<path class="line {{.Class}}" d="{{.Path}}"/>{{end}}
-        {{range .Columns}}<rect class="column" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"/>{{end}}
+        {{range .Lines}}{{if .Area}}<path class="area {{.Class}}" d="{{.Area}}"/>{{end}}{{if .Path}}<path class="line {{.Class}}" d="{{.Path}}"/>{{end}}{{end}}
+        {{range .Columns}}<rect class="column {{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"/>{{end}}
         {{range .Spots}}<rect class="spot" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"><title>{{.Text}}</title></rect>{{end}}
       </svg>
     </svg>

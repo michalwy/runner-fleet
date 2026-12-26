@@ -30,6 +30,11 @@ type Fleet struct {
 	// LongestWait is that of the jobs that got a runner in the last 10 minutes.
 	LongestWait time.Duration `json:"-"`
 	History     []Point       `json:"-"` // the oldest first
+	// Ended are the jobs that ended in the last 24 hours, the newest first. They are complete since EndedFrom, and EndedProblem says why not
+	// for longer.
+	Ended        []Job     `json:"-"`
+	EndedFrom    time.Time `json:"last_24h_complete_from,omitzero"`
+	EndedProblem string    `json:"last_24h_incomplete_because,omitempty"`
 }
 
 // Jobs counts those of all queues.
@@ -54,6 +59,7 @@ type Queue struct {
 	Missing  int       `json:"missing"`
 	Answered time.Time `json:"github_answered,omitzero"`
 	Totals   Totals    `json:"totals"`
+	Day      Count     `json:"last_24h"`
 }
 
 // Totals count since the start of the controller.
@@ -63,6 +69,7 @@ type Totals struct {
 	Repeated int            `json:"repeated"` // because they were lost
 	GivenUp  int            `json:"given_up"` // lost more often than max_retries
 	Waits    Waits          `json:"-"`
+	Runs     Waits          `json:"-"` // how long the jobs ran
 }
 
 // Finish counts one job.
@@ -73,21 +80,10 @@ func (t *Totals) Finish(result string) {
 	t.Finished[result]++
 }
 
-// Succeeded counts the jobs with that result.
-func (t Totals) Succeeded() int { return t.Finished["succeeded"] }
-
-// Others counts the jobs with any other result.
-func (t Totals) Others() (n int) {
-	for _, m := range t.Finished {
-		n += m
-	}
-	return n - t.Succeeded()
-}
-
 // WaitLimits are the upper limits of the counts in Waits, in seconds. There is one more count, for everything above.
 var WaitLimits = [...]float64{15, 30, 60, 120, 300, 600, 1800, 3600, 14400}
 
-// Waits is a histogram of how long jobs waited for a runner.
+// Waits is a histogram of how long jobs waited for a runner, or ran.
 type Waits struct {
 	Counts [len(WaitLimits) + 1]int
 	Sum    float64 // seconds

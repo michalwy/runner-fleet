@@ -54,8 +54,6 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .now { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; margin: 16px 0; }
 .now > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .now section { margin: 0; }
-.more td { padding-top: 0; border-top: 0; }
-tr:has(+ .more) td { padding-bottom: 0; }
 th.n:last-child, td.n:last-child { padding-right: 0; }
 .big { font-size: 20px; line-height: 1.2; }
 .vms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 12px; }
@@ -68,9 +66,15 @@ article li { display: flex; justify-content: space-between; gap: 12px; padding: 
 article li > * { overflow: hidden; text-overflow: ellipsis; }
 article li > small { flex: none; max-width: 45%; }
 article ul + p { margin-top: 4px; }
+.ended { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 40px; }
+.ended .charts { margin-top: 12px; }
+.jobs { font-size: 14px; }
+.jobs th, .jobs td { padding: 4px 16px 4px 0; white-space: nowrap; }
+.jobs td:nth-child(3) { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .variants { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px 32px; }
 @media (min-width: 1100px) {
   .now { grid-template-columns: minmax(330px, 1fr) minmax(0, 3fr); }
+  .ended { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
   .log, .log tbody, .log tr { display: block; }
@@ -108,5 +112,6 @@ line.limit { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .line.second { stroke: var(--second); }
 .area { fill: var(--fill); opacity: 0.1; }
 .column { fill: var(--fill); }
+.column.second { fill: var(--second); }
 .spot { fill: transparent; }
 .spot:hover { fill: var(--quiet); fill-opacity: 0.2; }

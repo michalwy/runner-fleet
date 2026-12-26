@@ -9,7 +9,8 @@ status:
 
 | Path | What |
 |---|---|
-| `/` | Page for people: what waits and why, the VMs and what runs on them, charts of the last 24 hours, the last decisions, warnings and errors. It loads itself again every 10 seconds |
+| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that ended, charts of the last 24 hours, the last decisions, warnings and errors. It loads itself again every 10 seconds |
+| `/jobs` | All jobs that ended in the last 24 hours |
 | `/log` | The last 200 decisions, warnings and errors |
 | `/history` | The numbers of the charts as a table |
 | `/metrics` | Metrics for Prometheus |
@@ -24,6 +25,19 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 
 A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
+
+## Jobs that ended
+
+For the last 24 hours the page shows for each repository how many jobs ended with which result, how many were lost with their VM and
+repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub.
+
+This **survives a restart**, without a database and without Prometheus. After its start the controller asks GitHub which jobs of the last 24
+hours ran on runners of this fleet. So the jobs that ended while no controller ran are there too.
+
+- It needs no permission that the fleet does not have already. It is one call for each workflow run, at most 300 for each repository, once
+  for each start. With more runs the oldest ones are missing.
+- It happens in the background and can take some minutes. The page says since when the list is complete, and why not for longer.
+- Jobs that ended without ever having a runner are not in it.
 
 ## The last 24 hours
 
@@ -54,6 +68,7 @@ status:
 | `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
 | `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned: `waiting`, `running`, or `missing`, whose runner is gone |
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job |
+| `runner_fleet_job_run_seconds` | `repository`, `profile` | Histogram: from then until the job ended |
 | `runner_fleet_job_wait_recent_max_seconds` | | The longest wait of the jobs that got a runner in the last 10 minutes |
 | `runner_fleet_jobs_finished_total` | `repository`, `profile`, `result` | Jobs that ended |
 | `runner_fleet_jobs_lost_total` | `repository`, `profile` | Jobs that ended because their VM was gone |

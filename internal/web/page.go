@@ -15,18 +15,21 @@ import (
 // How many lines of the log are on the page. All that are kept have a page of their own.
 const (
 	shown   = 12
-	trouble = 5 // older warnings and errors
+	trouble = 5  // older warnings and errors
+	ended   = 12 // jobs
 )
 
 var functions = template.FuncMap{
-	"clock": func(t time.Time) string { return t.UTC().Format("15:04:05 UTC") },
-	"hours": func(h float64) string { return fmt.Sprintf("%.1f", h) },
-	"day":   func(t time.Time) string { return t.UTC().Format("Mon 2 Jan, 15:04 UTC") },
-	"inc":   func(i int) int { return i + 1 },
-	"span":  span,
-	"plain": strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace, // a duration within a text
-	"exact": func(d time.Duration) string { return d.Round(time.Second).String() },
-	"until": func(t time.Time) string { return t.Add(status.Step).UTC().Format("15:04") },
+	"clock":    func(t time.Time) string { return t.UTC().Format("15:04:05 UTC") },
+	"hours":    func(h float64) string { return fmt.Sprintf("%.1f", h) },
+	"day":      func(t time.Time) string { return t.UTC().Format("Mon 2 Jan, 15:04 UTC") },
+	"inc":      func(i int) int { return i + 1 },
+	"span":     span,
+	"plain":    strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace, // a duration within a text
+	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
+	"until":    func(t time.Time) string { return t.Add(status.Step).UTC().Format("15:04") },
+	"duration": took,
+	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
 	"size": func(n int64) string {
 		if n%(1<<30) == 0 {
 			return fmt.Sprintf("%d GB", n>>30)
@@ -42,6 +45,17 @@ func span(d time.Duration) string {
 	}
 	text := strings.TrimSuffix(d.Truncate(time.Minute).String(), "0s")
 	return strings.TrimSuffix(strings.Replace(text, "h", "h ", 1), " 0m")
+}
+
+// took writes how long a job waited or ran. Zero is not known.
+func took(d time.Duration) string {
+	switch {
+	case d <= 0:
+		return "–"
+	case d < 10*time.Minute:
+		return d.Round(time.Second).String()
+	}
+	return span(d.Round(time.Minute))
 }
 
 type overview struct {
@@ -73,6 +87,33 @@ func (o overview) Short(repository string) string {
 		}
 	}
 	return name
+}
+
+// Day counts the jobs of all queues that ended.
+func (o overview) Day() status.Count { return status.CountJobs(o.Ended) }
+
+func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
+
+// LastEnded is the same with only the last jobs.
+func (o overview) LastEnded() overview {
+	o.Ended = o.Ended[:min(len(o.Ended), ended)]
+	return o
+}
+
+// EndedGap says which jobs that ended in the last 24 hours are missing.
+func (o overview) EndedGap() string {
+	if o.EndedProblem == "" || o.Now.Sub(o.EndedFrom) >= status.Remembered {
+		return ""
+	}
+	return fmt.Sprintf("Complete only since %s. %s.", o.EndedFrom.UTC().Format("Mon 15:04 UTC"), o.EndedProblem)
+}
+
+// When is the time of day, and the day if it is another one.
+func (o overview) When(t time.Time) string {
+	if t.UTC().YearDay() == o.Now.UTC().YearDay() {
+		return t.UTC().Format("15:04")
+	}
+	return t.UTC().Format("Mon 15:04")
 }
 
 type vm struct{ status.VM }
@@ -134,6 +175,11 @@ func (s *Server) overview(w http.ResponseWriter, _ *http.Request) {
 		o.Log = o.Log[:shown]
 	}
 	s.show(w, http.StatusOK, "page.html", o)
+}
+
+// jobs shows all jobs that ended.
+func (s *Server) jobs(w http.ResponseWriter, _ *http.Request) {
+	s.show(w, http.StatusOK, "jobs.html", overview{Fleet: s.fleet()})
 }
 
 // decisions shows all lines of the log that are kept.

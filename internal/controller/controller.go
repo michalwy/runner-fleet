@@ -80,6 +80,9 @@ type Source interface {
 	Jobs(ctx context.Context, run int64, attempt int) ([]github.RunJob, error)
 	RepeatJob(ctx context.Context, id int64) error
 	RepeatFailed(ctx context.Context, run int64) error
+
+	// Ended returns the jobs that ended since then and whose runner is wanted, and since when they are complete.
+	Ended(ctx context.Context, since time.Time, wanted func(runner string) bool) ([]github.EndedJob, time.Time, error)
 }
 
 // ScaleSet is the part of github.ScaleSet that the controller needs.
@@ -127,6 +130,9 @@ type Controller struct {
 	past          past
 	blocks        map[policy.CandidateID]*block
 	history       status.History
+	jobs          status.Jobs
+	since         time.Time            // the first session with GitHub
+	repeated      map[string]time.Time // runners whose lost job was started again
 	lostVMs       map[string]time.Time // that the cloud took, and when
 	lostRunners   map[string]time.Time // that had a job then
 	givenUp       map[string]time.Time // runners whose lost job is not repeated any more
@@ -139,6 +145,9 @@ type repository struct {
 	opening chan struct{} // has room for the one who asks GitHub
 	source  Source        // nil until GitHub has answered
 	public  bool          // then nothing new starts
+	asked   bool          // the jobs that ended before the start are known
+	from    time.Time     // since when all jobs that ended are known; zero: since the start
+	problem string        // why not longer
 }
 
 // queue is one scale set: the jobs of a repository for a profile.
@@ -168,7 +177,7 @@ func New(s Settings, c cloud.Provider, log *slog.Logger) *Controller {
 	n := &Controller{
 		settings: s, cloud: c, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
-		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
+		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, unsure: make(chan struct{}, 1),
 	}
 	for _, r := range s.Repositories {
@@ -278,6 +287,7 @@ func (c *Controller) work(ctx context.Context) error {
 		})
 	})
 	c.workers.Go(func() { c.recover(ctx) })
+	c.workers.Go(func() { c.lookBack(ctx) })
 	c.workers.Go(func() {
 		every(ctx, repeatTick, func() { c.repeatLost(ctx) })
 	})
@@ -506,11 +516,15 @@ func (c *Controller) hear(q *queue, u github.Update) {
 		c.log.Info("listening to GitHub", "repository", q.repo.Name, "profile", q.profile, "wanted", u.Wanted)
 	}
 	q.heard, q.wanted = true, u.Wanted
+	now := time.Now()
+	if c.since.IsZero() {
+		c.since = now
+	}
 	c.begin()
 	for _, s := range u.Started {
 		if s.Waited > 0 {
 			q.totals.Waits.Add(s.Waited)
-			c.history.Start(time.Now(), s.Waited)
+			c.history.Start(now, s.Waited)
 		}
 		if v, r := c.runner(s.Runner); r != nil {
 			r.job = s.Job
@@ -519,7 +533,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	}
 	for _, f := range u.Finished {
 		delete(q.lost, f.Runner)
-		q.totals.Finish(f.Result)
+		c.finish(q, f)
 		c.log.Info("job finished", "repository", q.repo.Name, "runner", f.Runner, "job", f.Job.Name, "result", f.Result)
 		if v, r := c.runner(f.Runner); r != nil {
 			v.drop(r)
@@ -533,6 +547,21 @@ func (c *Controller) hear(q *queue, u github.Update) {
 		}
 	}
 	c.tell()
+}
+
+// finish counts a job that ended.
+func (c *Controller) finish(q *queue, f github.Finished) {
+	q.totals.Finish(f.Result)
+	if f.Ran > 0 {
+		q.totals.Runs.Add(f.Ran)
+	}
+	if f.At.IsZero() {
+		f.At = time.Now()
+	}
+	c.jobs.Finish(status.Job{
+		Name: f.Job.Name, Repository: q.repo.Name, Profile: q.profile, Runner: f.Runner, URL: c.runURL(q.repo.Name, f.Job.Run), Result: f.Result,
+		Ended: f.At, Waited: f.Waited, Ran: f.Ran,
+	})
 }
 
 func (c *Controller) runner(name string) (*vm, *runner) {

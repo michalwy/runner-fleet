@@ -198,6 +198,11 @@ var errDry = errors.New("not in a dry run")
 // Runs is part of controller.Source.
 func (s *Source) Runs(context.Context, time.Time) ([]github.Run, error) { return nil, errDry }
 
+// Ended is part of controller.Source. No job ended on an imagined runner before the start.
+func (s *Source) Ended(_ context.Context, since time.Time, _ func(string) bool) ([]github.EndedJob, time.Time, error) {
+	return nil, since, nil
+}
+
 // Run is part of controller.Source.
 func (s *Source) Run(context.Context, int64) (github.Run, error) { return github.Run{}, errDry }
 
@@ -237,9 +242,11 @@ type queue struct {
 }
 
 type runner struct {
-	id   int64
-	job  int64
-	done bool
+	id     int64
+	job    int64
+	done   bool
+	since  time.Time // it has the job
+	waited time.Duration
 }
 
 // Listen asks for the real jobs again and again. An imagined runner takes a job as soon as it could, and has it until the real one ends.
@@ -287,7 +294,9 @@ func (q *queue) take(live []github.Live, now time.Time) (finished []github.Finis
 		if _, goes := next[r.job]; r.job != 0 && !r.done && !goes {
 			r.done = true
 			q.world.rests(name, now)
-			finished = append(finished, github.Finished{Runner: name, Job: q.live[r.job].Job, Result: "ended"})
+			finished = append(finished, github.Finished{
+				Runner: name, Job: q.live[r.job].Job, Result: "ended", At: now, Waited: r.waited, Ran: max(0, now.Sub(r.since)),
+			})
 		}
 	}
 	q.live = next
@@ -314,8 +323,8 @@ func (q *queue) work(now time.Time) (wanted int, started []github.Started) {
 	for _, name := range slices.Sorted(maps.Keys(q.runners)) {
 		r := q.runners[name]
 		if len(waiting) > 0 && r.job == 0 && q.world.up(name, now) {
-			r.job = waiting[0].ID
-			started = append(started, github.Started{Runner: name, Job: waiting[0].Job, Waited: now.Sub(waiting[0].Queued)})
+			r.job, r.since, r.waited = waiting[0].ID, now, now.Sub(waiting[0].Queued)
+			started = append(started, github.Started{Runner: name, Job: waiting[0].Job, Waited: r.waited})
 			waiting = waiting[1:]
 		}
 	}
