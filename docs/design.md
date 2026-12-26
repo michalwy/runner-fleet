@@ -181,6 +181,7 @@ profile, whatever variant is active.
 - **The configuration defines the variants, the status page only chooses one.** The choice is kept outside of the configuration
   (section 5), so that a deployment does not undo it. The controller only reads the configuration. A wrong definition costs money
   or stops jobs, and in a file every change can be reviewed and taken back.
+- **Every profile has its own switch**, not one for all: a profile for releases often needs no variants at all.
 - A choice can have an end ("fast, for 4 hours"). Then the default variant is active again. The end is stored as a point in time, so
   a restart does not prolong it.
 - **A switch counts for new VMs.** A VM of another variant is drained like one that is too old: it gets no new runner, its jobs
@@ -516,5 +517,3 @@ real VMs. What a real fleet shows is fixed when it shows.
    would be easier for them.
 4. Does "repeat all failed jobs" include the jobs of a matrix that GitHub cancelled because another one failed (`fail-fast`)? GitHub's
    documentation does not say it, and we have not tried. If not, they stay cancelled, and a person has to repeat them.
-5. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
-   releases often needs no variants at all.
