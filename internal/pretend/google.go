@@ -70,6 +70,7 @@ type Machine struct {
 	Body       map[string]any // of the request that created it
 
 	google    *Google
+	full      bool // it never existed, because there was no capacity
 	status    string
 	labels    map[string]string
 	items     []item
@@ -99,7 +100,8 @@ func NewGoogle() *Google { return &Google{vms: map[string]*Machine{}, ops: map[s
 func (c *Google) VMs() []string {
 	c.Lock()
 	defer c.Unlock()
-	return slices.Sorted(maps.Keys(c.vms))
+	names := slices.Sorted(maps.Keys(c.vms))
+	return slices.DeleteFunc(names, func(name string) bool { return c.vms[name].full })
 }
 
 // All returns every VM that was ever created, in that order.
@@ -283,7 +285,7 @@ func (c *Google) create(r *http.Request) (int, any) {
 		}
 		c.note("insert", m, createTime, full)
 		// For a moment before the operation ends with the error, the list has a VM that stops.
-		m.stop = func() {}
+		m.stop, m.full = func() {}, true
 		time.AfterFunc(createTime-time.Second, func() {
 			c.Lock()
 			defer c.Unlock()
