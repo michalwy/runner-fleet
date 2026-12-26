@@ -187,7 +187,7 @@ func (c *Config) check() error {
 		k.that(googleName.MatchString(g.Project), "provider.google.project: need the id of a project")
 		k.that(googleName.MatchString(g.Subnet), "provider.google.subnet: need the name of a subnet")
 		k.that(googleImage.MatchString(g.Image), "provider.google.image: need projects/<project>/global/images/<name> or .../images/family/<name>")
-		k.that(g.DiskGB >= 10, "provider.google.disk_gb: need at least 10")
+		k.that(g.DiskGB >= 20, "provider.google.disk_gb: need at least 20, the size of the image")
 	}
 
 	// Both limits are required: nobody should find out by the bill that there was none.
