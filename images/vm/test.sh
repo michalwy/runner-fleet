@@ -20,6 +20,8 @@ done
 docker exec "$name" docker run --rm docker.io/library/busybox:1.38 echo "Docker works in the job" ||
   { docker exec "$name" tail -n 40 /var/log/dockerd.log; exit 1; }
 
+docker exec --user runner "$name" bash -c "$(cat "$(dirname "$0")/../job/test.sh")"
+
 # Compose, as the user of the runner: one service waits for the health of another and finds it by name.
 docker exec --interactive --user runner "$name" docker compose --project-name test --file - up --wait --quiet-pull << 'END'
 services:
@@ -86,3 +88,12 @@ for _ in $(seq 60); do
 done
 test -e /run/hung-once
 systemctl is-active runner-fleet-agent sysbox docker
+
+# Temporary: sizes.
+systemctl stop runner-fleet-agent
+docker history --no-trunc --format '{{.Size}} {{.CreatedBy}}' runner-fleet-job | cut -c1-120
+docker image inspect --format 'image {{.Size}}' runner-fleet-job
+mkdir -p /mnt/s && docker save runner-fleet-job | tar -x -C /mnt/s
+for b in /mnt/s/blobs/sha256/*; do n=$(stat -c %s "$b"); [ "$n" -lt 1000000 ] || echo "layer $n gzip $(gzip -1 < "$b" | wc -c)"; done
+du -sm /usr/lib/x86_64-linux-gnu 2>/dev/null || true
+docker run --rm --entrypoint bash runner-fleet-job -c 'dpkg-query -W -f "\${Installed-Size} \${Package}\n" | sort -rn | head -25'
