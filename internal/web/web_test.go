@@ -96,12 +96,17 @@ func TestPage(t *testing.T) {
 	if path := os.Getenv("RUNNER_FLEET_TEST_PAGE"); path != "" { // to look at it
 		_ = os.WriteFile(path, []byte(page), 0o600)
 	}
+	if n := strings.Count(page, `<article class="active">`); n != 1 {
+		t.Errorf("%d variants are marked as active", n)
+	}
 	marked := page
 	page = untimed(page)
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
 		"There are 2 VMs, and max_vms is 2.", "not tried for 4m more", "3 jobs without a runner", "12.3 <small>of 100",
-		"wait for a slot of the others for 10m at most.", "Active: <b>fast</b> for 2h 30m more. Then cheap again", "Gets no new job: variant fast is active",
+		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs</dt><dd>none</dd>",
+		`<h3>fast <span><b class="good">● active</b> for 2h 30m more, then cheap</span></h3>`, `<h3>cheap <span><span class="quiet">default</span></span></h3>`,
+		"<td>n4d-standard-4</td><td>Spot</td>", "<td>e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
 		`Active for fleet</h2><p>fast <small>for 2h 30m more`,
 	} {
 		if !strings.Contains(page, want) {

@@ -128,17 +128,34 @@
 
 <section>
   <div class="title"><h2>Profiles</h2>{{if .CanSet}}<a href="settings">Change settings</a>{{end}}</div>
-  {{with .Changed}}<p>Changed on this page:
-    {{range $i, $s := .}}{{if $i}}; {{end}}<code>{{.Name}}</code> {{if .Changed}}is <b>{{.Value}}</b>, and {{.Configuration}} in the configuration{{end}}
-      {{- with .Problem}} <span class="bad">▲ what was saved does not count: {{.}}</span>{{end}}{{end}}</p>{{end}}
-  {{range .Profiles}}
+  {{range .Ignored}}<p class="bad">▲ What was saved for <code>{{.Name}}</code> does not count: {{.Problem}}</p>{{end}}
+  {{template "facts" .Shared}}
+  {{range $p := .Profiles}}
   <h3>{{.Name}}</h3>
-  <p>A VM goes after {{plain .IdleTimeout.String}} without a job, and gets no new one after {{span .MaxAge}}.
-    {{if .WaitForSlot}}Jobs that would not fill a new VM wait for a slot of the others{{if .Forever}}, however long that takes{{else}} for {{plain .WaitForSlot.String}} at most{{end}}.{{end}}
-    {{if .Default}}Active: <b>{{.Active}}</b>{{if not .Until.IsZero}} for {{$.Ago .Until}} more. Then {{.Default}} again{{end}}.{{end}}</p>
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
+  {{template "facts" $.Facts .}}
   <div class="variants">
-  {{range .Variants}}<div>{{with .Name}}<h4>{{.}}</h4>{{end}}{{template "machines" (at . $.Now)}}<small>{{hours .VMHours}} VM hours in 24 hours</small></div>{{end}}
+  {{range .Variants}}
+    {{- $active := and .Name (eq .Name $p.Active)}}
+    <article{{if $active}} class="active"{{end}}>
+      {{with .Name}}<h3>{{.}} <span>{{if $active}}<b class="good">● active</b>{{if not $p.Until.IsZero}} for {{$.Ago $p.Until}} more, then {{$p.Default}}{{end}}{{else if eq . $p.Default}}<span class="quiet">default</span>{{end}}</span></h3>{{end}}
+      <dl>
+        <div><dt>Jobs per VM</dt><dd>{{.Slots}}</dd></div>
+        <div><dt>Memory per job</dt><dd>{{size .JobMemory}}</dd></div>
+        {{with .DockerMemory}}<div><dt>of which Docker's data</dt><dd>{{size .}}</dd></div>{{end}}
+        <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
+      </dl>
+      <div class="wide"><table class="candidates">
+        <thead><tr><th title="The first that has room is taken">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th><th>Zone</th></tr></thead>
+        <tbody>
+        {{range $i, $c := .Candidates}}
+        <tr><td>{{inc $i}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
+          <td>{{.Zone}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{$.Ago .AloneUntil}} more</span>{{end}}</td></tr>
+        {{end}}
+        </tbody>
+      </table></div>
+    </article>
+  {{end}}
   </div>
   {{end}}
   {{with .NoVariant}}<p class="quiet">{{hours .}} more VM hours in 24 hours are in no variant above. These VMs were gone before the controller started, and nobody knows of which variant they were.</p>{{end}}
@@ -183,6 +200,7 @@
 <span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
 {{range $i, $c := .Candidates}}<br>{{inc $i}}. {{template "cloud" $c.Cloud}} {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried for {{stamp $c.AloneUntil $.Now}} more</span>{{end}}{{end}}</span>
 {{end}}
+{{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
 {{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
 {{define "chart"}}

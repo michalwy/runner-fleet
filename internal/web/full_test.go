@@ -31,6 +31,9 @@ func full() (status.Fleet, *status.Log) {
 			}},
 		},
 	}}
+	f.SoftMaxVMs, f.SoftMaxWait = 6, 15*time.Minute
+	f.Profiles[0].WaitForSlot = 10 * time.Minute
+	f.Settings = []status.Setting{{Name: "profiles.fleet.idle_timeout", Value: "5m", Configuration: "2m"}}
 	f.Queues = nil
 	for i, name := range []string{"example/app", "example/shop-frontend", "example/release-tools"} {
 		f.Queues = append(f.Queues, status.Queue{
