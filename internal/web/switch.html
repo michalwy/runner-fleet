@@ -19,7 +19,7 @@
   <label class="variant">
     <input type="radio" name="variant" value="{{.Name}}" required{{if eq .Name $.Chosen}} checked{{end}}>
     <span><b>{{.Name}}</b>{{if eq .Name $.Profile.Active}} · active now{{end}}{{if eq .Name $.Profile.Default}} · default{{end}}<br>
-    {{template "machines" .}}</span>
+    {{template "machines" (at . $.Now)}}</span>
   </label>
   {{end}}
 </section>

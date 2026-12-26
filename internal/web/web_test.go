@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,11 @@ func get(t *testing.T, h http.Handler, path string) (int, string) {
 	return w.Code, string(b)
 }
 
+var times = regexp.MustCompile(`</?time[^>]*>`)
+
+// untimed leaves out the marks around the times, so only their text is left.
+func untimed(page string) string { return times.ReplaceAllString(page, "") }
+
 func TestPage(t *testing.T) {
 	code, page := get(t, server(fleet), "/")
 	if code != 200 {
@@ -90,15 +96,20 @@ func TestPage(t *testing.T) {
 	if path := os.Getenv("RUNNER_FLEET_TEST_PAGE"); path != "" { // to look at it
 		_ = os.WriteFile(path, []byte(page), 0o600)
 	}
+	marked := page
+	page = untimed(page)
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
-		"There are 2 VMs, and max_vms is 2.", "not tried until 12:04:00 UTC", "3 jobs without a runner", "12.3 <small>of 100",
-		"wait for a slot of the others for 10m at most.", "Active: <b>fast</b> until Tue 1 Dec, 14:30 UTC, for 2h 30m more. Then cheap again", "Gets no new job: variant fast is active",
+		"There are 2 VMs, and max_vms is 2.", "not tried for 4m more", "3 jobs without a runner", "12.3 <small>of 100",
+		"wait for a slot of the others for 10m at most.", "Active: <b>fast</b> for 2h 30m more. Then cheap again", "Gets no new job: variant fast is active",
 		`Active for fleet</h2><p>fast <small>for 2h 30m more`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
+	}
+	if want := `<time datetime="2026-12-01T09:50:00.000Z" title="Tue 1 Dec, 09:50:00 UTC">2h 10m</time> old`; !strings.Contains(marked, want) {
+		t.Errorf("the page lacks %q", want)
 	}
 	if code, _ := get(t, server(fleet), "/style.css"); code != 200 {
 		t.Errorf("style: %d", code)
@@ -122,7 +133,7 @@ func TestScript(t *testing.T) {
 	if n := strings.Count(w.Body.String(), "<script"); n != 1 {
 		t.Errorf("%d scripts", n)
 	}
-	for _, part := range []string{`data-seen="12:00:00 UTC"`, `id="lost"`, "<span></span>", `<noscript><meta http-equiv="refresh"`} { // the script needs them
+	for _, part := range []string{`data-seen="12:00:00 UTC"`, `data-now="2026-12-01T12:00:00.000Z"`, `id="lost"`, `<span aria-live="off"></span>`, `<noscript><meta http-equiv="refresh"`} { // the script needs them
 		if !strings.Contains(w.Body.String(), part) {
 			t.Errorf("the page lacks %q", part)
 		}

@@ -1,10 +1,30 @@
 // This keeps the page new without leaving it. If the browser loaded it again as a whole, one failure, such as during an update of the
 // controller, would leave the browser's own error page, which never tries again. An open page meets the pages of later versions, so
-// these keep the attribute data-seen of the body and the element "lost".
+// these keep the attribute data-seen of the body and the element "lost". A page without data-seen stays as it is, except for the times.
 "use strict";
 (() => {
   const every = 10_000, soon = 5_000, patience = 15_000; // milliseconds
-  let timer, turn = 0, lost = false;
+  let timer, turn = 0, lost = false, shown = Date.now();
+
+  // Times are written as how far away they are, and get older while the page is open, also without a connection. The clock of this
+  // computer only says how much time has passed.
+  function tell() {
+    const now = Date.parse(document.body.dataset.now) + Date.now() - shown;
+    for (const e of document.querySelectorAll("time")) {
+      const text = span(Math.floor(Math.abs(now - Date.parse(e.dateTime)) / 1000));
+      if (e.textContent !== text) {
+        e.textContent = text;
+      }
+    }
+  }
+
+  function span(seconds) { // like the function of the same name in page.go
+    const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+    if (!minutes) {
+      return `${seconds}s`;
+    }
+    return hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`;
+  }
 
   async function load() {
     clearTimeout(timer);
@@ -26,8 +46,14 @@
       show(next);
     } else {
       const note = document.getElementById("lost");
-      note.querySelector("span").textContent = document.body.dataset.seen;
-      note.hidden = false;
+      if (note.hidden) {
+        const seen = document.createElement("time");
+        seen.dateTime = document.body.dataset.now;
+        seen.title = document.body.dataset.seen;
+        note.querySelector("span").replaceChildren(seen, " ago");
+        note.hidden = false;
+        tell();
+      }
     }
     timer = setTimeout(load, lost ? soon : every);
   }
@@ -37,7 +63,8 @@
     const areas = [...document.querySelectorAll(".scroll")].map((e) => [e.id, e.scrollLeft, e.scrollTop]);
     const [x, y] = [scrollX, scrollY];
     document.title = next.title;
-    document.body.dataset.seen = next.body.dataset.seen;
+    Object.assign(document.body.dataset, next.body.dataset);
+    shown = Date.now();
     document.body.replaceChildren(...next.body.childNodes);
     for (const [id, left, top] of areas) {
       document.getElementById(id)?.scrollTo(left, top);
@@ -62,8 +89,16 @@
   // Browsers slow down the clock of a page that nobody sees.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
-      load();
+      tell();
+      if (document.body.dataset.seen) {
+        load();
+      }
     }
   });
-  timer = setTimeout(load, every);
+  addEventListener("DOMContentLoaded", () => {
+    if (document.body.dataset.seen) {
+      timer = setTimeout(load, every);
+    }
+    setInterval(() => document.hidden || tell(), 1000);
+  });
 })();

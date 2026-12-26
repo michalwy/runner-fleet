@@ -133,6 +133,8 @@ func TestFullPage(t *testing.T) {
 	}
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/full.html", []byte(page), 0o600)
+		_, all := get(t, h, "/jobs")
+		_ = os.WriteFile(dir+"/jobs.html", []byte(all), 0o600)
 	}
 	if n := strings.Count(page, "/actions/runs/"); n != 22+100 {
 		t.Errorf("%d links to runs, want one for each of the 22 running jobs and 100 in the list", n)
@@ -140,9 +142,9 @@ func TestFullPage(t *testing.T) {
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
-		"○ waiting</span>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
+		"○ waiting</span>", "<td>15s ago</td>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
 	} {
-		if !strings.Contains(page, want) {
+		if !strings.Contains(untimed(page), want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}

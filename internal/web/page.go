@@ -32,6 +32,9 @@ var functions = template.FuncMap{
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
 	"until":    func(t time.Time, step time.Duration) string { return t.Add(step).UTC().Format("15:04") },
 	"script":   func() template.JS { return script },
+	"at":       func(v status.Variant, now time.Time) variantAt { return variantAt{v, now} },
+	"stamp":    stamp,
+	"iso":      iso,
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
 	"size": func(n int64) string {
@@ -40,6 +43,19 @@ var functions = template.FuncMap{
 		}
 		return fmt.Sprintf("%d MB", n>>20)
 	},
+}
+
+// variantAt is a variant with the time of the page.
+type variantAt struct {
+	status.Variant
+	Now time.Time
+}
+
+func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+
+// stamp writes how far away a time is, with the time itself for whoever points at it. The script of the page keeps it right.
+func stamp(t, now time.Time) template.HTML {
+	return template.HTML(fmt.Sprintf(`<time datetime="%s" title="%s">%s</time>`, iso(t), t.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), span(now.Sub(t).Abs()))) //nolint:gosec // no text of others
 }
 
 // span writes a duration for people: 45s, 5m, 2h 10m.
@@ -87,9 +103,8 @@ func (o overview) Begins() time.Time {
 
 func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
 
-func (o overview) Left(t time.Time) string { return span(t.Sub(o.Now)) }
-
-func (o overview) Ago(t time.Time) string { return span(o.Now.Sub(t)) }
+// Ago is how long ago something was, or how long it is until then.
+func (o overview) Ago(t time.Time) template.HTML { return stamp(t, o.Now) }
 
 // Short leaves out the owner of a repository if all have the same.
 func (o overview) Short(repository string) string {
@@ -168,14 +183,6 @@ func (o overview) EndedGap() string {
 	return fmt.Sprintf("Complete only since %s. %s.", o.EndedFrom.UTC().Format("Mon 15:04 UTC"), o.EndedProblem)
 }
 
-// When is the time of day, and the day if it is another one.
-func (o overview) When(t time.Time) string {
-	if t.UTC().YearDay() == o.Now.UTC().YearDay() {
-		return t.UTC().Format("15:04")
-	}
-	return t.UTC().Format("Mon 15:04")
-}
-
 type vm struct{ status.VM }
 
 // Oldest returns the VMs in an order in which they keep their places while others come.
@@ -198,15 +205,16 @@ func (v vm) Free() []struct{} {
 
 // entry is a line of the log with its most important details apart.
 type entry struct {
+	Now time.Time
 	status.Line
 	VM, Repository, Reason string
 	Rest                   []status.Detail
 }
 
-func entries(lines []status.Line) []entry {
+func entries(lines []status.Line, now time.Time) []entry {
 	var all []entry
 	for _, l := range lines {
-		e := entry{Line: l}
+		e := entry{Now: now, Line: l}
 		for _, d := range l.Details {
 			switch d.Key {
 			case "vm":
@@ -225,8 +233,9 @@ func entries(lines []status.Line) []entry {
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	f := s.fleet()
 	o := overview{
-		Fleet: s.fleet(), Log: entries(s.log.Last(status.Kept)), CanSwitch: s.Switch != nil, Prometheus: s.Prometheus, Period: periodOf(r),
+		Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), CanSwitch: s.Switch != nil, Prometheus: s.Prometheus, Period: periodOf(r),
 	}
 	if len(o.Log) > shown {
 		for _, e := range o.Log[shown:] {
@@ -246,7 +255,8 @@ func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
 
 // decisions shows all lines of the log that are kept.
 func (s *Server) decisions(w http.ResponseWriter, r *http.Request) {
-	s.show(w, http.StatusOK, "log.html", overview{Fleet: s.fleet(), Log: entries(s.log.Last(status.Kept)), Period: periodOf(r)})
+	f := s.fleet()
+	s.show(w, http.StatusOK, "log.html", overview{Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), Period: periodOf(r)})
 }
 
 // show writes a whole page or an error, never half a page.

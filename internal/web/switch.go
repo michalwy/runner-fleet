@@ -25,6 +25,7 @@ var durations = []duration{
 }
 
 type switchPage struct {
+	Now       time.Time
 	Fleet     string
 	Profile   status.Profile
 	Chosen    string
@@ -49,7 +50,7 @@ func (s *Server) switchable(w http.ResponseWriter, profile string) *switchPage {
 		http.Error(w, "There is nothing to switch here.", http.StatusNotFound)
 		return nil
 	}
-	return &switchPage{Fleet: f.Name, Profile: f.Profiles[i], Durations: durations}
+	return &switchPage{Now: f.Now, Fleet: f.Name, Profile: f.Profiles[i], Durations: durations}
 }
 
 // change is the only request that changes something. It asks for the password each time, so there is no session that could be stolen.
