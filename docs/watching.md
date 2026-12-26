@@ -42,7 +42,8 @@ as waiting.
 ## Jobs that ended
 
 For the last 24 hours the page shows for each repository how many jobs ended with which result, how many were lost with their VM and
-repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub.
+repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub. The list on the
+page ends after 100 jobs, and `/jobs` has all.
 
 This **survives a restart**, without a database and without Prometheus. After its start the controller asks GitHub which jobs of the last 24
 hours ran on runners of this fleet. So the jobs that ended while no controller ran are there too.

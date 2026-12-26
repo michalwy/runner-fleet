@@ -33,14 +33,20 @@
   }
 
   function show(next) {
-    const focused = document.activeElement?.getAttribute("href");
+    const focused = document.activeElement?.getAttribute("href"), area = document.activeElement?.id;
+    const areas = [...document.querySelectorAll(".scroll")].map((e) => [e.id, e.scrollLeft, e.scrollTop]);
     const [x, y] = [scrollX, scrollY];
     document.title = next.title;
     document.body.dataset.seen = next.body.dataset.seen;
     document.body.replaceChildren(...next.body.childNodes);
+    for (const [id, left, top] of areas) {
+      document.getElementById(id)?.scrollTo(left, top);
+    }
     scrollTo(x, y);
     if (focused) {
       [...document.links].find((a) => a.getAttribute("href") === focused)?.focus({ preventScroll: true });
+    } else if (area) {
+      document.getElementById(area)?.focus({ preventScroll: true });
     }
   }
 

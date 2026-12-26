@@ -55,11 +55,23 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .log td:last-child span { margin-right: 8px; color: var(--quiet); }
 .log + h3 { margin-top: 20px; }
 .log + p { margin-top: 8px; }
-.now { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; margin: 16px 0; }
-.now > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.now section { margin: 0; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0; }
+.pair > section { display: flex; flex-direction: column; max-height: 580px; margin: 0; }
+.scroll { flex: 1; min-height: 0; margin-bottom: 8px; overflow: auto; }
+.scroll .wide { overflow: visible; }
+.scroll table { border-collapse: separate; border-spacing: 0; }
+.scroll th { position: sticky; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }
+.scroll tr:first-child td { border-top: 0; }
 th.n:last-child, td.n:last-child { padding-right: 0; }
-.big { font-size: 20px; line-height: 1.2; }
+.zero { color: var(--quiet); }
+.now-n { font-weight: 600; }
+.now-n .zero { font-weight: normal; }
+.repositories th { white-space: nowrap; }
+.repositories thead td { padding: 0; border: 0; }
+.repositories th[colspan] { padding: 0 0 2px 24px; color: var(--ink); }
+.repositories th[colspan] span { display: block; border-bottom: 1px solid var(--line); }
+.repositories th:not([colspan]), .repositories tbody td { padding-right: 0; padding-left: 12px; }
+.repositories tr > :first-child { padding-left: 0; }
 .vms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 12px; }
 article { min-width: 0; padding: 10px 12px; border-radius: 6px; background: var(--page); font-size: 14px; }
 article h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 14px; }
@@ -70,15 +82,15 @@ article li { display: flex; justify-content: space-between; gap: 12px; padding: 
 article li > * { overflow: hidden; text-overflow: ellipsis; }
 article li > small { flex: none; max-width: 45%; }
 article ul + p { margin-top: 4px; }
-.ended { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 40px; }
-.ended .charts { margin-top: 12px; }
 .jobs { font-size: 14px; }
 .jobs th, .jobs td { padding: 4px 16px 4px 0; white-space: nowrap; }
 .jobs .name { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .variants { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px 32px; }
 @media (min-width: 1100px) {
-  .now { grid-template-columns: minmax(330px, 1fr) minmax(0, 3fr); }
-  .ended { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pair > section { height: 580px; }
+  .repositories { table-layout: fixed; }
+  .repositories tr > :first-child { width: 22%; }
 }
 @media (max-width: 1000px) {
   .log, .log tbody, .log tr { display: block; }
