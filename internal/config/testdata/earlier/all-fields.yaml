@@ -68,3 +68,6 @@ status:
   listen: ":8080"
   password_file: /run/secrets/switch-password
   prometheus: { url: "http://prometheus:9090", selector: 'job="runner-fleet"' }
+history:
+  postgres: { url_file: /run/secrets/database-url }
+  keep_days: 90

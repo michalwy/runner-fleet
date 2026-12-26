@@ -18,6 +18,13 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:19.0-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready --username postgres" --health-interval 2s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +40,7 @@ jobs:
       - run: go test -race ./...
         env:
           RUNNER_FLEET_TEST_DOCKER: "1"
+          RUNNER_FLEET_TEST_POSTGRES: postgresql://postgres@127.0.0.1:5432/postgres
 
   images:
     runs-on: ubuntu-24.04

@@ -107,7 +107,7 @@ type Source interface {
 	Live(ctx context.Context) ([]github.Live, error)
 
 	// Queued says when the jobs of a run were queued that have got a runner, by the name of the runner.
-	Queued(ctx context.Context, run int64) (map[string]time.Time, error)
+	Queued(ctx context.Context, run int64) (map[string]github.QueuedJob, error)
 	// Ended returns the jobs that ended since then and whose runner is wanted, and since when they are complete.
 	Ended(ctx context.Context, since time.Time, wanted func(runner string) bool) ([]github.EndedJob, time.Time, error)
 }
@@ -626,6 +626,7 @@ func (c *Controller) finish(q *queue, f github.Finished) {
 	c.jobs.Finish(status.Job{
 		Name: f.Job.Name, Repository: q.repo.Name, Profile: q.profile, Runner: f.Runner, URL: c.runURL(q.repo.Name, f.Job.Run), Result: f.Result,
 		Ended: f.At, Waited: c.waitedAt(q, f), Ran: f.Ran, Cloud: c.home(vmOf(f.Runner)),
+		Workflow: c.waits[f.Runner].workflow,
 	})
 }
 

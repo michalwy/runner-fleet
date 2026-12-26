@@ -99,6 +99,7 @@ func (r *Repository) Jobs(ctx context.Context, run int64, attempt int) ([]RunJob
 // EndedJob is a job that a runner has had.
 type EndedJob struct {
 	RunJob
+	Workflow string    `json:"workflow_name"`
 	Run      int64     `json:"run_id"`
 	Attempt  int       `json:"run_attempt"`
 	Created  time.Time `json:"created_at"`
@@ -164,16 +165,22 @@ func (r *Repository) everyAttempt(ctx context.Context, run int64) (all []EndedJo
 	}
 }
 
+// QueuedJob is what GitHub's messages do not say about a job.
+type QueuedJob struct {
+	At       time.Time
+	Workflow string // its name
+}
+
 // Queued says when the jobs of a run were queued that have got a runner, by the name of the runner.
-func (r *Repository) Queued(ctx context.Context, run int64) (map[string]time.Time, error) {
+func (r *Repository) Queued(ctx context.Context, run int64) (map[string]QueuedJob, error) {
 	jobs, err := r.everyAttempt(ctx, run)
 	if err != nil {
 		return nil, err
 	}
-	queued := map[string]time.Time{}
+	queued := map[string]QueuedJob{}
 	for _, j := range jobs {
-		if known, ok := queued[j.Runner]; j.Runner != "" && !j.Created.IsZero() && (!ok || j.Created.Before(known)) {
-			queued[j.Runner] = j.Created
+		if known, ok := queued[j.Runner]; j.Runner != "" && !j.Created.IsZero() && (!ok || j.Created.Before(known.At)) {
+			queued[j.Runner] = QueuedJob{j.Created, j.Workflow}
 		}
 	}
 	return queued, nil

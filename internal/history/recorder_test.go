@@ -1,0 +1,107 @@
+package history_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/history"
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+// memory is a store that can fail.
+type memory struct {
+	history.Store
+	sync.Mutex
+	down     bool
+	jobs     map[string]status.Job
+	vms      map[string]history.VM
+	writes   int
+	migrated int
+	before   time.Time
+}
+
+func (m *memory) Migrate(context.Context) error {
+	m.Lock()
+	defer m.Unlock()
+	if m.down {
+		return errors.New("down")
+	}
+	m.migrated++
+	return nil
+}
+
+func (m *memory) Save(_ context.Context, jobs []status.Job, vms []history.VM) error {
+	m.Lock()
+	defer m.Unlock()
+	if m.down {
+		return errors.New("down")
+	}
+	for _, j := range jobs {
+		m.jobs[j.Runner] = j
+		m.writes++
+	}
+	for _, v := range vms {
+		m.vms[v.Name] = v
+	}
+	return nil
+}
+
+func (m *memory) Forget(_ context.Context, before time.Time) error {
+	m.Lock()
+	defer m.Unlock()
+	m.before = before
+	return nil
+}
+
+func TestRecorder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &memory{jobs: map[string]status.Job{}, vms: map[string]history.VM{}, down: true}
+		var log strings.Builder
+		f := status.Fleet{Active: true, VMs: []status.VM{{Name: "short"}}, Ended: []status.Job{{Runner: "a"}}}
+		r := history.Recorder{
+			Store: store, Keep: 90 * 24 * time.Hour, Log: slog.New(slog.NewTextHandler(&log, nil)),
+			Fleet: func() status.Fleet { store.Lock(); defer store.Unlock(); f.Now = time.Now(); return f },
+		}
+		pass := func(d time.Duration) { store.Unlock(); time.Sleep(d); store.Lock() }
+		store.Lock()
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { r.Run(ctx); close(done) }()
+		pass(time.Minute)
+		f.VMs, f.Ended = nil, append(f.Ended, status.Job{Runner: "b"})
+		pass(3 * time.Hour)
+		if n := strings.Count(log.String(), "cannot be written"); n != 1 {
+			t.Errorf("%d lines about it:\n%s", n, log.String())
+		}
+		store.down = false
+		pass(time.Minute)
+		if len(store.jobs) != 2 || len(store.vms) != 1 || !strings.Contains(log.String(), "written again") {
+			t.Errorf("not everything was added later: %+v", store)
+		}
+		if store.migrated != 1 {
+			t.Errorf("%d migrations, want one that succeeds", store.migrated)
+		}
+		if d := time.Since(store.before); d < 90*24*time.Hour || d > 90*24*time.Hour+2*time.Minute {
+			t.Errorf("forgets what is older than %s", d)
+		}
+		f.Ended = []status.Job{{Runner: "a"}, {Runner: "b", Workflow: "CI"}}
+		pass(time.Hour)
+		if store.writes != 3 || store.jobs["b"].Workflow != "CI" {
+			t.Errorf("%d writes, want one more for the change: %+v", store.writes, store.jobs)
+		}
+		f.Active, f.Ended = false, append(f.Ended, status.Job{Runner: "c"})
+		pass(time.Hour)
+		if store.writes != 3 {
+			t.Error("a controller that does not lead writes")
+		}
+		store.Unlock()
+		stop()
+		<-done
+	})
+}

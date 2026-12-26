@@ -86,14 +86,14 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 			result = j.Conclusion
 		}
 		jobs = append(jobs, status.Job{
-			Name: j.Name, Repository: repo.Name, Profile: c.queues[i].profile, Runner: j.Runner, URL: c.runURL(repo.Name, j.Run), Result: result,
+			Name: j.Name, Workflow: j.Workflow, Repository: repo.Name, Profile: c.queues[i].profile, Runner: j.Runner, URL: c.runURL(repo.Name, j.Run), Result: result,
 			Ended: j.Completed, Waited: j.Waited(), Ran: j.Ran(), Repeated: j.Repeated, Cloud: c.home(vmOf(j.Runner)),
 		})
 	}
 	c.jobs.Fill(jobs)
 	for _, j := range ended {
 		if !j.Started.IsZero() && c.begun[j.Runner] == nil {
-			c.know(j.Runner, j.Started, j.Waited())
+			c.know(j.Runner, j.Started, j.Waited(), j.Workflow)
 		}
 	}
 	c.log.Info("jobs that ended before the start", "repository", repo.Name, "jobs", len(jobs))

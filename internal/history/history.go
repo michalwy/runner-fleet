@@ -1,0 +1,150 @@
+// Package history keeps the jobs and VMs of the past in a database, for the statistics and for nothing else. No decision depends on it, and
+// nothing waits for it.
+package history
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+// Store is where the past is kept.
+type Store interface {
+	// Migrate brings the store to what this version needs. It has to succeed once before Save. It may take long.
+	Migrate(ctx context.Context) error
+	// Save adds jobs that ended and VMs. What is there already is completed: something that is not known does not replace what was known.
+	Save(ctx context.Context, jobs []status.Job, vms []VM) error
+	// Forget removes what ended before a time.
+	Forget(ctx context.Context, before time.Time) error
+	Report(ctx context.Context, q Query) (*Report, error)
+}
+
+// VM is one that exists or existed.
+type VM struct {
+	Name, Profile, Variant string
+	status.Machine
+	Slots         int
+	Price         float64 // USD for each hour; 0 if it is not known
+	JobTime       float64 // the same
+	Created, Seen time.Time
+}
+
+// JobID is what all runs of a job have in common.
+type JobID struct{ Repository, Workflow, Name string }
+
+// By is what the groups of a report are.
+type By string
+
+// The groups that there are.
+const (
+	ByJob        By = "job"
+	ByRepository By = "repository"
+	ByMachine    By = "machine"
+)
+
+// Query says which jobs count. Empty fields count all.
+type Query struct {
+	From, To time.Time     // when they ended
+	Step     time.Duration // of Report.Steps
+	By       By
+
+	Repository, Cloud, Machine string
+	Result                     string // or Lost
+	Job                        JobID
+}
+
+// Lost is a result that GitHub does not know: the VM was taken away.
+const Lost = "lost"
+
+// All tells whether the query is about all jobs of some VMs, so that their costs can be compared.
+func (q Query) All() bool { return q.Repository == "" && q.Result == "" && q.Job == JobID{} }
+
+// Before is the same query for as much time before it.
+func (q Query) Before() Query {
+	q.From, q.To = q.From.Add(-q.To.Sub(q.From)), q.From
+	return q
+}
+
+// Numbers are about some jobs. Times are in seconds and money is in USD.
+type Numbers struct {
+	Jobs, Succeeded, Failed, Lost int
+	// The middle value, and what one of ten exceeds. Only jobs that succeeded count for Ran. 0 if nothing is known.
+	Waited, LongWait, Ran, LongRun float64
+	Cost                           float64
+	Priced                         int // jobs whose cost is known
+}
+
+// Each is the cost of a job, or 0.
+func (n Numbers) Each() float64 { return n.Cost / float64(max(1, n.Priced)) }
+
+// FailedPart is the part of the jobs that failed.
+func (n Numbers) FailedPart() float64 { return float64(n.Failed) / float64(max(1, n.Jobs)) }
+
+// Step is a part of the time of a report.
+type Step struct {
+	Start time.Time
+	Numbers
+}
+
+// Group is a job, a repository or a machine.
+type Group struct {
+	JobID          // of a repository only that
+	Cloud, Machine string
+	Numbers
+	Change  float64   // of the run time of the same jobs on the same machines, as a factor; 0 if it is not known
+	Trend   []float64 // Ran of each step; 0 if there is none
+	JobTime float64   // of a machine, as the configuration had it
+	// Measured is JobTime as the same jobs show it. The machine with most jobs is right by definition.
+	Measured float64
+}
+
+// Job is one that ended.
+type Job struct {
+	status.Job
+	Machine string
+	Cost    float64 // 0 if it is not known
+}
+
+// Report is the answer to a query.
+type Report struct {
+	Since       time.Time // the first job of all; zero if there is none
+	Now, Before Numbers
+	Change      float64 // as in Group
+	Steps       []Step  // those with jobs
+	Groups      []Group
+	Machines    []Group // for a query about one job: how it does on each of them
+	Last        []Job
+	Slowest     []Job   // for a query about one job
+	VMCost      float64 // of all VMs of the query, whatever they did; only for Query.All
+	Unpriced    int     // of these VMs that have no known price
+
+	// What can be chosen in this time.
+	Repositories, Clouds, MachineTypes []string
+	Jobs                               []JobID
+
+	places map[place]middle
+}
+
+// Idle is what VMs cost while they or some of their slots had nothing to do.
+func (r *Report) Idle() float64 { return max(0, r.VMCost-r.Now.Cost) }
+
+var part = regexp.MustCompile(`\s*\(\d+(\s*[/,]\s*\d+)*\)$`)
+
+// JobOf returns the name of a job without the number of its part, so that test (1/4) and test (2/4) are the same job.
+func JobOf(name string) string {
+	if short := part.ReplaceAllString(name, ""); short != "" {
+		return short
+	}
+	return name
+}
+
+// vmOf returns the VM of a runner, whose name it begins with.
+func vmOf(runner string) string {
+	if i := strings.LastIndexByte(runner, '-'); i > 0 {
+		return runner[:i]
+	}
+	return runner
+}

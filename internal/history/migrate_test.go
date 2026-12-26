@@ -1,0 +1,116 @@
+package history_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/michalwy/runner-fleet/internal/history"
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+// run executes SQL in the database of a file.
+func run(t *testing.T, file, sql string) {
+	t.Helper()
+	at, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := pgx.Connect(t.Context(), strings.TrimSpace(string(at)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(context.WithoutCancel(t.Context())) }()
+	if _, err := c.Exec(t.Context(), sql); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// one saves a job on a VM and checks that the report has it.
+func one(t *testing.T, p *history.Postgres, before int) {
+	t.Helper()
+	vm := history.VM{Name: "example-2", Profile: "fleet", Machine: machine("google", "slow-8"), Slots: 2, Price: 1, Created: now.Add(-3 * time.Hour), Seen: now}
+	job := status.Job{Name: "new", Repository: "example/app", Profile: "fleet", Runner: "example-2-ab", Result: "succeeded", Ended: now.Add(-time.Hour), Ran: time.Hour}
+	if err := p.Save(t.Context(), []status.Job{job}, []history.VM{vm}); err != nil {
+		t.Fatal(err)
+	}
+	if r := report(t, p, month()); r.Now.Jobs != before+1 {
+		t.Errorf("%d jobs, want %d", r.Now.Jobs, before+1)
+	}
+}
+
+// Whatever an earlier version has saved is there after an update. A new step needs a file with the data of the one before it.
+func TestEarlierTables(t *testing.T) {
+	for n := 1; n <= history.Steps(); n++ {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			data, err := os.ReadFile(fmt.Sprintf("testdata/%04d.sql", n))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := database(t)
+			p := open(t, "example", file)
+			if err := p.MigrateTo(t.Context(), n); err != nil {
+				t.Fatal(err)
+			}
+			run(t, file, string(data))
+			for range 2 { // the second time there is nothing to do
+				if err := p.Migrate(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := report(t, p, month())
+			if r.Now.Jobs != 2 || r.Now.Failed != 1 || r.Now.Priced != 1 || len(r.Last) != 2 || r.Last[0].Name != "test (1/2)" || r.Last[0].Machine != "slow-8" {
+				t.Errorf("%+v", r)
+			}
+			near(t, "cost", r.Now.Cost, 0.5)
+			one(t, p, 2)
+		})
+	}
+}
+
+// Somebody goes back to this version, or it still runs during an update.
+func TestLaterTables(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	if err := p.MigrateTo(t.Context(), history.Steps(), "ALTER TABLE jobs ADD COLUMN later text; CREATE TABLE later (a text)", "CREATE INDEX later_a ON later (a)"); err != nil {
+		t.Fatal(err)
+	}
+	old := open(t, "example", file)
+	if err := old.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	one(t, old, 0)
+}
+
+func TestBrokenStep(t *testing.T) {
+	p := open(t, "example", database(t))
+	if err := p.MigrateTo(t.Context(), history.Steps(), "CREATE TABLE half (a text); SELECT * FROM missing"); err == nil {
+		t.Fatal("a broken step should fail")
+	}
+	one(t, p, 0) // those before it are done
+	// Nothing of the broken one stays, so a corrected one works.
+	if err := p.MigrateTo(t.Context(), history.Steps(), "CREATE TABLE half (a text)"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestMigrateTogether(t *testing.T) {
+	file := database(t)
+	// Without the lock the second one would fail, because the table is there already.
+	const slow = "CREATE TABLE once (a text); SELECT pg_sleep(0.2)"
+	fails := make(chan error)
+	for range 4 {
+		p := open(t, "example", file)
+		go func() { fails <- p.MigrateTo(t.Context(), history.Steps(), slow) }()
+	}
+	for range 4 {
+		if err := <-fails; err != nil {
+			t.Error(err)
+		}
+	}
+}

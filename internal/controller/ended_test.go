@@ -43,6 +43,12 @@ func TestEndedJobsAfterARestart(t *testing.T) {
 			t.Errorf("before: %+v", before.Ended)
 		}
 
+		for _, j := range before.Ended {
+			if j.Workflow != "CI" {
+				t.Errorf("before: the workflow of %s is %q", j.Name, j.Workflow)
+			}
+		}
+
 		// One job ends while nobody listens, and one afterwards.
 		f.world.GitHub.Queue("alone", "fleet", 5*time.Minute)
 		f.world.GitHub.Queue("later", "fleet", 30*time.Minute)

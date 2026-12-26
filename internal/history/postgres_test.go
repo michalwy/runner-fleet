@@ -1,0 +1,234 @@
+package history_test
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/michalwy/runner-fleet/internal/history"
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+// now is in the middle of a day.
+var now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// database returns the file with the address of an empty part of the database in RUNNER_FLEET_TEST_POSTGRES.
+func database(t *testing.T) string {
+	at := os.Getenv("RUNNER_FLEET_TEST_POSTGRES")
+	if at == "" {
+		t.Skip("needs RUNNER_FLEET_TEST_POSTGRES=postgresql://user:password@host/database")
+	}
+	c, err := pgx.Connect(t.Context(), at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("test_%d", time.Now().UnixNano())
+	if _, err := c.Exec(t.Context(), "CREATE SCHEMA "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = c.Exec(context.WithoutCancel(t.Context()), "DROP SCHEMA "+name+" CASCADE")
+		_ = c.Close(context.WithoutCancel(t.Context()))
+	})
+	u, err := url.Parse(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("search_path", name)
+	u.RawQuery = q.Encode()
+	file := filepath.Join(t.TempDir(), "url")
+	if err := os.WriteFile(file, []byte(u.String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func open(t *testing.T, fleet, file string) *history.Postgres {
+	p, err := history.OpenPostgres(t.Context(), fleet, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	return p
+}
+
+func migrate(t *testing.T, p *history.Postgres) {
+	if err := p.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func machine(cloud, kind string) status.Machine {
+	return status.Machine{Cloud: cloud, Type: kind, Zone: "europe-west1-b", Spot: true}
+}
+
+func month() history.Query {
+	return history.Query{From: now.Add(-12*time.Hour - 29*24*time.Hour), To: now, Step: 24 * time.Hour, By: history.ByJob}
+}
+
+// fill saves the jobs of two months. On the fast machine everything takes half as long, and the second job became slower by a half.
+func fill(t *testing.T, p *history.Postgres) {
+	var vms []history.VM
+	var jobs []status.Job
+	for day := range 60 {
+		for i, kind := range []string{"slow-8", "fast-8"} {
+			name := fmt.Sprintf("example-%06x%02x", day, i)
+			at := now.Add(-time.Duration(day)*24*time.Hour - 2*time.Hour)
+			vms = append(vms, history.VM{
+				Name: name, Profile: "fleet", Machine: machine([]string{"google", "aws"}[i], kind), Slots: 4, Price: 0.4, JobTime: []float64{1, 0.7}[i], Created: at, Seen: at.Add(time.Hour),
+			})
+			for part := range 4 {
+				if day >= 30 && i == 1 && part > 0 {
+					continue // the fast machine is rare at first
+				}
+				ran := time.Duration(20/(i+1)) * time.Minute
+				job := status.Job{
+					Name: fmt.Sprintf("test (%d/4)", part+1), Workflow: "CI", Repository: "example/app", Profile: "fleet", Runner: fmt.Sprintf("%s-%04x", name, part),
+					URL: "https://github.com/example/app/actions/runs/1", Result: "succeeded", Ended: at.Add(ran), Waited: time.Duration(10*(part+1)) * time.Second, Ran: ran,
+				}
+				jobs = append(jobs, job)
+				job.Name, job.Repository, job.Runner = "e2e", "example/shop", fmt.Sprintf("%s-1%03x", name, part)
+				if day < 30 {
+					job.Ran = job.Ran * 3 / 2
+				}
+				if part == 0 && day == 3 && i == 0 {
+					job.Result, job.Lost = "failed", true
+				}
+				jobs = append(jobs, job)
+			}
+		}
+	}
+	if err := p.Save(t.Context(), jobs, vms); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func near(t *testing.T, what string, got, want float64) {
+	t.Helper()
+	if math.Abs(got-want) > 1e-6*max(1, math.Abs(want)) {
+		t.Errorf("%s: %g, want %g", what, got, want)
+	}
+}
+
+func report(t *testing.T, p *history.Postgres, q history.Query) *history.Report {
+	t.Helper()
+	r, err := p.Report(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestReport(t *testing.T) {
+	p := open(t, "example", database(t))
+	if r := report(t, p, month()); r.Now.Jobs != 0 || !r.Since.IsZero() || len(r.Groups) != 0 {
+		t.Errorf("an empty database: %+v", r)
+	}
+	migrate(t, p)
+	fill(t, p)
+	r := report(t, p, month())
+	if r.Now.Jobs != 30*16 || r.Now.Failed != 1 || r.Now.Lost != 1 || r.Now.Priced != 30*16 || r.Before.Jobs != 29*10 || len(r.Steps) != 30 || len(r.Last) != 50 {
+		t.Errorf("%+v before: %+v; %d steps, %d jobs", r.Now, r.Before, len(r.Steps), len(r.Last))
+	}
+	near(t, "wait", r.Now.Waited, 25)
+	// 4 slots for 0.4 USD: 0.1 USD for each hour. In a day 4 x (20 + 10) and 4 x (30 + 15) minutes.
+	near(t, "cost", r.Now.Cost, 30*0.1*300/60)
+	near(t, "VMs", r.VMCost, 30*2*0.4)
+	near(t, "idle", r.Idle(), 30*(0.8-0.5))
+	near(t, "change", r.Change, math.Pow(1.5, 239.0/479)) // of 480 one failed, which counts for no time
+	if len(r.Groups) != 2 {
+		t.Fatalf("groups: %+v", r.Groups)
+	}
+	for _, g := range r.Groups {
+		want := map[string]float64{"test": 1, "e2e": 1.5}[g.Name]
+		near(t, "change of "+g.Name, g.Change, want) // although the fast machine has more of the jobs now
+		if len(g.Trend) != 30 || g.Trend[29] == 0 || g.Workflow != "CI" {
+			t.Errorf("%+v", g)
+		}
+	}
+	if r.Last[0].Machine == "" || r.Last[0].Cost == 0 || r.Last[0].Ended.Before(r.Last[1].Ended) {
+		t.Errorf("the last job: %+v", r.Last[0])
+	}
+	if !reflect.DeepEqual(r.Repositories, []string{"example/app", "example/shop"}) || !reflect.DeepEqual(r.MachineTypes, []string{"fast-8", "slow-8"}) || len(r.Jobs) != 2 {
+		t.Errorf("choices: %v, %v, %v", r.Repositories, r.MachineTypes, r.Jobs)
+	}
+
+	q := month()
+	q.By = history.ByMachine
+	for _, g := range report(t, p, q).Groups {
+		near(t, "measured time of "+g.Machine, g.Measured, map[string]float64{"slow-8": 1.4, "fast-8": 0.7}[g.Machine]) // twice as long
+		near(t, "configured time of "+g.Machine, g.JobTime, map[string]float64{"slow-8": 1, "fast-8": 0.7}[g.Machine])
+	}
+	q.By, q.Repository = history.ByRepository, "example/shop"
+	if r := report(t, p, q); len(r.Groups) != 1 || r.Now.Jobs != 240 || len(r.Repositories) != 2 || len(r.Jobs) != 1 || r.VMCost != 0 {
+		t.Errorf("one repository: %+v", r.Now)
+	}
+	q = month()
+	q.Result = history.Lost
+	if r := report(t, p, q); r.Now.Jobs != 1 || !r.Last[0].Lost {
+		t.Errorf("lost: %+v", r.Now)
+	}
+	q = month()
+	q.Job, q.Cloud = history.JobID{Repository: "example/app", Workflow: "CI", Name: "test"}, "aws"
+	if r := report(t, p, q); r.Now.Jobs != 120 || len(r.Machines) != 1 || len(r.Slowest) != 50 || r.Slowest[0].Ran != 10*time.Minute {
+		t.Errorf("one job at one cloud: %+v", r.Now)
+	}
+}
+
+// What a new controller does not know does not replace what the one before knew, and fleets do not see each other.
+func TestSaveAgain(t *testing.T) {
+	file := database(t)
+	p, other := open(t, "example", file), open(t, "other", file)
+	migrate(t, p)
+	vm := history.VM{Name: "example-1", Profile: "fleet", Variant: "cheap", Machine: machine("google", "slow-8"), Slots: 2, Price: 1, JobTime: 1, Created: now.Add(-3 * time.Hour), Seen: now.Add(-2 * time.Hour)}
+	job := status.Job{Name: "test", Repository: "example/app", Profile: "fleet", Runner: "example-1-ab", Result: "failed", Ended: now.Add(-time.Hour), Waited: time.Minute, Ran: time.Hour, Lost: true}
+	if err := p.Save(t.Context(), []status.Job{job}, []history.VM{vm}); err != nil {
+		t.Fatal(err)
+	}
+	vm.Variant, vm.Price, vm.JobTime, vm.Seen = "", 0, 0, now
+	job.Waited, job.Lost, job.Workflow = 0, false, "CI"
+	for range 2 {
+		if err := p.Save(t.Context(), []status.Job{job}, []history.VM{vm}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := month()
+	r := report(t, p, q)
+	if r.Now.Jobs != 1 || r.Now.Lost != 1 || r.Now.Waited != 60 || r.Now.Cost != 0.5 || r.VMCost != 3 || r.Last[0].Workflow != "CI" {
+		t.Errorf("%+v, VMs %v", r.Now, r.VMCost)
+	}
+	if r := report(t, other, q); r.Now.Jobs != 0 || r.VMCost != 0 {
+		t.Errorf("the other fleet has %+v", r.Now)
+	}
+	if err := p.Forget(t.Context(), now.Add(-30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if r := report(t, p, q); r.Now.Jobs != 0 || r.VMCost != 3 {
+		t.Errorf("after the end of its time: %+v, VMs %v", r.Now, r.VMCost)
+	}
+}
+
+func TestNoDatabase(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "url")
+	for _, bad := range []string{"", "a-secret", "postgresql://me:a-secret@[host/x", "postgresql://me:a-secret@host:port/x"} {
+		_ = os.WriteFile(file, []byte(bad), 0o600)
+		if _, err := history.OpenPostgres(t.Context(), "example", file); err == nil || strings.Contains(err.Error(), "a-secret") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	_ = os.WriteFile(file, []byte("postgresql://me:a-secret@127.0.0.1:1/x"), 0o600)
+	p := open(t, "example", file) // the fleet starts all the same
+	if err := p.Migrate(t.Context()); err == nil || strings.Contains(err.Error(), "a-secret") {
+		t.Error(err)
+	}
+}
