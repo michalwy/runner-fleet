@@ -224,6 +224,15 @@ What the trial showed, and what follows from it:
   complete orders, with a number that is never used twice, because a call that broke off may still have arrived.
 - One value can have 256 KB in each direction, exactly as documented. That is far more than the configurations of one VM need.
 
+**What the agent does with it:**
+
+- It starts every runner that is new in the orders, once, and removes every runner that is not in them any more. A container stays
+  until then, also when its job is done. So an agent that restarts finds everything it needs in Docker.
+- It learns from the output of the runner (`Running job:`) that a job has started.
+- Three runners in a row that end without a job make the VM *broken*: it gets no new runner, and goes when its jobs are done.
+- For its 30 minutes without a sign (section 4) every change of the orders counts as a sign. The controller sends the same orders
+  again when there was nothing to say for 10 minutes.
+
 This belongs to the provider, so the core sees only this:
 
 ```go
@@ -250,7 +259,8 @@ second provider.
 - **Each job has its own container and its own Docker daemon** under [Sysbox](https://github.com/nestybox/sysbox): root in the
   job is an ordinary user on the VM. No privileged container, no Docker socket of the VM.
 - **Jobs reach the internet only:** not the VM, not other jobs, not private networks, **not the metadata server**, where the
-  one-job configurations of their neighbours are.
+  one-job configurations of their neighbours are. The agent sets up this firewall before it starts the first runner. *To verify:*
+  no test proves it yet, so do not rely on it before milestone 2.
 - **What stays:** one kernel for all jobs of a VM, and VMs are reused. A kernel exploit in one job can reach the jobs beside it and
   after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job. Jobs with
   production keys should run in such a profile or elsewhere.
