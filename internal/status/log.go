@@ -45,7 +45,9 @@ func NewLog(next slog.Handler) *Log {
 }
 
 // Enabled is part of slog.Handler.
-func (l *Log) Enabled(ctx context.Context, level slog.Level) bool { return l.next.Enabled(ctx, level) }
+func (l *Log) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= slog.LevelInfo || l.next.Enabled(ctx, level)
+}
 
 // Handle is part of slog.Handler.
 func (l *Log) Handle(ctx context.Context, r slog.Record) error {
@@ -68,6 +70,9 @@ func (l *Log) Handle(ctx context.Context, r slog.Record) error {
 		s.errors[r.Message]++
 	}
 	s.mu.Unlock()
+	if !l.next.Enabled(ctx, r.Level) {
+		return nil
+	}
 	return l.next.Handle(ctx, r)
 }
 

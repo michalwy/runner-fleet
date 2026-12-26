@@ -33,9 +33,9 @@ type fleet struct {
 	log      *slog.Logger
 
 	mu       sync.Mutex
-	status   func() status.Fleet // of the last controller
-	noBoot   func() bool         // the agent of a new VM never starts
-	badStart func() bool         // a container ends at once
+	last     *controller.Controller
+	noBoot   func() bool // the agent of a new VM never starts
+	badStart func() bool // a container ends at once
 }
 
 func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet {
@@ -97,7 +97,7 @@ func (f *fleet) run(ctx context.Context) error {
 				}, w.URL+"/compute/v1", w.Client, w.Tokens())
 				c := controller.New(f.settings, provider, repo, set, f.log)
 				f.mu.Lock()
-				f.status = c.Status
+				f.last = c
 				f.mu.Unlock()
 				err = c.Run(ctx)
 			}
@@ -108,6 +108,12 @@ func (f *fleet) run(ctx context.Context) error {
 		time.Sleep(5 * time.Second)
 	}
 	return err
+}
+
+func (f *fleet) status() status.Fleet {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.last.Status()
 }
 
 func (f *fleet) queue(n int, d time.Duration) {

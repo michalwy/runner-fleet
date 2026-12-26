@@ -53,6 +53,17 @@ func (t *Totals) Finish(result string) {
 	t.Finished[result]++
 }
 
+// Succeeded counts the jobs with that result.
+func (t Totals) Succeeded() int { return t.Finished["succeeded"] }
+
+// Others counts the jobs with any other result.
+func (t Totals) Others() (n int) {
+	for _, m := range t.Finished {
+		n += m
+	}
+	return n - t.Succeeded()
+}
+
 // WaitLimits are the upper limits of the counts in Waits, in seconds. There is one more count, for everything above.
 var WaitLimits = [...]float64{15, 30, 60, 120, 300, 600, 1800, 3600, 14400}
 
@@ -117,6 +128,16 @@ type VM struct {
 	Runners   []Runner  `json:"runners"`
 }
 
+// Busy counts the runners with a job.
+func (v VM) Busy() (n int) {
+	for _, r := range v.Runners {
+		if r.Busy {
+			n++
+		}
+	}
+	return n
+}
+
 // The states of a VM.
 const (
 	Starting = "starting"
@@ -139,7 +160,7 @@ type Runner struct {
 }
 
 // Obstacles says what keeps jobs waiting now, in words for people. It is empty if no job waits.
-func (f *Fleet) Obstacles() []string {
+func (f Fleet) Obstacles() []string {
 	var all []string
 	say := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
 	waiting := map[string]int{} // by profile
