@@ -24,6 +24,7 @@ import (
 const (
 	decideEvery  = 15 * time.Second
 	listEvery    = 30 * time.Second
+	listSoon     = 10 * time.Second // while a VM is being deleted
 	privateEvery = time.Hour
 	// jobTime is how long a job may run by GitHub's default. The cloud deletes a VM that is older than its maximum age by this.
 	jobTime = 6 * time.Hour
@@ -244,7 +245,13 @@ func (c *Controller) work(ctx context.Context) error {
 	case <-c.active:
 	}
 	c.workers.Go(func() {
-		every(ctx, listEvery, func() {
+		var last time.Time
+		every(ctx, listSoon, func() {
+			now := time.Now()
+			if now.Sub(last) < listEvery-listSoon/2 && !c.deletes(now) {
+				return
+			}
+			last = now
 			if err := c.list(ctx); err != nil && ctx.Err() == nil {
 				c.log.Error("the cloud does not say which VMs exist", "error", err)
 			}
@@ -572,7 +579,12 @@ func (c *Controller) decide(ctx context.Context) {
 		if a.Failed {
 			c.block(v.candidate, a.Reason)
 		}
-		v.before, v.phase = v.phase, policy.Deleting
+		why := a.Reason
+		if v.phase == policy.Broken {
+			why = v.why // it says more
+		}
+		v.before = v.phase
+		v.turn(policy.Deleting, why)
 		v.wake()
 	}
 	for i, q := range c.queues {
@@ -686,6 +698,19 @@ func random(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// deletes says whether a VM was ordered to be deleted a short time ago, so that it is worth asking more often whether it is gone. It
+// counts for the limits until then.
+func (c *Controller) deletes(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, v := range c.vms {
+		if v.phase == policy.Deleting && now.Sub(v.deleted) < deleteAgain {
+			return true
+		}
+	}
+	return false
+}
+
 // list compares the cloud's list with what the controller knows.
 func (c *Controller) list(ctx context.Context) error {
 	began := time.Now()
@@ -718,7 +743,8 @@ func (c *Controller) list(ctx context.Context) error {
 		if found.Stopped && !v.guarded {
 			c.log.Warn("the VM has stopped", "vm", v.Name)
 			c.lose(v)
-			v.phase, v.guarded = policy.Deleting, true
+			v.turn(policy.Deleting, "it has stopped")
+			v.guarded = true
 			v.wake()
 		}
 		c.mu.Unlock()

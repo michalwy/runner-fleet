@@ -1,0 +1,122 @@
+package web_test
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
+)
+
+// full is a fleet at its limit: three repositories, eight VMs, a day of history and a long log.
+func full() (status.Fleet, *status.Log) {
+	f := busyDay(26)
+	spot := status.Machine{Type: "n4d-standard-8", Zone: "europe-west1-b", Spot: true}
+	other := status.Machine{Type: "e2-standard-8", Zone: "europe-west1-c", Spot: true}
+	f.MaxVMs, f.MaxVMHours, f.VMHours = 8, 40, 31.4
+	f.Profiles = []status.Profile{{
+		Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, Active: "cheap", Default: "cheap",
+		Variants: []status.Variant{
+			{Name: "cheap", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 27.1, Candidates: []status.Candidate{
+				{Machine: other}, {Machine: spot, AloneUntil: now.Add(4 * time.Minute), Reason: "ZONE_RESOURCE_POOL_EXHAUSTED"},
+				{Machine: status.Machine{Type: "e2-standard-8", Zone: "europe-west1-d"}},
+			}},
+			{Name: "fast", Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30, VMHours: 4.3, Candidates: []status.Candidate{
+				{Machine: spot}, {Machine: status.Machine{Type: "n4d-standard-8", Zone: "europe-west1-c"}},
+			}},
+		},
+	}}
+	f.Queues = nil
+	for i, name := range []string{"example/app", "example/shop-frontend", "example/release-tools"} {
+		f.Queues = append(f.Queues, status.Queue{
+			Repository: name, Profile: "fleet", Listening: true, Waiting: []int{5, 2, 0}[i], Running: []int{13, 7, 2}[i], Answered: now,
+			Totals: status.Totals{Finished: map[string]int{"succeeded": 212 / (i + 1), "failed": 9 - 3*i, "canceled": 4}, Lost: 1 - min(i, 1)},
+		})
+	}
+	jobs := []string{
+		"test (1/4)", "test (2/4)", "test (3/4)", "test (4/4)", "lint", "build / image (linux/amd64)", "e2e / checkout with a saved card (chromium)",
+		"e2e / checkout with a saved card (firefox)", "typecheck", "unit tests", "migrations", "",
+	}
+	log := status.NewLog(slog.DiscardHandler)
+	l := slog.New(log)
+	f.VMs = nil
+	n := 0
+	for i := range 8 {
+		v := status.VM{
+			Name: fmt.Sprintf("example-fleet-%06x", 0x3fa9c1+i*0x1b7d3), Profile: "fleet", Variant: "cheap", Machine: other, State: status.Ready, Slots: 4,
+			Created: now.Add(-time.Duration(190-24*i) * time.Minute),
+		}
+		busy := []int{4, 4, 4, 4, 3, 3, 0, 0}[i]
+		switch i {
+		case 0:
+			v.Variant, v.Machine, v.Drained = "fast", spot, "variant cheap is active"
+		case 6:
+			v.State, v.Reason, v.Since, v.Ordered = status.Deleting, "no job for 5m0s", now.Add(-40*time.Second), true
+		case 7:
+			v.State, v.Created = status.Starting, now.Add(-25*time.Second)
+		case 5:
+			v.State, v.Reason, v.Since = status.Broken, "the cloud takes it back", now.Add(-12*time.Second)
+		}
+		l.Info("create VM", "vm", v.Name, "profile", v.Profile, "variant", v.Variant, "type", v.Type, "zone", v.Zone, "spot", v.Spot, "reason", "5 jobs without a runner, 0 free slots")
+		l.Info("VM ready", "vm", v.Name, "after", "41s")
+		for j := range busy {
+			repo := f.Queues[[]int{0, 0, 1, 0, 1, 0, 2}[n%7]].Repository
+			r := status.Runner{
+				Name: fmt.Sprintf("%s-%d", v.Name, j+1), Repository: repo, Started: now.Add(-time.Duration(1+n) * time.Minute), Busy: true,
+				Job: jobs[n%len(jobs)], URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, 1000+n),
+			}
+			l.Info("start runner", "vm", v.Name, "repository", repo, "runner", r.Name, "reason", "a job waits")
+			l.Info("job started", "vm", v.Name, "repository", repo, "runner", r.Name)
+			v.Runners = append(v.Runners, r)
+			n++
+		}
+		if i == 4 {
+			v.Runners = append(v.Runners, status.Runner{Name: v.Name + "-4", Repository: "example/app", Started: now.Add(-20 * time.Second)})
+		}
+		f.VMs = append(f.VMs, v)
+	}
+	l.Warn("this kind of VM is left alone", "profile", "fleet", "variant", "cheap", "type", spot.Type, "zone", spot.Zone, "spot", true, "for", "5m0s", "reason", "ZONE_RESOURCE_POOL_EXHAUSTED")
+	l.Info("job finished", "repository", "example/app", "runner", f.VMs[2].Name+"-4", "job", "test (2/4)", "result", "succeeded")
+	return f, log
+}
+
+func TestFullPage(t *testing.T) {
+	f, log := full()
+	h := web.New(func() status.Fleet { return f }, log, "test")
+	code, page := get(t, h, "/")
+	if code != 200 {
+		t.Fatalf("status %d: %s", code, page)
+	}
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		_ = os.WriteFile(dir+"/full.html", []byte(page), 0o600)
+	}
+	if n := strings.Count(page, "/actions/runs/"); n != 22 {
+		t.Errorf("%d links to runs, want one for each of the 22 jobs", n)
+	}
+	for _, want := range []string{
+		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
+		`<small title="example/shop-frontend">shop-frontend</small>`, "212 succeeded, 13 other",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "Warnings and errors before") || strings.Count(page, "<td>create VM") != 2 {
+		t.Error("the page has more of the log than the last lines")
+	}
+	if code, all := get(t, h, "/log"); code != 200 || strings.Count(all, "<td>create VM") != 8 {
+		t.Errorf("status %d, %d VMs in the whole log", code, strings.Count(all, "<td>create VM"))
+	}
+
+	// An error stays on the page when other lines come after it.
+	for range 20 {
+		slog.New(log).Info("VM ready", "vm", "example-1a")
+	}
+	if _, page := get(t, h, "/"); !strings.Contains(page, "Warnings and errors before") || !strings.Contains(page, "this kind of VM is left alone") {
+		t.Error("the page lacks the last warning")
+	}
+}

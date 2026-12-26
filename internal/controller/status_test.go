@@ -65,3 +65,30 @@ func TestStatus(t *testing.T) {
 		}
 	})
 }
+
+// A VM that goes says why, and is gone from the status soon after the cloud has deleted it.
+func TestDeletingVM(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.start()
+		f.queue(1, time.Minute)
+		var going []status.VM
+		for range 15 * 60 {
+			time.Sleep(time.Second)
+			for _, v := range f.status().VMs {
+				if v.State == status.Deleting {
+					going = append(going, v)
+				} else if v.Reason != "" || !v.Since.IsZero() {
+					t.Fatalf("a VM that stays: %+v", v)
+				}
+			}
+		}
+		// Google needs 45 seconds.
+		if n := len(going); n < 45 || n > 60 {
+			t.Fatalf("shown for %d seconds", n)
+		}
+		if v := going[len(going)-1]; v.Reason != "no job for 5m0s" || !v.Ordered || time.Since(v.Since) < time.Minute {
+			t.Errorf("%+v", v)
+		}
+	})
+}

@@ -46,6 +46,9 @@ func (c *Controller) status(now time.Time) status.Fleet {
 			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Drained: drained[name],
 			Created: v.created, IdleSince: v.idleSince, Slots: v.slots,
 		}
+		if v.phase == policy.Deleting || v.phase == policy.Broken {
+			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()
+		}
 		for _, r := range v.runners {
 			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.job.Name}
 			if r.job.Run != 0 {

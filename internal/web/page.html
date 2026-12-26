@@ -7,7 +7,7 @@
 <title>{{.Name}} · runner-fleet</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="full">
 <header>
   <h1>{{.Name}}</h1>
   {{if .Active}}<p class="good">● Working</p>{{else}}<p class="bad">▲ Decides nothing now</p>{{end}}
@@ -20,14 +20,68 @@
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
   <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small></p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
+  {{range .Profiles}}{{if .Default}}
+  <div><h2>Active for {{.Name}}</h2><p>{{.Active}} <small>{{if not .Until.IsZero}}for {{$.Left .Until}} more {{end}}{{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</small></p></div>
+  {{end}}{{end}}
 </section>
 
+<div class="now">
+<div>
 {{with .Obstacles}}
 <section>
   <h2>What keeps jobs waiting</h2>
   <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
 </section>
 {{end}}
+<section>
+  <h2>Repositories</h2>
+  <table>
+    <thead><tr><th>Repository</th><th class="n">Waiting</th><th class="n">Running</th></tr></thead>
+    <tbody>
+    {{range .Queues}}
+    <tr>
+      <td>{{.Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
+        {{- if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}</td>
+      <td class="n big">{{.Waiting}}</td><td class="n big">{{.Running}}</td>
+    </tr>
+    <tr class="more"><td colspan="3"><small>{{.Totals.Succeeded}} succeeded, {{.Totals.Others}} other, {{if .Totals.Lost}}<span class="bad">{{.Totals.Lost}} lost</span>{{else}}0 lost{{end}}</small></td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="quiet">Jobs that ended, since the controller started. Other: failed or cancelled.</p>
+</section>
+</div>
+
+<section>
+  <h2>VMs</h2>
+  {{if .VMs}}
+  <div class="vms">
+    {{range .Oldest}}
+    <article>
+      <h3>{{.Name}} <span>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{if or .Busy (eq .State "ready")}}, {{.Busy}} of {{.Slots}}{{end}}</span></h3>
+      <p class="quiet">{{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{if gt (len $.Profiles) 1}}{{.Profile}}, {{end}}{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
+      <ul>
+        {{- range .Runners}}
+        {{- if .Busy}}
+        <li><span title="{{or .Job "a job"}}">{{if .URL}}<a href="{{.URL}}">{{or .Job "a job"}}</a>{{else}}{{or .Job "a job"}}{{end}}</span> <small title="{{.Repository}}">{{$.Short .Repository}}</small></li>
+        {{- else}}
+        <li class="quiet">a runner waits for a job, for {{$.Ago .Started}}</li>
+        {{- end}}{{end}}
+        {{- range .Free}}
+        <li class="quiet">free</li>
+        {{- end}}
+      </ul>
+      {{if eq .State "deleting"}}<p>Deleting for {{$.Ago .Since}}{{with .Reason}}: {{plain .}}{{end}}. <span class="quiet">
+        {{- if .Ordered}}It stays here until the cloud confirms that it is gone.{{else}}GitHub is asked first whether it still has a job.{{end}}</span></p>
+      {{else if eq .State "broken"}}<p>Broken for {{$.Ago .Since}}{{with .Reason}}: {{plain .}}{{end}}. <span class="quiet">It gets no new job.</span></p>
+      {{else}}{{with .Drained}}<p class="quiet">Gets no new job: {{.}}</p>{{end}}{{end}}
+      {{if and (eq .State "ready") (not .IdleSince.IsZero)}}<p class="quiet">No job for {{$.Ago .IdleSince}}</p>{{end}}
+    </article>
+    {{end}}
+  </div>
+  {{else}}<p class="quiet">None. The next job creates one.</p>{{end}}
+</section>
+</div>
 
 {{if .History}}
 <section>
@@ -41,73 +95,41 @@
 {{end}}
 
 <section>
-  <h2>VMs</h2>
-  {{if .VMs}}
-  <div class="wide"><table>
-    <thead><tr><th>VM</th><th>State</th><th>Machine</th><th>Age</th><th>Jobs</th></tr></thead>
-    <tbody>
-    {{range .VMs}}
-    <tr>
-      <td>{{.Name}}<br><small>{{.Profile}}{{with .Variant}}, {{.}}{{end}}</small></td>
-      <td>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{with .Drained}}<br><small>gets no new job: {{.}}</small>{{end}}{{if and (eq .State "ready") (not .IdleSince.IsZero)}}<br><small>no job for {{$.Ago .IdleSince}}</small>{{end}}</td>
-      <td>{{.Type}}{{if .Spot}} Spot{{end}}<br><small>{{.Zone}}</small></td>
-      <td>{{$.Ago .Created}}</td>
-      <td>{{.Busy}} of {{.Slots}} slots
-        {{- range .Runners}}<br>
-        {{- if .Busy}}{{if .URL}}<a href="{{.URL}}">{{or .Job "a job"}}</a>{{else}}{{or .Job "a job"}}{{end}} <small>{{.Repository}}</small>
-        {{- else}}<small>a runner waits for a job, for {{$.Ago .Started}}</small>{{end}}
-        {{- end}}</td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table></div>
-  {{else}}<p class="quiet">None. The next job creates one.</p>{{end}}
-</section>
-
-<section>
-  <h2>Queues</h2>
-  <div class="wide"><table>
-    <thead><tr><th>Repository</th><th>Label</th><th class="n">Waiting</th><th class="n">Running</th><th class="n">Succeeded</th><th class="n">Other ends</th><th class="n">Lost</th></tr></thead>
-    <tbody>
-    {{range .Queues}}
-    <tr>
-      <td>{{.Repository}}{{if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}</td>
-      <td><code>{{.Profile}}</code></td>
-      <td class="n">{{.Waiting}}</td><td class="n">{{.Running}}</td>
-      <td class="n">{{.Totals.Succeeded}}</td><td class="n">{{.Totals.Others}}</td><td class="n">{{.Totals.Lost}}</td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table></div>
-  <p class="quiet">Ended and lost jobs are counted since the controller started.</p>
+  <h2>Last decisions and news</h2>
+  {{template "log" .Log}}
+  {{with .Trouble}}
+  <h3>Warnings and errors before that</h3>
+  {{template "log" .}}
+  {{end}}
+  <p class="quiet"><a href="log">More of them</a></p>
 </section>
 
 <section>
   <h2>Profiles</h2>
   {{range .Profiles}}
   <h3>{{.Name}}</h3>
-  <p>A VM goes after {{span .IdleTimeout}} without a job, and gets no new one after {{span .MaxAge}}.</p>
+  <p>A VM goes after {{span .IdleTimeout}} without a job, and gets no new one after {{span .MaxAge}}.
+    {{if .Default}}Active: <b>{{.Active}}</b>{{if not .Until.IsZero}} until {{day .Until}}, for {{$.Left .Until}} more. Then {{.Default}} again{{end}}.{{end}}</p>
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
-  {{if .Default}}
-  <p>Active: <b>{{.Active}}</b>{{if not .Until.IsZero}} until {{day .Until}}, for {{$.Left .Until}} more. Then {{.Default}} again{{end}}.
-    {{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</p>
-  {{range .Variants}}<h4>{{.Name}} <small>{{hours .VMHours}} VM hours in 24 hours</small></h4>{{template "machines" .}}{{end}}
-  {{else}}{{range .Variants}}{{template "machines" .}}{{end}}{{end}}
+  <div class="variants">
+  {{range .Variants}}<div>{{with .Name}}<h4>{{.}}</h4>{{end}}{{template "machines" .}}<small>{{hours .VMHours}} VM hours in 24 hours</small></div>{{end}}
+  </div>
   {{end}}
-</section>
-
-<section>
-  <h2>Last decisions and news</h2>
-  <div class="wide"><table class="log">
-    {{range .Log}}
-    <tr><td>{{clock .Time}}</td><td>{{if ne .Level "INFO"}}<span class="bad">▲ {{.Message}}</span>{{else}}{{.Message}}{{end}}</td>
-    <td>{{range .Details}}<span>{{.Key}}: {{.Value}}</span> {{end}}</td></tr>
-    {{end}}
-  </table></div>
 </section>
 </main>
 </body>
 </html>
+{{define "log"}}
+<table class="log">
+  <thead><tr><th>Time in UTC</th><th>What</th><th>VM</th><th>Repository</th><th>Why, and the rest</th></tr></thead>
+  <tbody>
+  {{range .}}
+  <tr><td>{{.Time.UTC.Format "15:04:05"}}</td><td>{{if ne .Level "INFO"}}<span class="bad">▲ {{.Message}}</span>{{else}}{{.Message}}{{end}}</td>
+    <td>{{.VM}}</td><td>{{.Repository}}</td><td>{{plain .Reason}}{{range .Rest}} <span>{{.Key}}: {{.Value}}</span>{{end}}</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
 {{define "machines"}}
 <span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
 {{range $i, $c := .Candidates}}<br>{{inc $i}}. {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock $c.AloneUntil}}</span>{{end}}{{end}}</span>
