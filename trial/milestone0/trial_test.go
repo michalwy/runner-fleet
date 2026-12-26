@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestWholeTrial(t *testing.T) {
 	tr, github, google, log := testTrial(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	if err := tr.all(ctx); err != nil {
+	if err := tr.first(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.cleanup(ctx); err != nil {
@@ -77,10 +78,10 @@ func TestWholeTrial(t *testing.T) {
 		}
 	}
 	sizes := tr.rec.results["mailbox_sizes"].(fields)
-	if has(sizes["orders_262144_bytes"], "refused") || !has(sizes["orders_262145_bytes"], "refused") {
+	if has(sizes["orders_262144_bytes"], "refused") || !has(sizes["orders_262145_bytes"], "refused: ") {
 		t.Errorf("sizes of orders: %v", sizes)
 	}
-	if !has(sizes["report_262144_bytes"], "arrived") || !has(sizes["report_262145_bytes"], "refused") {
+	if sizes["report_262144_bytes"] != "arrived" || !has(sizes["report_262145_bytes"], "refused: 413") {
 		t.Errorf("sizes of reports: %v", sizes)
 	}
 	if c := tr.rec.results["capacity"].(fields); c["assigned_without_room"] != false || c["assigned_after_room_s"] == nil {
@@ -97,6 +98,30 @@ func TestWholeTrial(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "installation\"") || strings.Contains(log.String(), "PRIVATE KEY") {
 		t.Error("a secret is in the log")
+	}
+}
+
+func TestSecondRun(t *testing.T) {
+	tr, github, google, _ := testTrial(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	if err := errors.Join(tr.second(ctx), tr.cleanup(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	for _, way := range []string{"interrupted", "removed-by-client", "removed-by-rest"} {
+		r, _ := tr.rec.results[way].(fields)
+		if r["conclusion"] != "failure" || r["repeat"] != "accepted" || r["repeated_conclusion"] != "success" {
+			t.Errorf("%s: %v", way, r)
+		}
+	}
+	if s := tr.rec.results["mailbox_sizes"].(fields); s["report_262144_bytes"] != "arrived" {
+		t.Errorf("sizes: %v", s)
+	}
+	if r := tr.rec.results["reports"].(spread); r.Count != 3 || r.Min < 0 || r.Max > 1 {
+		t.Errorf("reports: %v", r)
+	}
+	if left := github.leftSets(); google.running() || google.created != 1 || len(left) > 0 {
+		t.Errorf("VM left: %v, created: %d, scale sets left: %v", google.running(), google.created, left)
 	}
 }
 
@@ -125,7 +150,7 @@ func TestVMHasTheAgreedLimits(t *testing.T) {
 func TestPublicRepositoryIsRefused(t *testing.T) {
 	tr, github, google, _ := testTrial(t)
 	github.private = false
-	if err := tr.all(t.Context()); err == nil || google.created != 0 {
+	if err := tr.first(t.Context()); err == nil || google.created != 0 {
 		t.Errorf("err %v, %d VMs", err, google.created)
 	}
 }
@@ -140,7 +165,7 @@ func TestInterruptedTrialLeavesNothing(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 		cancel()
 	}()
-	if err := tr.all(ctx); err == nil {
+	if err := tr.first(ctx); err == nil {
 		t.Error("an interrupted trial reports success")
 	}
 	if err := tr.cleanup(t.Context()); err != nil {

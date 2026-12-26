@@ -1,0 +1,15 @@
+# One job that loses its runner in the first attempt and passes in the next. Dispatched by the trial program.
+name: lost-one
+run-name: lost-one on ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label: { required: true, type: string }
+permissions: {}
+jobs:
+  one:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    steps:
+      - if: github.run_attempt == 1
+        run: sleep 3000

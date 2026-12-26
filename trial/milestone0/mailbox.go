@@ -26,12 +26,14 @@ const (
 
 // orders is everything the agent should know, always in full: the last one wins.
 type orders struct {
-	Seq        int               `json:"seq"`
-	Runners    map[string]string `json:"runners"` // name -> one-job configuration, a secret
-	Kill       []string          `json:"kill,omitempty"`
-	Release    bool              `json:"release,omitempty"`
-	ReportSize int               `json:"report_size,omitempty"`
-	Pad        string            `json:"pad,omitempty"`
+	Seq         int               `json:"seq"`
+	Runners     map[string]string `json:"runners"` // name -> one-job configuration, a secret
+	Kill        []string          `json:"kill,omitempty"`
+	Interrupt   []string          `json:"interrupt,omitempty"`
+	Release     bool              `json:"release,omitempty"`
+	ReportSize  int               `json:"report_size,omitempty"`
+	ReportAfter float64           `json:"report_after,omitempty"` // seconds
+	Pad         string            `json:"pad,omitempty"`
 }
 
 type report struct {
@@ -89,7 +91,8 @@ func (m *mailbox) send(ctx context.Context, change func(*orders)) (sending, erro
 	next := m.orders
 	next.Runners = maps.Clone(m.orders.Runners)
 	next.Kill = slices.Clone(m.orders.Kill)
-	next.Pad, next.ReportSize = "", 0
+	next.Interrupt = slices.Clone(m.orders.Interrupt)
+	next.Pad, next.ReportSize, next.ReportAfter = "", 0, 0
 	m.seq++
 	next.Seq = m.seq
 	change(&next)
@@ -184,6 +187,33 @@ func (t *trial) trialMailbox(ctx context.Context) error {
 		"round":           spreadOf(round),
 		"clocks_compared": "to_vm and from_vm use the clocks of two machines; round uses one",
 	})
+	return nil
+}
+
+// trialReports measures the way back alone. The agent writes its report only when the sending is over, because otherwise
+// the wait for Google's operation would count as delay of the report.
+func (t *trial) trialReports(ctx context.Context) error {
+	var fromVM []time.Duration
+	pause := t.scaled(12 * time.Second)
+	for range max(3, t.rounds/4) {
+		if _, err := t.mail.read(ctx, 5); err != nil {
+			return err
+		}
+		s, err := t.mail.send(ctx, func(o *orders) { o.ReportAfter = pause.Seconds() })
+		if err != nil {
+			return err
+		}
+		if err := sleep(ctx, time.Until(s.set.Add(pause+t.scaled(500*time.Millisecond)))); err != nil {
+			return err
+		}
+		r, err := t.mail.waitFor(ctx, t.scaled(400*time.Millisecond), func(r *report) bool { return r.Seq >= s.seq })
+		if err != nil {
+			return err
+		}
+		fromVM = append(fromVM, time.Since(unix(r.Written)))
+		t.rec.event("report-round", fields{"seq": s.seq, "from_vm_s": seconds(fromVM[len(fromVM)-1])})
+	}
+	t.rec.result("reports", spreadOf(fromVM))
 	return nil
 }
 

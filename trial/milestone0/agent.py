@@ -18,6 +18,7 @@ USER = os.environ.get("TRIAL_USER", "runner")
 lock = threading.Lock()
 state = {"seq": 0, "received": 0, "runners": {}}
 processes = {}
+interrupted = set()
 
 
 def request(path, method="GET", data=None):
@@ -64,6 +65,11 @@ def start(name, jit):
     threading.Thread(target=watch, daemon=True).start()
 
 
+def interrupt(name):
+    # A polite stop, as the agent would do it when the cloud takes the VM back.
+    os.killpg(processes[name].pid, signal.SIGINT)
+
+
 def kill(name):
     # Every process of the runner, at once and without a goodbye, as if the VM had gone.
     subprocess.run(["pkill", "-KILL", "-s", str(processes[name].pid)])
@@ -73,6 +79,10 @@ def apply(orders):
     for name, jit in orders.get("runners", {}).items():
         if name not in processes:
             start(name, jit)
+    for name in orders.get("interrupt", []):
+        if name in processes and name not in interrupted:
+            interrupted.add(name)
+            interrupt(name)
     for name in orders.get("kill", []):
         if name in processes and processes[name].poll() is None:
             kill(name)
@@ -106,9 +116,11 @@ def main():
             continue
         with lock:
             state["seq"], state["received"] = orders["seq"], received
+        time.sleep(orders.get("report_after", 0))
         report(orders.get("report_size", 0))
+        before = len(processes)
         apply(orders)
-        if orders.get("runners"):
+        if len(processes) > before:
             report()
 
 

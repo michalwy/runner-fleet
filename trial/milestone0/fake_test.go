@@ -158,7 +158,11 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 		var setting scaleset.RunnerScaleSetJitRunnerSetting
 		_ = json.NewDecoder(r.Body).Decode(&setting)
 		g.sets[int(number(r, "set"))].runners[setting.Name] = true
-		return 200, map[string]any{"encodedJITConfig": setting.Name}
+		return 200, map[string]any{"encodedJITConfig": setting.Name, "runner": map[string]any{"id": g.id()}}
+	})
+	answer("DELETE /_apis/distributedtask/pools/0/agents/{runner}", func(*http.Request) (int, any) { return 204, nil })
+	answer("DELETE "+repo+"/actions/runners/{runner}", func(*http.Request) (int, any) {
+		return 422, map[string]any{"message": "Runner is currently running a job and cannot be deleted."}
 	})
 	mux.HandleFunc("GET /queue/{set}", g.poll)
 	answer("DELETE /queue/{set}/{message}", func(r *http.Request) (int, any) {
@@ -211,7 +215,7 @@ func (g *fakeGitHub) dispatch(r *http.Request) (int, any) {
 		add("after-lost-1", "lost-1", "ok")
 		add("keeper", "", "keep")
 		add("real-failure", "", "fail")
-	} else if body.Inputs["seconds"] == "3000" {
+	} else if body.Inputs["seconds"] == "3000" || r.PathValue("file") == "lost-one.yml" {
 		add("one", "", "hold")
 	} else {
 		add("one", "", "ok")

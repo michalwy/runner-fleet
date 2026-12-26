@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -29,8 +30,8 @@ func main() {
 }
 
 func start() error {
-	if len(os.Args) != 2 || os.Args[1] != "run" && os.Args[1] != "cleanup" {
-		return errors.New("usage: milestone0 run|cleanup")
+	if len(os.Args) != 2 || !slices.Contains([]string{"first", "second", "cleanup"}, os.Args[1]) {
+		return errors.New("usage: milestone0 first|second|cleanup")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -38,10 +39,14 @@ func start() error {
 	if err != nil {
 		return err
 	}
-	if os.Args[1] == "run" {
+	if os.Args[1] != "cleanup" {
 		limited, cancel := context.WithTimeout(ctx, runLimit)
 		defer cancel()
-		err = t.all(limited)
+		if os.Args[1] == "first" {
+			err = t.first(limited)
+		} else {
+			err = t.second(limited)
+		}
 		if werr := os.WriteFile("results.json", t.rec.json(), 0o644); werr != nil {
 			err = errors.Join(err, werr)
 		}

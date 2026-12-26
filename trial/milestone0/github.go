@@ -202,6 +202,10 @@ func (g *githubREST) runners(ctx context.Context) ([]runnerInfo, error) {
 	return reply.Runners, wrap("runners", g.call(ctx, http.MethodGet, "/actions/runners?per_page=100", nil, &reply))
 }
 
+func (g *githubREST) removeRunner(ctx context.Context, id int64) error {
+	return g.call(ctx, http.MethodDelete, fmt.Sprintf("/actions/runners/%d", id), nil, nil)
+}
+
 func (g *githubREST) isPrivate(ctx context.Context) (bool, error) {
 	var reply struct {
 		Private bool `json:"private"`

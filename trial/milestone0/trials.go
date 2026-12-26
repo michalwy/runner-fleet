@@ -26,8 +26,28 @@ type trial struct {
 
 func (t *trial) scaled(d time.Duration) time.Duration { return time.Duration(float64(d) * t.scale) }
 
-// all runs the trials. One that fails does not stop the others, unless they need its VM.
-func (t *trial) all(ctx context.Context) error {
+// attempts runs trials and collects their errors. One that fails does not stop the others.
+type attempts struct {
+	t    *trial
+	mu   sync.Mutex
+	errs []error
+}
+
+func (a *attempts) try(ctx context.Context, name string, f func(context.Context) error) bool {
+	a.t.rec.event("trial-start", fields{"trial": name})
+	defer a.t.rec.event("trial-end", fields{"trial": name})
+	err := f(ctx)
+	if err != nil {
+		a.t.rec.event("trial-failed", fields{"trial": name, "error": err.Error()})
+		a.mu.Lock()
+		a.errs = append(a.errs, fmt.Errorf("%s: %w", name, err))
+		a.mu.Unlock()
+	}
+	return err == nil
+}
+
+// prepare refuses a public repository and removes what an earlier run left.
+func (t *trial) prepare(ctx context.Context) error {
 	private, err := t.github.isPrivate(ctx)
 	if err != nil {
 		return err
@@ -35,44 +55,137 @@ func (t *trial) all(ctx context.Context) error {
 	if !private {
 		return errors.New("the test repository is public; the trial runs jobs of a private one only")
 	}
-	if err := t.cleanup(ctx); err != nil {
-		return fmt.Errorf("before the start: %w", err)
-	}
+	return wrap("before the start", t.cleanup(ctx))
+}
 
-	var errs []error
-	var mu sync.Mutex
-	try := func(name string, f func(context.Context) error) bool {
-		t.rec.event("trial-start", fields{"trial": name})
-		err := f(ctx)
-		if err != nil {
-			t.rec.event("trial-failed", fields{"trial": name, "error": err.Error()})
-			mu.Lock()
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-			mu.Unlock()
-		}
-		t.rec.event("trial-end", fields{"trial": name})
-		return err == nil
+// first tries the assumptions of the design.
+func (t *trial) first(ctx context.Context) error {
+	if err := t.prepare(ctx); err != nil {
+		return err
 	}
-
+	a := &attempts{t: t}
 	// Without a runner: needs no VM and mostly waits, so it runs beside everything else.
 	alone, stopAlone := context.WithCancel(ctx)
 	defer stopAlone()
 	var background sync.WaitGroup
-	background.Go(func() { try("no-runner", func(context.Context) error { return t.trialNoRunner(alone) }) })
-	background.Go(func() { try("capacity", t.trialCapacity) })
+	background.Go(func() { a.try(alone, "no-runner", t.trialNoRunner) })
+	background.Go(func() { a.try(ctx, "capacity", t.trialCapacity) })
 
-	if try("vm", t.startVM) {
+	if a.try(ctx, "vm", t.startVM) {
 		var both sync.WaitGroup
-		both.Go(func() { try("mailbox", t.trialMailbox) })
-		both.Go(func() { try("late-runner", t.trialLateRunners) })
+		both.Go(func() { a.try(ctx, "mailbox", t.trialMailbox) })
+		both.Go(func() { a.try(ctx, "late-runner", t.trialLateRunners) })
 		both.Wait()
-		try("mailbox-sizes", t.trialSizes)
-		try("lost-jobs", t.trialLostJobs)
-		try("vm-gone", t.trialVMGone)
+		a.try(ctx, "mailbox-sizes", t.trialSizes)
+		a.try(ctx, "lost-jobs", t.trialLostJobs)
+		a.try(ctx, "vm-gone", t.trialVMGone)
 	}
 	stopAlone()
 	background.Wait()
-	return errors.Join(errs...)
+	return errors.Join(a.errs...)
+}
+
+// second asks what the first run left open: whether GitHub can learn sooner that a job is lost.
+func (t *trial) second(ctx context.Context) error {
+	if err := t.prepare(ctx); err != nil {
+		return err
+	}
+	a := &attempts{t: t}
+	if a.try(ctx, "vm", t.startVM) {
+		// Nothing else may send orders during these two.
+		a.try(ctx, "reports", t.trialReports)
+		a.try(ctx, "mailbox-sizes", t.trialSizes)
+		var all sync.WaitGroup
+		for _, way := range []string{"interrupted", "removed-by-client", "removed-by-rest"} {
+			all.Go(func() {
+				a.try(ctx, way, func(ctx context.Context) error { return t.trialSoonerKnown(ctx, way) })
+			})
+		}
+		all.Wait()
+	}
+	return errors.Join(a.errs...)
+}
+
+// trialSoonerKnown loses the runner of a job in one way and measures how long GitHub takes to notice it.
+//   - interrupted: a polite stop, then the kill 25 seconds later; a Spot VM has 30 seconds of notice
+//   - removed-by-client, removed-by-rest: a kill, then the runner is removed from GitHub through one of the two APIs
+func (t *trial) trialSoonerKnown(ctx context.Context, way string) error {
+	s, err := t.newSet(ctx, way, 1)
+	if err != nil {
+		return err
+	}
+	defer func() { t.logError("close "+s.name, s.close(context.WithoutCancel(ctx))) }()
+	id, err := t.github.dispatch(ctx, "lost-one.yml", map[string]string{"label": s.name})
+	if err != nil {
+		return err
+	}
+	if err := s.wait(ctx, assigned); err != nil {
+		return err
+	}
+	if err := s.startRunners(ctx, 1); err != nil {
+		return err
+	}
+	jobs, err := t.waitJobs(ctx, id, func(j map[string]job) bool { return j["one"].Status == "in_progress" })
+	if err != nil {
+		return err
+	}
+	lost, runner := jobs["one"], jobs["one"].RunnerName
+	if err := sleep(ctx, t.scaled(20*time.Second)); err != nil {
+		return err
+	}
+	result := fields{}
+	defer func() { t.rec.result(way, result) }()
+	kill := func(o *orders) { o.Kill = append(o.Kill, runner) }
+	begin := time.Now()
+	if way == "interrupted" {
+		if _, err := t.mail.send(ctx, func(o *orders) { o.Interrupt = append(o.Interrupt, runner) }); err != nil {
+			return err
+		}
+		if err := sleep(ctx, time.Until(begin.Add(t.scaled(25*time.Second)))); err != nil {
+			return err
+		}
+		if _, err := t.mail.send(ctx, kill); err != nil {
+			return err
+		}
+	} else {
+		if _, err := t.mail.send(ctx, kill); err != nil {
+			return err
+		}
+		if err := sleep(ctx, t.scaled(5*time.Second)); err != nil {
+			return err
+		}
+		if way == "removed-by-client" {
+			err = t.sets.RemoveRunner(ctx, s.lastID)
+		} else {
+			err = t.github.removeRunner(ctx, s.lastID)
+		}
+		result["removal"] = outcome(err)
+	}
+	limit, cancel := context.WithTimeout(ctx, t.scaled(15*time.Minute))
+	defer cancel()
+	r, err := t.finished(limit, id, 1)
+	if err != nil {
+		result["conclusion"] = "not noticed: " + err.Error()
+		return nil
+	}
+	result["noticed_after_s"], result["conclusion"] = seconds(time.Since(begin)), r.Conclusion
+	for _, m := range s.messages() {
+		if m.kind == scaleset.MessageTypeJobCompleted {
+			result["message_after_s"], result["message_result"] = seconds(m.at.Sub(begin)), m.result
+		}
+	}
+
+	again := t.github.rerunJob(ctx, lost.ID)
+	result["repeat"] = outcome(again)
+	if again != nil {
+		return nil
+	}
+	if err := s.startRunners(ctx, 1); err != nil {
+		return err
+	}
+	r, err = t.finished(limit, id, 2)
+	result["repeated_conclusion"] = r.Conclusion
+	return err
 }
 
 func (t *trial) startVM(ctx context.Context) error {

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: cleanup creates nothing, so it also tests the sign-in; run is the whole trial and costs money
+        description: cleanup creates nothing, so it also tests the sign-in; first and second cost money
         type: choice
-        options: [cleanup, run]
+        options: [cleanup, first, second]
 permissions:
   contents: read
   id-token: write
@@ -38,9 +38,9 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.TRIAL_GOOGLE_IDENTITY_PROVIDER }}
           service_account: ${{ vars.TRIAL_GOOGLE_SERVICE_ACCOUNT }}
-      - if: inputs.command == 'run'
-        run: '"$RUNNER_TEMP/milestone0" run'
-        env: { TRIAL_APP_PRIVATE_KEY: "${{ secrets.TRIAL_APP_PRIVATE_KEY }}" }
+      - if: inputs.command != 'cleanup'
+        run: '"$RUNNER_TEMP/milestone0" "$COMMAND"'
+        env: { COMMAND: "${{ inputs.command }}", TRIAL_APP_PRIVATE_KEY: "${{ secrets.TRIAL_APP_PRIVATE_KEY }}" }
       - if: always()
         run: '"$RUNNER_TEMP/milestone0" cleanup'
         env: { TRIAL_APP_PRIVATE_KEY: "${{ secrets.TRIAL_APP_PRIVATE_KEY }}" }

@@ -31,6 +31,7 @@ type set struct {
 	changed  chan struct{} // closed and replaced on every message
 	err      error         // why listening ended
 	runners  map[string]bool
+	lastID   int64 // of the newest runner
 	stop     context.CancelFunc
 	done     chan struct{}
 }
@@ -203,6 +204,11 @@ func (s *set) startRunners(ctx context.Context, n int) error {
 			return fmt.Errorf("runner configuration: %w", err)
 		}
 		configs[name] = jit.EncodedJITConfig
+		if jit.Runner != nil {
+			s.mu.Lock()
+			s.lastID = int64(jit.Runner.ID)
+			s.mu.Unlock()
+		}
 		s.t.rec.event("runner-ordered", fields{"runner": name, "configuration_bytes": len(jit.EncodedJITConfig)})
 	}
 	s.mu.Lock()
