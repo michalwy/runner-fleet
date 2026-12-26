@@ -13,6 +13,8 @@ import (
 
 // Store is where the past is kept.
 type Store interface {
+	// Migrate brings the store to what this version needs. It has to succeed once before Save. It may take long.
+	Migrate(ctx context.Context) error
 	// Save adds jobs that ended and VMs. What is there already is completed: something that is not known does not replace what was known.
 	Save(ctx context.Context, jobs []status.Job, vms []VM) error
 	// Forget removes what ended before a time.

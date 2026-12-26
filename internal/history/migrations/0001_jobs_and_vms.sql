@@ -1,5 +1,4 @@
--- Every version of the controller runs this at its start, so it only ever adds. An older controller may work with a newer schema.
-CREATE TABLE IF NOT EXISTS jobs (
+CREATE TABLE jobs (
     fleet      text NOT NULL,
     runner     text NOT NULL, -- only this job had it
     vm         text NOT NULL,
@@ -19,9 +18,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     given_up   boolean NOT NULL,
     PRIMARY KEY (fleet, runner)
 );
-CREATE INDEX IF NOT EXISTS jobs_ended ON jobs (fleet, ended);
+CREATE INDEX jobs_ended ON jobs (fleet, ended);
 
-CREATE TABLE IF NOT EXISTS vms (
+CREATE TABLE vms (
     fleet    text NOT NULL,
     name     text NOT NULL,
     profile  text NOT NULL,
@@ -37,4 +36,4 @@ CREATE TABLE IF NOT EXISTS vms (
     seen     timestamptz NOT NULL, -- the last time that it existed
     PRIMARY KEY (fleet, name)
 );
-CREATE INDEX IF NOT EXISTS vms_seen ON vms (fleet, seen);
+CREATE INDEX vms_seen ON vms (fleet, seen);

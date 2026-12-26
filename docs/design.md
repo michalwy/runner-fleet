@@ -466,7 +466,14 @@ warns about these keys and leaves them alone.
 - **Configuration:** a new version accepts every configuration that an earlier one accepted, unchanged. A new field is optional, and
   without it everything is as before. No field is removed, renamed or given another meaning, and no default changes. If something has to be written in another
   way, the old way stays too.
-- **Tables of the history:** a version only adds tables and columns that may be empty, so during an update the old and the new controller can both work with them.
+- **Tables of the history:** the controller that leads brings them to what it needs, in numbered steps (`internal/history/migrations`). The database knows which ones it has. Each step is
+  done completely or not at all, one controller at a time. During an update the old and the new controller use the same tables, and somebody may go back to an older image, so:
+  - a step only adds: tables, indexes, and columns that may be empty or have a default. It never renames, removes or narrows anything;
+  - a step that was merged never changes. A correction is a new step;
+  - a controller goes on with a database that has more steps than it knows;
+  - a step that fails or takes long stops only the history, and is tried again. Jobs and VMs do not notice.
+
+  `TestEarlierTables` goes from the tables of every earlier version, with data in them, to the newest ones. A new step needs a file with such data.
 - **Store of the choices:** the same. What an earlier version saved stays valid, and new keys do not disturb the old ones.
 - **VMs that exist:** a new controller takes over the VMs of the one before it, with their labels, orders and reports.
 - **Agent in an older VM image:** it works with a new controller, and a new image works with an older controller. Orders and reports only get new optional fields, and

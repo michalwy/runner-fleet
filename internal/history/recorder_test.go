@@ -18,11 +18,22 @@ import (
 type memory struct {
 	history.Store
 	sync.Mutex
-	down   bool
-	jobs   map[string]status.Job
-	vms    map[string]history.VM
-	writes int
-	before time.Time
+	down     bool
+	jobs     map[string]status.Job
+	vms      map[string]history.VM
+	writes   int
+	migrated int
+	before   time.Time
+}
+
+func (m *memory) Migrate(context.Context) error {
+	m.Lock()
+	defer m.Unlock()
+	if m.down {
+		return errors.New("down")
+	}
+	m.migrated++
+	return nil
 }
 
 func (m *memory) Save(_ context.Context, jobs []status.Job, vms []history.VM) error {
@@ -72,6 +83,9 @@ func TestRecorder(t *testing.T) {
 		pass(time.Minute)
 		if len(store.jobs) != 2 || len(store.vms) != 1 || !strings.Contains(log.String(), "written again") {
 			t.Errorf("not everything was added later: %+v", store)
+		}
+		if store.migrated != 1 {
+			t.Errorf("%d migrations, want one that succeeds", store.migrated)
 		}
 		if d := time.Since(store.before); d < 90*24*time.Hour || d > 90*24*time.Hour+2*time.Minute {
 			t.Errorf("forgets what is older than %s", d)

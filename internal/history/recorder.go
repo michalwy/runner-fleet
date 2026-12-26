@@ -12,6 +12,7 @@ const (
 	saveEvery   = 30 * time.Second
 	forgetEvery = time.Hour
 	saveTime    = 30 * time.Second
+	migrateTime = 10 * time.Minute // a step may have to go through all jobs
 )
 
 // Recorder copies what a controller knows into a store. The controller remembers the jobs of a day, and a new one asks GitHub for them. So
@@ -26,6 +27,7 @@ type Recorder struct {
 	vms    map[string]VM         // that are not saved as they were last
 	fails  bool
 	forgot time.Time
+	ready  bool // the store is what this version needs
 }
 
 // Run records until the context ends.
@@ -74,9 +76,13 @@ func (r *Recorder) record(ctx context.Context) {
 	for _, v := range r.vms {
 		vms = append(vms, v)
 	}
+	err := r.migrate(ctx)
 	ctx, cancel := context.WithTimeout(ctx, saveTime)
 	defer cancel()
-	err := r.Store.Save(ctx, jobs, vms)
+	if err == nil {
+		err = r.Store.Save(ctx, jobs, vms)
+		r.ready = err == nil // it may be another database now, for example an older backup
+	}
 	if err == nil {
 		for _, j := range jobs {
 			r.saved[j.Runner] = j
@@ -97,4 +103,16 @@ func (r *Recorder) record(ctx context.Context) {
 		r.fails = false
 		r.Log.Info("the history can be written again")
 	}
+}
+
+// migrate has its own time, and only the history waits for it. If it fails, it begins again with the next try.
+func (r *Recorder) migrate(ctx context.Context) error {
+	if r.ready {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, migrateTime)
+	defer cancel()
+	err := r.Store.Migrate(ctx)
+	r.ready = err == nil
+	return err
 }

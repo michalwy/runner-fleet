@@ -21,6 +21,9 @@ less than a day ago. A backup is only worth as much as the statistics are to you
 **The past before the database:** the first start adds the jobs of the last 24 hours, but not on which kind of machine they ran and what they cost: only the controller knows that,
 and only while the VM exists.
 
+**Updates:** a new version brings the tables to what it needs by itself, step by step, and what is there stays. During an update, or when you go back to an older image, an older
+version works with the newer tables.
+
 A dry run writes nothing.
 
 ## What is kept

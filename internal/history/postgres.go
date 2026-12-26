@@ -3,31 +3,24 @@ package history
 import (
 	"cmp"
 	"context"
-	_ "embed" // for the schema
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-//go:embed schema.sql
-var schema string
-
 // Postgres is a store in a PostgreSQL database, version 14 or newer. Several fleets can share it.
 type Postgres struct {
 	fleet string
 	pool  *pgxpool.Pool
-
-	mu    sync.Mutex
-	ready bool // the tables are there
 }
 
 // OpenPostgres reads the address of the database from a file. It does not connect, so it works while the database does not. The file is read
@@ -70,27 +63,6 @@ func OpenPostgres(ctx context.Context, fleet, urlFile string) (*Postgres, error)
 // Close ends all connections.
 func (p *Postgres) Close() { p.pool.Close() }
 
-// prepare creates the tables once. Two controllers may do it at the same time.
-func (p *Postgres) prepare(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.ready {
-		return nil
-	}
-	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7238114590217)"); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, schema)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("tables: %w", err)
-	}
-	p.ready = true
-	return nil
-}
-
 // orNull is for what is not known.
 func orNull[T comparable](v T) any {
 	var zero T
@@ -116,9 +88,6 @@ ON CONFLICT (fleet, name) DO UPDATE SET
 
 // Save is part of Store.
 func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error {
-	if err := p.prepare(ctx); err != nil {
-		return err
-	}
 	var all pgx.Batch
 	for _, v := range vms {
 		all.Queue(saveVM, p.fleet, v.Name, v.Profile, orNull(v.Variant), v.Cloud, v.Type, v.Zone, v.Spot, v.Slots, orNull(v.Price), orNull(v.JobTime), v.Created, v.Seen)
@@ -135,9 +104,6 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 
 // Forget is part of Store.
 func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
-	if err := p.prepare(ctx); err != nil {
-		return err
-	}
 	if _, err := p.pool.Exec(ctx, "DELETE FROM jobs WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {
 		return err
 	}
@@ -211,15 +177,15 @@ func (p *Postgres) Report(ctx context.Context, q Query) (*Report, error) {
 	if keys[q.By] == "" || q.Step <= 0 || !q.From.Before(q.To) {
 		return nil, errors.New("history: incomplete query")
 	}
-	if err := p.prepare(ctx); err != nil {
-		return nil, err
-	}
 	var found *Report
 	// All answers are about the same moment.
 	err := pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
 		found, err = p.report(ctx, tx, q)
 		return err
 	})
+	if e := (*pgconn.PgError)(nil); errors.As(err, &e) && e.Code == "42P01" {
+		return &Report{}, nil // no table: nothing was ever saved
+	}
 	return found, err
 }
 

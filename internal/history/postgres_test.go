@@ -62,6 +62,12 @@ func open(t *testing.T, fleet, file string) *history.Postgres {
 	return p
 }
 
+func migrate(t *testing.T, p *history.Postgres) {
+	if err := p.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func machine(cloud, kind string) status.Machine {
 	return status.Machine{Cloud: cloud, Type: kind, Zone: "europe-west1-b", Spot: true}
 }
@@ -128,6 +134,7 @@ func TestReport(t *testing.T) {
 	if r := report(t, p, month()); r.Now.Jobs != 0 || !r.Since.IsZero() || len(r.Groups) != 0 {
 		t.Errorf("an empty database: %+v", r)
 	}
+	migrate(t, p)
 	fill(t, p)
 	r := report(t, p, month())
 	if r.Now.Jobs != 30*16 || r.Now.Failed != 1 || r.Now.Lost != 1 || r.Now.Priced != 30*16 || r.Before.Jobs != 29*10 || len(r.Steps) != 30 || len(r.Last) != 50 {
@@ -182,6 +189,7 @@ func TestReport(t *testing.T) {
 func TestSaveAgain(t *testing.T) {
 	file := database(t)
 	p, other := open(t, "example", file), open(t, "other", file)
+	migrate(t, p)
 	vm := history.VM{Name: "example-1", Profile: "fleet", Variant: "cheap", Machine: machine("google", "slow-8"), Slots: 2, Price: 1, JobTime: 1, Created: now.Add(-3 * time.Hour), Seen: now.Add(-2 * time.Hour)}
 	job := status.Job{Name: "test", Repository: "example/app", Profile: "fleet", Runner: "example-1-ab", Result: "failed", Ended: now.Add(-time.Hour), Waited: time.Minute, Ran: time.Hour, Lost: true}
 	if err := p.Save(t.Context(), []status.Job{job}, []history.VM{vm}); err != nil {
@@ -220,7 +228,7 @@ func TestNoDatabase(t *testing.T) {
 	}
 	_ = os.WriteFile(file, []byte("postgresql://me:a-secret@127.0.0.1:1/x"), 0o600)
 	p := open(t, "example", file) // the fleet starts all the same
-	if err := p.Save(t.Context(), nil, nil); err == nil || strings.Contains(err.Error(), "a-secret") {
+	if err := p.Migrate(t.Context()); err == nil || strings.Contains(err.Error(), "a-secret") {
 		t.Error(err)
 	}
 }
