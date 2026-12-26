@@ -33,7 +33,7 @@ func fleet() status.Fleet {
 		Queues: []status.Queue{q},
 		Profiles: []status.Profile{
 			{
-				Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour,
+				Name: "fleet", IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, WaitForSlot: 10 * time.Minute,
 				Active: "fast", Default: "cheap", Until: now.Add(150 * time.Minute),
 				Variants: []status.Variant{
 					{Name: "cheap", Slots: 2, JobMemory: 6 << 30, Candidates: []status.Candidate{{Machine: e2}}, VMHours: 2.34},
@@ -93,7 +93,7 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
 		"There are 2 VMs, and max_vms is 2.", "not tried until 12:04:00 UTC", "3 jobs without a runner", "12.3 <small>of 100",
-		"Active: <b>fast</b> until Tue 1 Dec, 14:30 UTC, for 2h 30m more. Then cheap again", "Gets no new job: variant fast is active",
+		"wait for a slot of the others for 10m at most.", "Active: <b>fast</b> until Tue 1 Dec, 14:30 UTC, for 2h 30m more. Then cheap again", "Gets no new job: variant fast is active",
 		`Active for fleet</h2><p>fast <small>for 2h 30m more`,
 	} {
 		if !strings.Contains(page, want) {

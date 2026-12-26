@@ -48,6 +48,31 @@ func TestReuseAndPacking(t *testing.T) {
 	}
 }
 
+// TestWaitForSlot has a short and a long job on one VM when another long one comes.
+func TestWaitForSlot(t *testing.T) {
+	jobs := []Job{
+		{Queued: noon, Duration: 4 * time.Minute}, {Queued: noon, Duration: 30 * time.Minute},
+		{Queued: noon.Add(2 * time.Minute), Duration: 30 * time.Minute},
+	}
+	for _, test := range []struct {
+		wait    time.Duration
+		vms     int
+		longest time.Duration // about
+	}{
+		{0, 2, 72 * time.Second}, {time.Minute, 2, 132 * time.Second}, {10 * time.Minute, 1, 204 * time.Second}, {policy.Forever, 1, 204 * time.Second},
+	} {
+		profile := fleet
+		profile.WaitForSlot = test.wait
+		r, err := Run(policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": profile}}, queues, DefaultDelays, jobs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.VMs != test.vms || r.Wait(1) < test.longest || r.Wait(1) > test.longest+tick {
+			t.Errorf("wait %s: %d VMs and a longest wait of %s, want %d and about %s", test.wait, r.VMs, r.Wait(1), test.vms, test.longest)
+		}
+	}
+}
+
 // TestRandom checks the promises of the design in many random worlds where a lot goes wrong.
 func TestRandom(t *testing.T) {
 	for seed := range uint64(300) {
@@ -62,6 +87,7 @@ func TestRandom(t *testing.T) {
 					Slots:       1 + random.IntN(4),
 					IdleTimeout: time.Duration(1+random.IntN(10)) * time.Minute,
 					MaxAge:      time.Duration(20+random.IntN(300)) * time.Minute,
+					WaitForSlot: []time.Duration{0, 3 * time.Minute, 15 * time.Minute, policy.Forever}[random.IntN(4)],
 				}
 				for range 1 + random.IntN(3) {
 					queues = append(queues, policy.Queue{Profile: name, Priority: random.IntN(3)})

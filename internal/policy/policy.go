@@ -5,6 +5,7 @@ package policy
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 )
@@ -17,6 +18,11 @@ const (
 	// TurnTime is how long the jobs of a profile without a VM wait until they take the only VM of another one with the same priority.
 	// A new VM costs a minute and a half, so taking turns must not be frequent.
 	TurnTime = 30 * time.Minute
+	// Forever as Profile.WaitForSlot means that only the end of the other VMs of the profile ends the wait.
+	Forever time.Duration = math.MaxInt64
+	// withdrawnFor is how long the age of a job that is gone is remembered. GitHub withdraws a job without a runner after 5 minutes and
+	// assigns it again at once; that must not begin its wait anew.
+	withdrawnFor = time.Minute
 )
 
 // Settings are the part of the configuration that the decisions depend on. The limits hold for all profiles together.
@@ -31,6 +37,7 @@ type Profile struct {
 	Slots       int // runners on a new VM, if there are no variants
 	IdleTimeout time.Duration
 	MaxAge      time.Duration
+	WaitForSlot time.Duration      // how long jobs that would not fill a new VM wait for a slot of the others; 0: not at all
 	Variants    map[string]Variant // different kinds of VMs, one of them active; empty if there is only one kind, without a name
 	Default     string             // the variant that is active without a choice
 }
@@ -88,8 +95,38 @@ type Queue struct {
 	Lost       int // of these, jobs whose runner is gone; GitHub notices that only after some minutes
 	// Ordinary asks for a VM that the cloud does not take back, if a new one is needed: a job here was lost again and again.
 	Ordinary bool
+	Backlog  Backlog // from the last decision
 	// Served is when the queue got its last runner or needed none. Of two queues with the same priority the older one goes first.
 	Served time.Time
+}
+
+// Backlog is since when the jobs of a queue lack a runner. GitHub only says how many they are.
+type Backlog struct {
+	Since []time.Time // the oldest first
+	Gone  []time.Time // the same of jobs that went without a runner, at GoneAt
+	// GoneAt is when the last of them went.
+	GoneAt time.Time
+}
+
+// grow makes it fit the number of jobs that lack a runner now. It changes nothing that the old one refers to.
+func (b Backlog) grow(missing int, now time.Time) Backlog {
+	if now.Sub(b.GoneAt) > withdrawnFor {
+		b.Gone = nil
+	}
+	b.Since = slices.Clone(b.Since)
+	if n := len(b.Since); n > missing {
+		b.Gone, b.GoneAt = slices.Concat(b.Since[missing:], b.Gone), now
+		b.Since = b.Since[:missing]
+	}
+	if back := min(len(b.Gone), missing-len(b.Since)); back > 0 {
+		b.Since = append(b.Since, b.Gone[:back]...)
+		b.Gone = b.Gone[back:]
+	}
+	for len(b.Since) < missing {
+		b.Since = append(b.Since, now)
+	}
+	slices.SortFunc(b.Since, time.Time.Compare)
+	return b
 }
 
 // CandidateID finds a candidate in the configuration.
@@ -153,6 +190,10 @@ type Decision struct {
 	Capacity []int
 	// Served tells for each queue that it got a runner now or needs none, so its State.Queues.Served becomes State.Now.
 	Served []bool
+	// Held is for each queue the number of jobs that wait for a slot of the VMs that exist, although a new VM would be possible.
+	Held []int
+	// Backlog is for each queue the next State.Queues.Backlog.
+	Backlog []Backlog
 }
 
 // Stop takes a runner back that nobody needs, because somebody else needs its slot.
@@ -271,6 +312,7 @@ func Decide(s Settings, now State) Decision {
 			}
 		}
 		p.free, p.jobs = append(p.free, free), append(p.jobs, p.demands[i].missing)
+		p.Held, p.Backlog = append(p.Held, 0), append(p.Backlog, q.Backlog.grow(p.demands[i].missing, now.Now))
 	}
 
 	// One job after the other, in the order in which they have a right to a slot.
@@ -299,7 +341,14 @@ func Decide(s Settings, now State) Decision {
 	}
 	for i := range now.Queues {
 		p.Capacity = append(p.Capacity, p.capacity(i))
-		p.Served = append(p.Served, p.jobs[i] == 0 || slices.ContainsFunc(p.Start, func(a Start) bool { return a.Queue == i }))
+		started := 0
+		for _, a := range p.Start {
+			if a.Queue == i {
+				started++
+			}
+		}
+		p.Served = append(p.Served, p.jobs[i] == 0 || started > 0)
+		p.Backlog[i].Since = p.Backlog[i].Since[started:]
 	}
 	return p.Decision
 }
@@ -341,6 +390,10 @@ func (p *plan) serve(q int, missing []int) bool {
 	if !p.underLimit || candidate < 0 {
 		return false
 	}
+	if p.holds(q, missing) {
+		p.Held[q] = missing[q]
+		return false
+	}
 	switch {
 	case len(p.now.VMs)+len(p.Create) < p.settings.MaxVMs:
 		p.Create = append(p.Create, Create{p.now.Candidates[candidate].ID, p.reason(q)})
@@ -352,6 +405,25 @@ func (p *plan) serve(q int, missing []int) bool {
 	p.count[profile]++
 	p.coming[profile] += p.slots[profile] - 1
 	return true
+}
+
+// holds tells whether a job should wait for a slot of the VMs that its profile has, because the jobs that wait would not fill a new one.
+// It never does without a VM that will have a slot: one that gets no new runner any more does not count.
+func (p *plan) holds(q int, missing []int) bool {
+	name := p.now.Queues[q].Profile
+	if p.now.Now.Sub(p.Backlog[q].Since[p.turns[q]]) >= p.settings.Profiles[name].WaitForSlot {
+		return false
+	}
+	jobs := 0
+	for i, other := range p.now.Queues {
+		if other.Profile == name {
+			jobs += missing[i]
+		}
+	}
+	return jobs < p.slots[name] && (slices.ContainsFunc(p.Create, func(a Create) bool { return a.Candidate.Profile == name }) ||
+		slices.ContainsFunc(p.now.VMs, func(v VM) bool {
+			return v.Profile == name && p.claimed[v.Name] == "" && (p.accepts(v) || v.Phase == Starting && !p.leaves(v) && p.drained(v) == "")
+		}))
 }
 
 // candidate finds the first one that can be tried, or -1.

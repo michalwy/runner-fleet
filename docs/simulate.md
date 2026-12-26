@@ -5,14 +5,15 @@ what each combination of settings would have cost.
 
 ```console
 $ runner-fleet simulate -config runner-fleet.yaml -jobs jobs.csv -slots 1,2,4 -idle-timeout 2m,5m -price 0.08
-  slots  idle  max VMs  jobs  VMs created  at once  VM hours  slots used  wait 50 %    95 %  longest   cost
-      1    2m        8  3000         1294        8     317.4        70 %      3m32s  15m42s   33m10s  25.39
-      1    5m        8  3000         1266        8     380.6        59 %      3m31s  15m42s   33m10s  30.45
-      2    2m        8  3000         1001        8     202.2        55 %      1m12s   6m57s   14m55s  16.18
+  slots  idle  for slot  max VMs  jobs  VMs created  at once  VM hours  slots used  wait 50 %    95 %  longest   cost
+      1    2m        0s        8  3000         1294        8     317.4        70 %      3m32s  15m42s   33m10s  25.39
+      1    5m        0s        8  3000         1266        8     380.6        59 %      3m31s  15m42s   33m10s  30.45
+      2    2m        0s        8  3000         1001        8     202.2        55 %      1m12s   6m57s   14m55s  16.18
 ...
 ```
 
-(An invented list of jobs. It simulates one profile alone; `-profile` names it if there are several. `-max-vms` compares limits in the same way. `-price` is the price of one VM for one hour.)
+(An invented list of jobs. It simulates one profile alone; `-profile` names it if there are several. `-max-vms` compares limits in the same way, and `-wait-for-slot 0,10m,forever`
+how long jobs wait before a new VM that they would not fill. `-price` is the price of one VM for one hour.)
 
 ## Where the list comes from
 
@@ -40,4 +41,5 @@ To follow the jobs of today instead, use the [dry run](dry-run.md).
 - A job takes as long as in the list, however many jobs share the VM. With more slots the real ones get slower (see the
   measurements in [`design.md`](design.md)), so choose the machine type together with the number of slots.
 - Every VM can be created, and none is taken back.
+- A job that needs another one is queued at the time in the list, even if that other one had to wait longer. So long waits add up more in reality.
 - The delays are fixed: 60 seconds for a VM, 12 for a runner, 45 for a deletion.

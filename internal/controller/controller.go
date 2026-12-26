@@ -170,6 +170,8 @@ type queue struct {
 	wanted  int
 	room    int // the capacity that GitHub was told
 	served  time.Time
+	backlog policy.Backlog
+	held    int // jobs that wait for a slot instead of a new VM
 	// ordinary is until when a new VM should not be a Spot VM, because a job was lost too often.
 	ordinary time.Time
 	totals   status.Totals
@@ -649,6 +651,12 @@ func (c *Controller) decide(ctx context.Context) {
 		if d.Served[i] {
 			q.served = now
 		}
+		q.backlog = d.Backlog[i]
+		if d.Held[i] > 0 && q.held == 0 {
+			c.log.Info("wait for a slot", "repository", q.repo.Name, "profile", q.profile, "jobs", d.Held[i],
+				"reason", "they would not fill a new VM, and the others will have room")
+		}
+		q.held = d.Held[i]
 		if q.repo.public {
 			d.Capacity[i] = 0
 		}
@@ -694,7 +702,7 @@ func (c *Controller) state(now time.Time) policy.State {
 	for _, q := range c.queues {
 		maps.DeleteFunc(q.lost, func(_ string, since time.Time) bool { return now.Sub(since) > lostFor })
 		p := policy.Queue{
-			Repository: q.repo.Name, Profile: q.profile, Priority: q.repo.Priority, Wanted: q.wanted, Lost: len(q.lost), Served: q.served,
+			Repository: q.repo.Name, Profile: q.profile, Priority: q.repo.Priority, Wanted: q.wanted, Lost: len(q.lost), Served: q.served, Backlog: q.backlog,
 			Ordinary: now.Before(q.ordinary),
 		}
 		switch {
