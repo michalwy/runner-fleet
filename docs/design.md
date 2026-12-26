@@ -219,8 +219,23 @@ at once.
 - Each VM is drawn alone, also when several are created at the same moment. The draw does not look at the VMs that exist, so they are spread evenly only
   on average.
 - When a job was lost too often and needs an ordinary VM (below), the first tier that has an ordinary candidate counts, and only those are drawn.
-- The order says what is cheap; the controller does not know any prices.
+- Without `choose_by` (below) the order says what is cheap, and the controller does not ask for any prices.
 - The policy stays a pure function: the seed of the draw is one more input. The log says for each new VM from how many it was drawn, and in which tier.
+
+**By cost, if wanted.** Spot prices change, and an order made by hand grows old. With `choose_by` in a variant ([manual](cost.md)) the present price and the speed that somebody
+measured make the order. The cost of a job is the price of the VM for an hour x `job_time` / slots. `cost` takes the lowest one, `time` the shortest `job_time` and then the
+lowest cost.
+
+- **The tiers are made anew for each decision.** All that are worse than the best by at most `similar` form one, and one of them is drawn as ever. A candidate that is left alone does not
+  count, so after "no capacity" the next best is tried.
+- **The fleet never stops because it knows no price.** The last price that was read counts, however old it is, then the one in the configuration. Candidates without any come after the
+  others in the order and tiers of the configuration.
+- **`max_price` does stop it.** It is a limit that somebody wrote to bound the cost, so nothing dearer is created, and the page says that this is why jobs wait. A Spot VM of unknown
+  price is still used; for an ordinary one the configuration must have a price then.
+- The cost assumes a full VM. Counting only the jobs that wait now would favour small VMs at the beginning of every burst, because GitHub assigns its jobs bit by bit.
+- A job lost with a Spot VM costs time that the comparison does not contain. Google also tells how often Spot VMs are taken back; nothing uses that yet.
+- Prices are read once an hour, by a provider that is a `cloud.Pricer`, beside everything else and already while the controller waits for the one before it. In the policy a price is
+  one more input. The permissions for them are optional.
 
 ### Variants: switching a profile to other VMs
 
@@ -355,7 +370,7 @@ profiles:
     max_retries: 3
     default_variant: cheap     # required with variants
     variants:
-      cheap:
+      cheap:                   # optional: choose_by, max_price and similar, with job_time and price for each of the vms
         slots: 2
         job_memory: 6g
         vms:                   # tried in this order; one of an inner list is drawn for each VM
@@ -685,7 +700,7 @@ December 2026. Time against a hosted runner with 2 vCPUs. **One VM per row**, so
 - From the request until the VM answered: 30 to 45 seconds. A stopped VM was not faster.
 - Every job ran within a limit of 4 GB of memory, none was killed for it.
 - How often Spot VMs are taken back, and their price, differ a lot between machine types and from week to week. That is why the
-  candidates are configuration and not code.
+  candidates are configuration and not code, and why `choose_by` can ask for the prices.
 
 ### Assumptions (milestone 0)
 

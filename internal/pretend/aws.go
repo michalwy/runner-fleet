@@ -33,6 +33,8 @@ type AWS struct {
 	Boot func(ctx context.Context, vm *Instance)
 	// Full says that there is no capacity.
 	Full func(zone, instanceType string, spot bool) bool
+	// Prices says what a Spot VM costs in a zone, 0 if that is not known. Nil: the caller may not know it.
+	Prices func(instanceType, zone string) float64
 	// Silent is a region where EC2 does not answer.
 	Silent string
 	// Late is how long a new VM is missing in the list of a region. Asking for its id works at once.
@@ -190,6 +192,22 @@ func (c *AWS) compute(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		respondXML(w, 200, "<DescribeInstancesResponse><reservationSet>"+items.String()+"</reservationSet></DescribeInstancesResponse>")
+	case "DescribeSpotPriceHistory":
+		if c.Prices == nil {
+			refuseXML(w, 403, "UnauthorizedOperation")
+			return
+		}
+		var items strings.Builder
+		for i := 1; r.Form.Has(fmt.Sprintf("InstanceType.%d", i)); i++ {
+			for _, letter := range "abc" {
+				kind, zone := r.Form.Get(fmt.Sprintf("InstanceType.%d", i)), region+string(letter)
+				if usd := c.Prices(kind, zone); usd > 0 {
+					fmt.Fprintf(&items, "<item><instanceType>%s</instanceType><productDescription>%s</productDescription><spotPrice>%f</spotPrice><timestamp>%s</timestamp><availabilityZone>%s</availabilityZone></item>",
+						kind, r.Form.Get("ProductDescription.1"), usd, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), zone)
+				}
+			}
+		}
+		respondXML(w, 200, "<DescribeSpotPriceHistoryResponse><spotPriceHistorySet>"+items.String()+"</spotPriceHistorySet></DescribeSpotPriceHistoryResponse>")
 	case "TerminateInstances":
 		i := c.byID(r.Form.Get("InstanceId.1"))
 		if i == nil || !i.Gone.IsZero() && time.Since(i.Gone) > awsRemember {

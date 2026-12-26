@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -28,6 +29,8 @@ type Google struct {
 	Boot func(ctx context.Context, vm *Machine)
 	// Full says that there is no capacity.
 	Full func(zone, machineType string, spot bool) bool
+	// Prices says what a Spot VM costs in a region, 0 if that is not known. Nil: the caller may not know it.
+	Prices func(machineType, region string) float64
 	// Silent is a zone that does not answer, so its VMs are missing in the list.
 	Silent string
 	// Secretive refuses to list the operations.
@@ -158,6 +161,38 @@ func (c *Google) Handler() http.Handler {
 			respond(w, 200, reply)
 		case <-r.Context().Done():
 		}
+	})
+	answer("POST /compute/beta/projects/my-ci-project/regions/{region}/advice/capacityHistory", func(r *http.Request) (int, any) {
+		if c.Prices == nil {
+			return refuse(403, "forbidden", "Required 'compute.advice.capacityHistory' permission for 'projects/my-ci-project'")
+		}
+		type request struct {
+			Instance struct {
+				MachineType string
+				Scheduling  struct{ ProvisioningModel string }
+			} `json:"instanceProperties"`
+			Types []string
+		}
+		q := read[request](r)
+		if q.Instance.Scheduling.ProvisioningModel != "SPOT" || !slices.Contains(q.Types, "PRICE") {
+			return refuse(400, "invalid", "Invalid value")
+		}
+		var history []any
+		add := func(ago time.Duration, usd float64) {
+			whole, part := math.Modf(usd)
+			price := map[string]any{"currencyCode": "USD", "nanos": math.Round(part * 1e9)}
+			if whole > 0 {
+				price["units"] = fmt.Sprint(whole)
+			}
+			from := time.Now().Add(-ago)
+			history = append(history, map[string]any{"interval": map[string]any{"startTime": from, "endTime": from.Add(24 * time.Hour)}, "listPrice": price})
+		}
+		if usd := c.Prices(q.Instance.MachineType, r.PathValue("region")); usd > 0 {
+			add(48*time.Hour, 9.5)
+			add(12*time.Hour, usd)
+			add(72*time.Hour, 0.001)
+		}
+		return 200, map[string]any{"machineType": q.Instance.MachineType, "priceHistory": history}
 	})
 	answer("GET "+zone+"/operations", func(r *http.Request) (int, any) {
 		if c.Secretive {

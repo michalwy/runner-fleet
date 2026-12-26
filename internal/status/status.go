@@ -33,9 +33,11 @@ type Fleet struct {
 	NoVariant     float64   `json:"vm_hours_of_unknown_variant,omitempty"`
 	CloudAnswered time.Time `json:"cloud_answered,omitzero"` // the last list of the VMs
 	Settings      []Setting `json:"changeable_settings,omitempty"`
-	Queues        []Queue   `json:"queues"`
-	Profiles      []Profile `json:"profiles"`
-	VMs           []VM      `json:"vms"`
+	// PriceProblems say of which clouds not all prices are known, or only old ones.
+	PriceProblems []PriceProblem `json:"price_problems,omitempty"`
+	Queues        []Queue        `json:"queues"`
+	Profiles      []Profile      `json:"profiles"`
+	VMs           []VM           `json:"vms"`
 	// Current are the jobs that wait or run now: first those that wait, and of both the newest first. GitHub tells the names of waiting jobs
 	// only when it is asked, so some may be missing for a while.
 	Current []Current `json:"current_jobs"`
@@ -48,6 +50,12 @@ type Fleet struct {
 	Ended        []Job     `json:"-"`
 	EndedFrom    time.Time `json:"last_24h_complete_from,omitzero"`
 	EndedProblem string    `json:"last_24h_incomplete_because,omitempty"`
+}
+
+// PriceProblem says why a cloud does not say what its VMs cost.
+type PriceProblem struct {
+	Cloud  string `json:"cloud"`
+	Reason string `json:"reason"`
 }
 
 // Setting is one that a person may change while the fleet runs.
@@ -164,7 +172,11 @@ type Profile struct {
 type Variant struct {
 	Name string `json:"name,omitempty"`
 	Sharing
-	Candidates []Candidate `json:"candidates"`
+	// ChooseBy is cost or time if the candidates are chosen by that and not by their order in the configuration.
+	ChooseBy   string      `json:"choose_by,omitempty"`
+	MaxPrice   float64     `json:"max_price_usd_per_hour,omitempty"`
+	Similar    float64     `json:"similar,omitempty"` // the part by which others may be worse than the best one and are drawn too
+	Candidates []Candidate `json:"candidates"`        // in the order in which they are tried
 	VMHours    float64     `json:"vm_hours_last_24h"`
 }
 
@@ -190,7 +202,12 @@ func (v Variant) Of(c Candidate) Sharing {
 
 // Draws tells whether there is a tier with several candidates, of which one is drawn.
 func (v Variant) Draws() bool {
-	return len(v.Candidates) > 0 && v.Candidates[len(v.Candidates)-1].Tier < len(v.Candidates)
+	for i, c := range v.Candidates {
+		if i > 0 && !c.TooDear && c.Tier == v.Candidates[i-1].Tier {
+			return true
+		}
+	}
+	return false
 }
 
 // Forever tells whether jobs wait for a slot without a limit.
@@ -216,6 +233,14 @@ type Candidate struct {
 	// AloneUntil is when it may be tried again after a failure.
 	AloneUntil time.Time `json:"left_alone_until,omitzero"`
 	Reason     string    `json:"left_alone_because,omitempty"`
+	// Price is in USD for each hour of the VM, with everything that the configuration adds. 0: not known.
+	Price     float64   `json:"price_usd_per_hour,omitempty"`
+	PriceFrom time.Time `json:"price_read,omitzero"` // from the cloud; zero: it is from the configuration
+	JobTime   float64   `json:"job_time,omitempty"`  // how long a job takes, compared with the other candidates
+	// Cost is that of a job which takes an hour at a job time of 1, in USD. 0: not known.
+	Cost float64 `json:"job_cost_usd,omitempty"`
+	// TooDear means that it costs more than MaxPrice, so it is not used. Then it has no Tier.
+	TooDear bool `json:"above_max_price,omitempty"`
 }
 
 // Machine says what a VM is made of.
@@ -243,7 +268,11 @@ type VM struct {
 	Created   time.Time `json:"created"`
 	IdleSince time.Time `json:"idle_since,omitzero"` // zero while a job runs
 	Slots     int       `json:"slots"`
-	Runners   []Runner  `json:"runners"`
+	// Price in USD for each hour and Choice, which says why this kind of VM was taken, are from when the VM was created. Another controller
+	// does not know them any more.
+	Price   float64  `json:"price_usd_per_hour,omitempty"`
+	Choice  string   `json:"chosen_because,omitempty"`
+	Runners []Runner `json:"runners"`
 	// Drained says why the VM gets no new job although it is ready.
 	Drained string `json:"drained_because,omitempty"`
 	// Reason and Since say why and since when the VM is broken or being deleted.
@@ -335,15 +364,22 @@ func (f Fleet) Obstacles() []string {
 		if n := soft[p.Name]; n > 0 {
 			say("%s: %d of them wait for a slot because soft_max_vms is %d. One that has waited for %s may get a new VM.", p.Name, n, f.SoftMaxVMs, f.SoftMaxWait)
 		}
-		alone := 0
+		alone, dear := 0, 0
 		candidates := p.Now().Candidates
 		for _, c := range candidates {
+			if c.TooDear {
+				dear++
+				continue
+			}
 			if c.AloneUntil.After(f.Now) {
 				alone++
 				say("%s: %s is not tried again for %.0f min: %s", p.Name, c.Machine, math.Ceil(c.AloneUntil.Sub(f.Now).Minutes()), c.Reason)
 			}
 		}
-		if alone == len(candidates) {
+		if dear > 0 && alone+dear == len(candidates) {
+			say("%s: %d kinds of VMs cost more than max_price, which is %g USD an hour.", p.Name, dear, p.Now().MaxPrice)
+		}
+		if alone+dear == len(candidates) {
 			say("%s: no other kind of VM is left to try.", p.Name)
 		}
 	}

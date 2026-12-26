@@ -28,6 +28,7 @@ status:
 
 - `slots`, `job_memory`, `docker_memory` and `vms` belong to a variant, everything else to the profile.
 - One entry of `vms` can have its own `slots`, `job_memory` and `docker_memory`: [VMs of different sizes](setup.md#6-several-kinds-of-vms).
+- A variant can [choose its VMs by cost or by speed](cost.md) (`choose_by`) instead of by their order.
 - **A switch counts for new VMs.** A VM of another variant gets no new job, finishes those that it has, and goes. If you switch back
   before that, it is used again.
 - **The limits stay the same** and count the VMs of all variants together. At `max_vms` the first VM of the new variant has to wait until

@@ -88,6 +88,21 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 			b.value(variant.VMHours, "profile", p.Name, "variant", variant.Name)
 		}
 	}
+	b.metric("runner_fleet_price_usd_per_hour", "gauge", "What a kind of VM costs in an hour, as far as it is known, with what the configuration adds.")
+	type kind struct{ cloud, machine, zone, spot string }
+	seen := map[kind]bool{}
+	for _, p := range f.Profiles {
+		for _, variant := range p.Variants {
+			for _, c := range variant.Candidates {
+				k := kind{c.Cloud, c.Type, c.Zone, strconv.FormatBool(c.Spot)}
+				if c.Price == 0 || seen[k] {
+					continue
+				}
+				seen[k] = true
+				b.value(c.Price, "cloud", k.cloud, "type", k.machine, "zone", k.zone, "spot", k.spot)
+			}
+		}
+	}
 	b.metric("runner_fleet_vms_limit", "gauge", "The setting max_vms.")
 	b.value(float64(f.MaxVMs))
 	b.metric("runner_fleet_vm_hours", "gauge", "VM hours of the last 24 hours, as far as they are known.")

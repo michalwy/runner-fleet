@@ -69,6 +69,10 @@ type Candidate struct {
 	// How many jobs share a VM and what each may use, if that is not as in the variant: 0 and nil mean that it is.
 	Slots  int
 	Limits *cloud.JobLimits
+	// What the choice by price needs. All of it is in USD for each hour, and 0 means that it is not known.
+	JobTime float64 // as policy.Candidate has it
+	Price   float64 // of the machine, if its cloud does not say it
+	Extra   float64 // what its VM costs besides
 }
 
 func (v Variant) limits(of Candidate) cloud.JobLimits {
@@ -152,6 +156,8 @@ type Controller struct {
 	spans       []*policy.Span
 	past        past
 	blocks      map[policy.CandidateID]*block
+	prices      map[cloud.Kind]price // of Spot VMs
+	priceless   map[string]string    // why the prices of a cloud are not known or old, by cloud
 	history     status.History
 	shares      []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs        status.Jobs
@@ -208,6 +214,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 	n := &Controller{
 		settings: s, clouds: clouds, log: log, answered: map[string]time.Time{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
+		prices: map[cloud.Kind]price{}, priceless: map[string]string{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{}, unsure: make(chan struct{}, 1),
 	}
@@ -264,6 +271,10 @@ func (c *Controller) work(ctx context.Context) error {
 		q.settled = false
 	}
 	c.mu.Unlock()
+	// Prices only need to be read, so the first ones are there before anything is decided.
+	for name := range c.clouds {
+		c.workers.Go(func() { c.watchPrices(ctx, name) })
+	}
 	// The first scale set decides between two controllers that start together, so the others come after it.
 	first := make(chan struct{})
 	for i, q := range c.queues {
@@ -714,7 +725,8 @@ func (c *Controller) state(now time.Time) policy.State {
 	}
 	for _, id := range c.candidates {
 		own := c.settings.Profiles[id.Profile][id.Variant].Candidates[id.Index]
-		way := policy.Candidate{ID: id, Tier: own.Tier, Slots: own.Slots, Spot: own.Spot}
+		way := policy.Candidate{ID: id, Tier: own.Tier, Slots: own.Slots, Spot: own.Spot, JobTime: own.JobTime}
+		way.Price, _ = c.priceOf(own)
 		if b := c.blocks[id]; b != nil {
 			way.Blocked = b.until
 		}
@@ -761,7 +773,8 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	m := own.Machine
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, id.Profile, id.Variant, now)
 	v.machine = status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
-	v.candidate, v.limits, v.slots = id, variant.limits(own), a.Slots
+	v.candidate, v.limits, v.slots, v.choice = id, variant.limits(own), a.Slots, a.Choice
+	v.price, _ = c.priceOf(own)
 	c.vms[v.Name], c.homes[v.Name] = v, m.Cloud
 	c.spans = append(c.spans, v.span)
 	if !m.Spot {

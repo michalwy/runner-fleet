@@ -173,6 +173,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 				own.Candidates = append(own.Candidates, controller.Candidate{
 					Tier: tier, Machine: cloud.Machine{Cloud: m.Cloud(), Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType},
 					Slots: share.Slots, Limits: &cloud.JobLimits{Memory: int64(share.JobMemory), DockerMemory: int64(share.DockerMemory)},
+					JobTime: m.JobTime, Price: m.Price, Extra: c.Provider.ExtraPrice(m),
 				})
 				zones[m.Cloud()] = append(zones[m.Cloud()], m.Zone)
 			}

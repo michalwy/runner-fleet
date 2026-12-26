@@ -29,7 +29,7 @@ func runSimulate(args []string, out io.Writer) error {
 	vms := flags.String("max-vms", "", "`numbers` of VMs to compare (default: the configured one)")
 	soft := flags.String("soft-max-vms", "", "`numbers` to compare from which on a VM is only for a job that has waited, 0 for none (default: the configured one)")
 	softWait := flags.String("soft-max-wait", "", "`times` to compare that such a job has waited (default: the configured one)")
-	price := flags.Float64("price", 0, "`price` of one VM for one hour, in any currency")
+	price := flags.Float64("price", 0, "`price` of one VM for one hour, in any currency (default: the configured one of each kind of VM, if all have one)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -65,7 +65,11 @@ func runSimulate(args []string, out io.Writer) error {
 	var sizes []int
 	if kind := c.Profiles[*name].All()[*variant]; *slots == "" {
 		for tier, vm := range kind.Candidates() {
-			ways = append(ways, policy.Candidate{ID: policy.CandidateID{Profile: *name, Index: len(ways)}, Tier: tier, Slots: kind.Share(vm).Slots})
+			way := policy.Candidate{ID: policy.CandidateID{Profile: *name, Index: len(ways)}, Tier: tier, Slots: kind.Share(vm).Slots, Spot: vm.Spot, JobTime: vm.JobTime}
+			if vm.Price > 0 {
+				way.Price = vm.Price + c.Provider.ExtraPrice(vm)
+			}
+			ways = append(ways, way)
 			sizes = append(sizes, kind.Share(vm).Slots)
 		}
 	}
@@ -106,7 +110,7 @@ func runSimulate(args []string, out io.Writer) error {
 		profile  policy.Profile
 		settings policy.Settings
 	}
-	choices := []choice{{policy.Profile{MaxAge: profile.MaxAge}, policy.Settings{MaxVMHours: base.MaxVMHours}}}
+	choices := []choice{{policy.Profile{MaxAge: profile.MaxAge, Choose: profile.ChooseOf(*variant)}, policy.Settings{MaxVMHours: base.MaxVMHours}}}
 	choices = each(choices, allSlots, func(c *choice, n int) { c.profile.Slots = n })
 	choices = each(choices, allIdle, func(c *choice, d time.Duration) { c.profile.IdleTimeout = d })
 	choices = each(choices, allHolds, func(c *choice, d time.Duration) { c.profile.WaitForSlot = d })
@@ -135,6 +139,8 @@ func runSimulate(args []string, out io.Writer) error {
 		}
 		if *price > 0 {
 			cost = fmt.Sprintf("%.2f", r.VMTime.Hours()**price)
+		} else if len(ways) > 0 && !slices.ContainsFunc(ways, func(w policy.Candidate) bool { return w.Price == 0 }) {
+			cost = fmt.Sprintf("%.2f", r.Cost)
 		}
 		if s.SoftMaxVMs > 0 {
 			softLimit = fmt.Sprintf("%d, %s", s.SoftMaxVMs, short(s.SoftMaxWait))

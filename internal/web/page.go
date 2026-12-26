@@ -36,6 +36,8 @@ var functions = template.FuncMap{
 	"stamp":    stamp,
 	"when":     when,
 	"iso":      iso,
+	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
+	"percent":  func(v float64) string { return fmt.Sprintf("%.3g %%", 100*v) },
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
 	"size": func(n int64) string {

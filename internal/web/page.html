@@ -81,6 +81,7 @@
     <article>
       <h3>{{.Name}} <span>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{if or .Busy (eq .State "ready")}}, {{.Busy}} of {{.Slots}}{{end}}</span></h3>
       <p class="quiet">{{template "cloud" .Cloud}} {{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{if gt (len $.Profiles) 1}}{{.Profile}}, {{end}}{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
+      {{if .Price}}<p class="quiet">Why this kind: {{.Choice}}</p>{{end}}
       <ul>
         {{- range .Runners}}
         {{- if .Busy}}
@@ -129,6 +130,7 @@
 <section>
   <div class="title"><h2>Profiles</h2>{{if .CanSet}}<a href="settings">Change settings</a>{{end}}</div>
   {{range .Ignored}}<p class="bad">▲ What was saved for <code>{{.Name}}</code> does not count: {{.Problem}}</p>{{end}}
+  {{range .PriceProblems}}<p class="bad">▲ Not all prices of {{.Cloud}} can be read, so the last known ones count, and then the configuration: {{.Reason}}</p>{{end}}
   {{template "facts" .Shared}}
   {{range $p := .Profiles}}
   <h3>{{.Name}}</h3>
@@ -189,18 +191,24 @@
   {{with .DockerMemory}}<div><dt>of which Docker's data</dt><dd>{{size .}}</dd></div>{{end}}{{end}}
   <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
 </dl>
-<div class="wide"><table class="candidates">
-  <thead><tr><th title="The first that has room is taken. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n">Memory per job</th>{{end}}<th>Zone</th></tr></thead>
+<div class="wide"><table class="candidates{{if .ChooseBy}} priced{{end}}">
+  <thead><tr><th title="{{if .ChooseBy}}By {{.ChooseBy}}, as the prices are now{{else}}The first that has room is taken{{end}}. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n">Memory per job</th>{{end}}
+    {{- if .ChooseBy}}<th class="n" title="USD for each hour of the VM">Price</th><th class="n" title="How long a job takes, compared with the others">Job time</th><th class="n" title="Price x job time / jobs per VM, in USD: what a job costs that takes an hour at a job time of 1">Job cost</th>{{end}}<th>Zone</th></tr></thead>
   <tbody>
   {{range .Candidates}}
-  <tr><td>{{.Tier}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
+  <tr><td>{{if .TooDear}}<span class="quiet">not used</span>{{else}}{{.Tier}}{{end}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
     {{- if $.Mixed}}{{with $.Of .}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}{{with .DockerMemory}} <small>{{size .}} Docker</small>{{end}}</td>{{end}}{{end}}
-    <td>{{.Zone}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{stamp .AloneUntil $.Now}} more</span>{{end}}</td></tr>
+    {{- if $.ChooseBy}}<td class="n">{{if .Price}}{{usd .Price}}{{if .PriceFrom.IsZero}} <small>configured</small>{{end}}{{else}}<span class="quiet">not known</span>{{end}}</td>
+    <td class="n">{{.JobTime}}</td><td class="n">{{if .Cost}}{{usd .Cost}}{{end}}</td>{{end}}
+    <td>{{.Zone}}{{if .TooDear}} <span class="quiet">above max_price</span>{{end}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{stamp .AloneUntil $.Now}} more</span>{{end}}</td></tr>
   {{end}}
   </tbody>
 </table></div>
-{{if .Draws}}<p class="quiet">Of those with the same number, one is drawn for each new VM.</p>{{end}}
+{{if .ChooseBy}}<p class="quiet">{{template "chosen" .}} Prices are in USD for each hour of a VM, with everything. Without a price, the order in the configuration counts.</p>
+{{else if .Draws}}<p class="quiet">Of those with the same number, one is drawn for each new VM.</p>{{end}}
 {{end}}
+{{define "chosen"}}The {{if eq .ChooseBy "time"}}shortest time{{else}}lowest cost{{end}} of a job is chosen for each new VM
+{{- if .Similar}}. Those within {{percent .Similar}} of it count as equal, and one of them is drawn{{end}}{{if .MaxPrice}}. None above {{.MaxPrice}} USD an hour is used{{end}}.{{end}}
 {{define "state"}}<span>{{if .Active}}<b class="good">● active</b>{{if not .Profile.Until.IsZero}} for {{stamp .Profile.Until .Now}} more, then {{.Profile.Default}}{{end}}{{else if eq .Name .Profile.Default}}<span class="quiet">default</span>{{end}}</span>{{end}}
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
 {{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}

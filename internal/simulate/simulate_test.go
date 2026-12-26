@@ -104,6 +104,30 @@ func TestSizes(t *testing.T) {
 	}
 }
 
+// TestByCost has a fast VM and a slow one that costs less, but not for each job.
+func TestByCost(t *testing.T) {
+	ways := []policy.Candidate{
+		{ID: policy.CandidateID{Profile: "fleet", Index: 0}, Tier: 1, Price: 0.1, JobTime: 2}, {ID: policy.CandidateID{Profile: "fleet", Index: 1}, Tier: 2, Price: 0.15, JobTime: 0.5},
+	}
+	jobs := []Job{{Queued: noon, Duration: time.Hour}}
+	profile := fleet
+	var took [2]time.Duration
+	for i, by := range []string{"", policy.ByCost} {
+		profile.Choose.By = by
+		r, err := Run(policy.Settings{MaxVMs: 1, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": profile}}, ways, queues, DefaultDelays, jobs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		took[i] = r.JobTime
+		if price := ways[i].Price; r.Cost < 0.999*price*r.VMTime.Hours() || r.Cost > 1.001*price*r.VMTime.Hours() {
+			t.Errorf("%s in VMs cost %.3f, want %g for each hour", r.VMTime, r.Cost, price)
+		}
+	}
+	if took != [2]time.Duration{2 * time.Hour, 30 * time.Minute} {
+		t.Errorf("the job took %v", took)
+	}
+}
+
 // TestRandom checks the promises of the design in many random worlds where a lot goes wrong.
 func TestRandom(t *testing.T) {
 	for seed := range uint64(300) {
@@ -123,9 +147,10 @@ func TestRandom(t *testing.T) {
 					IdleTimeout: time.Duration(1+random.IntN(10)) * time.Minute,
 					MaxAge:      time.Duration(20+random.IntN(300)) * time.Minute,
 					WaitForSlot: []time.Duration{0, 3 * time.Minute, 15 * time.Minute, policy.Forever}[random.IntN(4)],
+					Choose:      policy.Choose{By: []string{"", policy.ByCost, policy.ByTime}[random.IntN(3)], Similar: 0.1},
 				}
 				for j := range 1 + random.IntN(4) { // similar VMs or not, of the same size or not
-					ways = append(ways, policy.Candidate{ID: policy.CandidateID{Profile: name, Index: j}, Tier: 1 + j/2, Slots: random.IntN(5)})
+					ways = append(ways, policy.Candidate{ID: policy.CandidateID{Profile: name, Index: j}, Tier: 1 + j/2, Slots: random.IntN(5), Price: float64(random.IntN(4)) / 10})
 				}
 				for range 1 + random.IntN(3) {
 					queues = append(queues, policy.Queue{Profile: name, Priority: random.IntN(3)})

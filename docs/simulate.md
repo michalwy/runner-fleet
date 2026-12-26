@@ -33,7 +33,9 @@ gh api --paginate "repos/$repo/actions/runs?created=>=$since&per_page=100" --jq 
 GitHub returns at most 1,000 runs for one search, so take a shorter time for a busy repository.
 
 Without `-slots`, each kind of VM in `vms` has the slots that the configuration gives it, and those of the first tier are drawn as in the real fleet. With `-slots`,
-every VM has that number.
+every VM has that number, and `job_time`, `price` and `choose_by` do not count.
+
+If every kind of VM has a [`price`](cost.md), the cost comes from that without `-price`. The prices of now are not asked for.
 
 With [variants](variants.md), `-variant fast` replays the jobs with that one. Without it the default variant counts.
 
@@ -41,7 +43,7 @@ To follow the jobs of today instead, use the [dry run](dry-run.md).
 
 ## What it leaves out
 
-- A job takes as long as in the list, however many jobs share the VM. With more slots the real ones get slower (see the
+- A job takes as long as in the list, times the `job_time` of its VM if the configuration has one, however many jobs share the VM. With more slots the real ones get slower (see the
   measurements in [`design.md`](design.md)), so choose the machine type together with the number of slots.
 - Every VM can be created, and none is taken back.
 - A job that needs another one is queued at the time in the list, even if that other one had to wait longer. So long waits add up more in reality.

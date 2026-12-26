@@ -62,7 +62,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		v := c.vms[name]
 		one := status.VM{
 			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Drained: drained[name],
-			Created: v.created, IdleSince: v.idleSince, Slots: v.slots,
+			Created: v.created, IdleSince: v.idleSince, Slots: v.slots, Price: v.price, Choice: v.choice,
 		}
 		if v.phase == policy.Deleting || v.phase == policy.Broken {
 			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()
@@ -88,6 +88,9 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		q.Totals.Finished = maps.Clone(q.Totals.Finished)
 		f.Queues = append(f.Queues, q)
 	}
+	for _, name := range slices.Sorted(maps.Keys(c.priceless)) {
+		f.PriceProblems = append(f.PriceProblems, status.PriceProblem{Cloud: name, Reason: c.priceless[name]})
+	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 		f.Profiles = append(f.Profiles, c.profile(name, rules.Profiles[name], known, hours))
 	}
@@ -96,6 +99,16 @@ func (c *Controller) status(now time.Time) status.Fleet {
 
 func sharing(slots int, limits cloud.JobLimits) status.Sharing {
 	return status.Sharing{Slots: slots, JobMemory: limits.Memory, DockerMemory: limits.DockerMemory}
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+	return 1
 }
 
 // changeable compares the settings of the configuration with those that count.
@@ -137,6 +150,9 @@ func (c *Controller) profile(name string, rules policy.Profile, known policy.Sta
 		slots, _ := rules.SlotsOf(variant)
 		v.Sharing = sharing(slots, own.Limits)
 		v.VMHours = hours[kind{name, variant}]
+		choose := rules.ChooseOf(variant)
+		v.ChooseBy, v.MaxPrice, v.Similar = choose.By, choose.MaxPrice, choose.Similar
+		var ways []policy.Candidate
 		for i, m := range own.Candidates {
 			candidate := status.Candidate{Tier: m.Tier, Machine: status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}}
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
@@ -145,7 +161,18 @@ func (c *Controller) profile(name string, rules policy.Profile, known policy.Sta
 			if of := sharing(cmp.Or(m.Slots, v.Slots), own.limits(m)); of != v.Sharing {
 				candidate.Own = &of
 			}
-			v.Candidates = append(v.Candidates, candidate)
+			way := policy.Candidate{Tier: m.Tier, Slots: v.Of(candidate).Slots, JobTime: m.JobTime}
+			way.Price, candidate.PriceFrom = c.priceOf(m)
+			candidate.JobTime, candidate.Price, candidate.Cost = m.JobTime, way.Price, way.Cost()
+			ways, v.Candidates = append(ways, way), append(v.Candidates, candidate)
+		}
+		if choose.By != "" {
+			for i, place := range choose.Places(ways) {
+				v.Candidates[i].Tier, v.Candidates[i].TooDear = place, place == 0
+			}
+			slices.SortStableFunc(v.Candidates, func(a, b status.Candidate) int {
+				return cmp.Or(compareBool(a.TooDear, b.TooDear), cmp.Compare(a.Tier, b.Tier), cmp.Compare(a.Cost, b.Cost))
+			})
 		}
 		p.Variants = append(p.Variants, v)
 	}

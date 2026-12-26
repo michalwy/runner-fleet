@@ -26,6 +26,15 @@ type Provider interface {
 	Lives(ctx context.Context) (lives map[string]Life, since time.Time, err error)
 }
 
+// Pricer is a Provider that knows what its Spot VMs cost now.
+type Pricer interface {
+	// SpotPrices returns the prices in USD for one hour of a machine. Those that it could not read are missing, and the error says why.
+	SpotPrices(ctx context.Context, kinds []Kind) (map[Kind]float64, error)
+}
+
+// Kind is what a price depends on.
+type Kind struct{ Type, Zone string }
+
 var (
 	// ErrNoCapacity means that the cloud has no room for this VM now, or that a quota is used up: try the next candidate.
 	ErrNoCapacity = errors.New("no capacity")
