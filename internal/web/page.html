@@ -41,10 +41,10 @@
     {{range .Queues}}
     <tr>
       <td>{{.Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
-        {{- if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}
-        <br><small>{{.Totals.Succeeded}} succeeded, {{.Totals.Others}} other, {{if .Totals.Lost}}<span class="bad">{{.Totals.Lost}} lost</span>{{else}}0 lost{{end}}</small></td>
+        {{- if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}</td>
       <td class="n big">{{.Waiting}}</td><td class="n big">{{.Running}}</td>
     </tr>
+    <tr class="more"><td colspan="3"><small>{{.Totals.Succeeded}} succeeded, {{.Totals.Others}} other, {{if .Totals.Lost}}<span class="bad">{{.Totals.Lost}} lost</span>{{else}}0 lost{{end}}</small></td></tr>
     {{end}}
     </tbody>
   </table>

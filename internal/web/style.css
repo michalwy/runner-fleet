@@ -54,6 +54,9 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .now { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; margin: 16px 0; }
 .now > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .now section { margin: 0; }
+.more td { padding-top: 0; border-top: 0; }
+tr:has(+ .more) td { padding-bottom: 0; }
+th.n:last-child, td.n:last-child { padding-right: 0; }
 .big { font-size: 20px; line-height: 1.2; }
 .vms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 12px; }
 article { min-width: 0; padding: 10px 12px; border-radius: 6px; background: var(--page); font-size: 14px; }
