@@ -40,6 +40,8 @@ profiles:
     wait_for_slot: 10m
     vms:
       - { type: e2-standard-4, zone: europe-west1-b }
+      - - { type: e2-standard-4, zone: europe-west1-c }
+        - { type: n4d-standard-4, zone: europe-west1-c, disk_type: hyperdisk-balanced }
 choices:
   kubernetes: { config_map: runner-fleet-choices }
 repositories:
