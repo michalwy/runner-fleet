@@ -31,6 +31,8 @@ Take a project for this alone: the controller may delete VMs in it.
   a restart are not repeated, and the VM hours of the day are only guessed: no new VM for 10 minutes after each start, and then
   only about as many as the daily limit allows on average, until the controller has run for a day.
 
+  One more is optional: `compute.advice.capacityHistory`, for prices, if you let the fleet [choose VMs by their cost](cost.md).
+
   The VMs themselves have no service account.
 - A quota that fits `max_vms`, and a budget alert. The limits of runner-fleet do not replace it.
 
@@ -150,6 +152,8 @@ The VMs of one list can also have different sizes. Then say for each how many jo
 - `max_vms` counts VMs, so with larger VMs more jobs run within the same limit.
 - With `wait_for_slot`, jobs wait only until there are enough of them for the VM that would be next.
 - A VM keeps the numbers that it was created with. A change counts for new VMs.
+
+Instead of a fixed order, the fleet can take the kind of VM on which a job costs least at the prices of now: [Choosing VMs by their cost](cost.md).
 
 ## 7. Workflows
 

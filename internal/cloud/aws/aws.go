@@ -94,7 +94,10 @@ type known struct {
 	ready      time.Time // when Create was done with it; zero if it is not, or if an earlier controller created it
 }
 
-var _ cloud.Provider = (*AWS)(nil)
+var (
+	_ cloud.Provider = (*AWS)(nil)
+	_ cloud.Pricer   = (*AWS)(nil)
+)
 
 // New returns the provider. The endpoints are nil except in tests.
 func New(s Settings, c sdk.Config, at Endpoint) *AWS {

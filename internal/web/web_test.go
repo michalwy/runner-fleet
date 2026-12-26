@@ -106,6 +106,35 @@ func TestMixedSizes(t *testing.T) {
 	}
 }
 
+// TestPricesOnPage has a variant that is chosen by cost.
+func TestPricesOnPage(t *testing.T) {
+	f := fleet()
+	v := &f.Profiles[0].Variants[1]
+	v.ChooseBy, v.Similar, v.MaxPrice = "cost", 0.1, 0.3
+	v.Candidates[0].Price, v.Candidates[0].PriceFrom, v.Candidates[0].JobTime, v.Candidates[0].Cost = 0.0512, now, 0.75, 0.0192
+	v.Candidates[1].Price, v.Candidates[1].JobTime, v.Candidates[1].TooDear, v.Candidates[1].Tier = 0.4, 1, true, 0
+	f.VMs[0].Price, f.VMs[0].Choice = 0.0499, "the lowest cost: because"
+	f.PriceProblems = []status.PriceProblem{{Cloud: "google", Reason: "it needs a permission"}}
+	h := newServer(func() status.Fleet { return f })
+	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
+	_, page := get(t, h, "/")
+	for _, want := range []string{
+		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `0.4000 <small>configured</small>`, "not used</span>", "above max_price",
+		`<span class="quiet">not known</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
+		"Why this kind: the lowest cost: because", "Not all prices of google can be read", "it needs a permission",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if _, form := get(t, h, "/switch?profile=fleet"); !strings.Contains(form, `<td class="n">0.0512</td>`) || !strings.Contains(form, "above max_price</span>") {
+		t.Error("the page of the switch lacks the prices")
+	}
+	if _, text := get(t, h, "/metrics"); !strings.Contains(text, `type="n4d-standard-4",zone="europe-west1-b",spot="true"} 0.0512`) {
+		t.Error("the metrics lack the price")
+	}
+}
+
 func TestPage(t *testing.T) {
 	code, page := get(t, server(fleet), "/")
 	if code != 200 {

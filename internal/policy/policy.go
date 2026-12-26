@@ -46,11 +46,13 @@ type Profile struct {
 	WaitForSlot time.Duration      // how long jobs that would not fill a new VM wait for a slot of the others; 0: not at all
 	Variants    map[string]Variant // different kinds of VMs, one of them active; empty if there is only one kind, without a name
 	Default     string             // the variant that is active without a choice
+	Choose      Choose             // if there are no variants
 }
 
 // Variant is one kind of VM of a profile.
 type Variant struct {
-	Slots int // runners on a new VM, if its candidate says nothing else
+	Slots  int // runners on a new VM, if its candidate says nothing else
+	Choose Choose
 }
 
 // Choice is what a person chose for a profile.
@@ -149,6 +151,8 @@ type Candidate struct {
 	ID      CandidateID
 	Tier    int       // one of the same tier is drawn at random; the next tier comes only when none of this one can be tried
 	Slots   int       // runners on a new VM; 0: as its variant says
+	Price   float64   // USD for each hour of the VM, with everything; 0: not known
+	JobTime float64   // how long a job takes with all slots in use, compared with the other candidates; 0: not known, so 1
 	Spot    bool      // the cloud can take it back
 	Blocked time.Time // until then it must be left alone
 }
@@ -268,6 +272,7 @@ type plan struct {
 	now        State
 	random     *rand.Rand
 	active     map[string]string // variant of each profile
+	choose     map[string]Choose // of the active variant of each profile
 	candidates []Candidate       // of the active variants, with their slots
 	most       map[string]int    // slots of the largest new VM of each profile
 	demands    []demand
@@ -290,10 +295,11 @@ func newPlan(s Settings, now State) *plan {
 		settings: s, now: now, random: rand.New(rand.NewPCG(now.Seed, 0)), demands: demands(now), underLimit: now.VMHours+now.AssumedHours < s.MaxVMHours,
 		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
 		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
-		active: map[string]string{}, most: map[string]int{},
+		active: map[string]string{}, most: map[string]int{}, choose: map[string]Choose{},
 	}
 	for name, profile := range s.Profiles {
 		p.active[name] = profile.Active(now.Choices[name], now.Now)
+		p.choose[name] = profile.ChooseOf(p.active[name])
 	}
 	for _, c := range now.Candidates {
 		profile, known := s.Profiles[c.ID.Profile]
@@ -477,29 +483,40 @@ func (p *plan) together(profile string, missing []int) (jobs int) {
 	return jobs
 }
 
-// ways returns those of which one is drawn for a new VM: all of the first tier that has any that can be tried. A queue that asks for
-// ordinary VMs gets the first tier that has one, if there is any, and only the ordinary ones of it.
+// ways returns those of which one is drawn for a new VM: all of the first tier that has any that can be tried, or those that are best by
+// their price. A queue that asks for ordinary VMs gets only ordinary ones, if there are any.
 func (p *plan) ways(q Queue) []Candidate {
 	var all, ordinary []Candidate
 	for _, c := range p.candidates {
 		if c.ID.Profile != q.Profile || p.now.Now.Before(c.Blocked) || p.failed[c.ID] {
 			continue
 		}
-		if len(all) == 0 || c.Tier == all[0].Tier {
-			all = append(all, c)
-		}
-		if !c.Spot && (len(ordinary) == 0 || c.Tier == ordinary[0].Tier) {
+		all = append(all, c)
+		if !c.Spot {
 			ordinary = append(ordinary, c)
 		}
 	}
-	if q.Ordinary && len(ordinary) > 0 {
-		return ordinary
+	choose := p.choose[q.Profile]
+	if q.Ordinary {
+		if best := choose.best(ordinary); len(best) > 0 {
+			return best
+		}
 	}
-	return all
+	return choose.best(all)
 }
 
 // choice says for the log how a candidate was found.
 func (p *plan) choice(drawn Candidate, from int) string {
+	if choose := p.choose[drawn.ID.Profile]; choose.By != "" {
+		if drawn.Price > 0 {
+			return choose.why(drawn, from)
+		}
+		return "without a price, " + p.inOrder(drawn, from)
+	}
+	return p.inOrder(drawn, from)
+}
+
+func (p *plan) inOrder(drawn Candidate, from int) string {
 	tier := 0
 	for _, c := range p.candidates {
 		if c.ID.Profile == drawn.ID.Profile && c.Tier == drawn.Tier {

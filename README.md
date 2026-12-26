@@ -32,6 +32,7 @@ on your VMs, and it refuses them.
 - [A fleet at AWS](docs/aws.md), alone or together with Google
 - [Watching it](docs/watching.md): status page, metrics for Prometheus, MCP server for AI assistants
 - [Variants](docs/variants.md): a cheap fleet and a fast one, and a switch between them
+- [Choosing VMs by their cost](docs/cost.md): the best kind of VM at the prices of now
 - [Changing settings](docs/settings.md) while the fleet runs
 - [Simulator](docs/simulate.md): what other settings would have cost with your jobs of last month
 - [Design](docs/design.md): how it works and why, what was measured, and what is safe about it

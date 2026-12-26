@@ -40,6 +40,7 @@ type Result struct {
 	VMTime  time.Duration // all VMs together
 	// SlotTime counts the VMTime of each VM as often as it has slots.
 	SlotTime time.Duration
+	Cost     float64       // of the VMs whose price is known, in USD
 	JobTime  time.Duration // all jobs together
 	Waits    []time.Duration
 }
@@ -92,6 +93,7 @@ type vm struct {
 	runners []*runner
 	span    int
 	gone    bool
+	way     policy.Candidate
 }
 
 type runner struct {
@@ -100,7 +102,7 @@ type runner struct {
 	job   Job
 }
 
-// Run replays the jobs of some queues, which share the limits. Without candidates every profile has one, with the slots of its settings.
+// Run replays the jobs of some queues, which share the limits. A job takes as long as in the list, times the JobTime of its VM. Without candidates every profile has one, with the slots of its settings.
 func Run(s policy.Settings, candidates []policy.Candidate, queues []policy.Queue, d Delays, jobs []Job) (Result, error) {
 	return newWorld(s, candidates, queues, d, rand.New(rand.NewPCG(1, 2))).run(jobs)
 }
@@ -217,7 +219,8 @@ func (w *world) create(a policy.Create) {
 	}
 	w.result.VMs++
 	w.spans = append(w.spans, policy.Span{From: w.now})
-	v := &vm{span: len(w.spans) - 1, VM: policy.VM{
+	way := w.ways[slices.IndexFunc(w.ways, func(c policy.Candidate) bool { return c.ID == a.Candidate })]
+	v := &vm{span: len(w.spans) - 1, way: way, VM: policy.VM{
 		Name: fmt.Sprintf("vm-%06d", w.result.VMs), Created: w.now,
 		Profile: a.Candidate.Profile, Variant: a.Candidate.Variant, Candidate: a.Candidate, Slots: a.Slots,
 	}}
@@ -266,6 +269,7 @@ func (w *world) remove(v *vm) {
 	v.gone, v.runners = true, nil
 	w.spans[v.span].Until = w.now
 	w.result.VMTime += w.now.Sub(v.Created)
+	w.result.Cost += w.now.Sub(v.Created).Hours() * v.way.Price
 	w.result.SlotTime += w.now.Sub(v.Created) * time.Duration(v.Slots)
 	w.vms = slices.DeleteFunc(w.vms, func(o *vm) bool { return o == v })
 }
@@ -293,19 +297,23 @@ func (w *world) match() {
 				continue
 			}
 			r.job, r.Busy, q.jobs = q.jobs[0], true, q.jobs[1:]
+			takes := r.job.Duration
+			if v.way.JobTime > 0 {
+				takes = time.Duration(float64(takes) * v.way.JobTime)
+			}
 			q.running++
 			w.result.Waits = append(w.result.Waits, w.now.Sub(r.job.Queued))
-			w.after(r.job.Duration, func() { w.finish(v, r) })
+			w.after(takes, func() { w.finish(v, r, takes) })
 		}
 	}
 }
 
-func (w *world) finish(v *vm, r *runner) {
+func (w *world) finish(v *vm, r *runner, took time.Duration) {
 	if v.gone {
 		return
 	}
 	w.queues[r.Queue].running--
-	w.result.JobTime += r.job.Duration
+	w.result.JobTime += took
 	v.runners = slices.DeleteFunc(v.runners, func(o *runner) bool { return o == r })
 	if !slices.ContainsFunc(v.runners, func(o *runner) bool { return o.Busy }) {
 		v.IdleSince = w.now

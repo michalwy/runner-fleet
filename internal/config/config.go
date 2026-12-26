@@ -67,18 +67,21 @@ type Google struct {
 	Subnet  string `yaml:"subnet"` // the name; it must exist in the region of every candidate
 	Image   string `yaml:"image"`  // projects/my-ci-project/global/images/family/runner-fleet
 	DiskGB  int    `yaml:"disk_gb"`
+	// ExtraPrice is what a VM costs besides its machine, such as its address and disk, in USD for each hour.
+	ExtraPrice float64 `yaml:"extra_price"`
 }
 
 // AWS says where at AWS the VMs are created. The subnet, the security group and the image have the same names in every region.
 type AWS struct {
-	Bucket          string `yaml:"bucket"` // private; it holds the mailboxes of the VMs
-	BucketRegion    string `yaml:"bucket_region"`
-	Subnet          string `yaml:"subnet"`           // its tag Name; one in the zone of every candidate
-	SecurityGroup   string `yaml:"security_group"`   // its name
-	Image           string `yaml:"image"`            // the value of the tag runner-fleet-image
-	InstanceProfile string `yaml:"instance_profile"` // the name; with the role of the VMs
-	ScheduleRole    string `yaml:"schedule_role"`    // the ARN of the role that ends VMs
-	DiskGB          int    `yaml:"disk_gb"`
+	Bucket          string  `yaml:"bucket"` // private; it holds the mailboxes of the VMs
+	BucketRegion    string  `yaml:"bucket_region"`
+	Subnet          string  `yaml:"subnet"`           // its tag Name; one in the zone of every candidate
+	SecurityGroup   string  `yaml:"security_group"`   // its name
+	Image           string  `yaml:"image"`            // the value of the tag runner-fleet-image
+	InstanceProfile string  `yaml:"instance_profile"` // the name; with the role of the VMs
+	ScheduleRole    string  `yaml:"schedule_role"`    // the ARN of the role that ends VMs
+	DiskGB          int     `yaml:"disk_gb"`
+	ExtraPrice      float64 `yaml:"extra_price"` // as at Google
 }
 
 // Limits bound the cost, whatever the demand is.
@@ -106,7 +109,19 @@ type Variant struct {
 	Slots        int    `yaml:"slots"`
 	JobMemory    Size   `yaml:"job_memory"`
 	DockerMemory Size   `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
-	VMs          []Tier `yaml:"vms"`           // tried in order
+	VMs          []Tier `yaml:"vms"`           // tried in order, except with ChooseBy
+	// ChooseBy takes the VM with the lowest cost of a job, or the shortest time, instead of the order. Without prices the order counts.
+	ChooseBy string   `yaml:"choose_by"`
+	MaxPrice float64  `yaml:"max_price"` // USD for each hour of a VM, ExtraPrice included; 0: no limit
+	Similar  *float64 `yaml:"similar"`   // the part by which others may be worse than the best and are drawn too
+}
+
+func (v Variant) choose() policy.Choose {
+	c := policy.Choose{By: v.ChooseBy, MaxPrice: v.MaxPrice}
+	if v.Similar != nil {
+		c.Similar = *v.Similar
+	}
+	return c
 }
 
 // Candidates returns the candidates of all tiers, each with the number of its tier, from 1 on.
@@ -153,6 +168,20 @@ type VM struct {
 	Slots        int   `yaml:"slots"`
 	JobMemory    Size  `yaml:"job_memory"`
 	DockerMemory *Size `yaml:"docker_memory"` // 0m: on the disk, whatever the variant says
+	// JobTime is how long a job takes with all slots in use, compared with the other machines. Only its proportions matter.
+	JobTime float64 `yaml:"job_time"`
+	Price   float64 `yaml:"price"` // USD for each hour of the machine, if the cloud does not say it
+}
+
+// ExtraPrice is that of the cloud of a candidate.
+func (p Provider) ExtraPrice(vm *VM) float64 {
+	switch in := vm.Cloud(); {
+	case in == CloudGoogle && p.Google != nil:
+		return p.Google.ExtraPrice
+	case in == CloudAWS && p.AWS != nil:
+		return p.AWS.ExtraPrice
+	}
+	return 0
 }
 
 // Share is how the jobs of a VM share it.
@@ -303,6 +332,15 @@ func (c *Config) setDefaults() {
 			three := 3
 			p.MaxRetries = &three
 		}
+		if p.ChooseBy != "" && p.Similar == nil {
+			p.Similar = new(similar)
+		}
+		for name, v := range p.Variants {
+			if v.ChooseBy != "" && v.Similar == nil {
+				v.Similar = new(similar)
+				p.Variants[name] = v
+			}
+		}
 		for _, v := range p.All() {
 			for _, vm := range v.Candidates() {
 				setDefault(&vm.DiskType, map[string]string{CloudGoogle: "pd-balanced", CloudAWS: "gp3"}[vm.Cloud()])
@@ -311,6 +349,9 @@ func (c *Config) setDefaults() {
 		c.Profiles[name] = p
 	}
 }
+
+// similar is the default of Variant.Similar. Prices change all the time, so a smaller difference means little.
+const similar = 0.1
 
 func setDefault[T comparable](v *T, def T) {
 	var zero T
@@ -358,6 +399,7 @@ func (c *Config) check() error {
 		k.that(googleName.MatchString(g.Subnet), "provider.google.subnet: need the name of a subnet")
 		k.that(googleImage.MatchString(g.Image), "provider.google.image: need projects/<project>/global/images/<name> or .../images/family/<name>")
 		k.that(g.DiskGB >= 20, "provider.google.disk_gb: need at least 20, the size of the image")
+		k.that(isPrice(g.ExtraPrice), "provider.google.extra_price: need USD for each hour, like 0.01")
 	}
 
 	if a := c.Provider.AWS; a != nil {
@@ -370,6 +412,7 @@ func (c *Config) check() error {
 		}
 		k.that(awsRole.MatchString(a.ScheduleRole), "provider.aws.schedule_role: need arn:aws:iam::<account>:role/<name>")
 		k.that(a.DiskGB >= 20, "provider.aws.disk_gb: need at least 20, the size of the image")
+		k.that(isPrice(a.ExtraPrice), "provider.aws.extra_price: need USD for each hour, like 0.01")
 	}
 
 	// Both limits are required: nobody should find out by the bill that there was none.
@@ -431,6 +474,7 @@ func (p Profile) check(k *checker, name string, clouds []string) {
 	}
 	k.that(p.Slots == 0 && p.JobMemory == 0 && p.DockerMemory == 0 && p.VMs == nil,
 		"%s: slots, job_memory, docker_memory and vms belong into each of the variants", at)
+	k.that(p.ChooseBy == "" && p.MaxPrice == 0 && p.Similar == nil, "%s: choose_by, max_price and similar belong into the variants", at)
 	_, known := p.Variants[p.DefaultVariant]
 	k.that(known, "%s.default_variant: need one of the variants", at)
 	for _, variant := range slices.Sorted(maps.Keys(p.Variants)) {
@@ -443,6 +487,10 @@ func (p Profile) check(k *checker, name string, clouds []string) {
 func (v Variant) check(k *checker, at string, clouds []string) {
 	own := Share{v.Slots, v.JobMemory, v.DockerMemory}
 	own.check(k, at)
+	k.that(v.ChooseBy == "" || v.ChooseBy == policy.ByCost || v.ChooseBy == policy.ByTime, "%s.choose_by: need cost or time", at)
+	k.that(isPrice(v.MaxPrice), "%s.max_price: need USD for each hour of a VM, like 0.25", at)
+	k.that(v.Similar == nil || *v.Similar >= 0 && *v.Similar <= 1, "%s.similar: need a part from 0 to 1, like 0.1", at)
+	k.that(v.ChooseBy != "" || v.MaxPrice == 0 && v.Similar == nil, "%s: max_price and similar need choose_by", at)
 	k.that(len(v.VMs) > 0, "%s.vms: need at least one", at)
 	for i, tier := range v.VMs {
 		at := fmt.Sprintf("%s.vms[%d]", at, i)
@@ -455,6 +503,10 @@ func (v Variant) check(k *checker, at string, clouds []string) {
 			if s := v.Share(&vm); s != own {
 				s.check(k, at)
 			}
+			k.that(vm.JobTime == 0 || vm.JobTime >= 0.01 && vm.JobTime <= 100, "%s.job_time: need a number from 0.01 to 100", at)
+			k.that(vm.JobTime != 0 || v.ChooseBy == "", "%s.job_time: missing; choose_by needs it for every kind of VM", at)
+			k.that(isPrice(vm.Price), "%s.price: need USD for each hour of the machine, like 0.2", at)
+			k.that(vm.Price > 0 || vm.Spot || v.MaxPrice == 0, "%s.price: missing; the clouds only tell the prices of Spot VMs, so max_price needs it", at)
 			types, disks := googleName, googleName
 			switch in := vm.Cloud(); in {
 			case "":
@@ -471,6 +523,8 @@ func (v Variant) check(k *checker, at string, clouds []string) {
 		}
 	}
 }
+
+func isPrice(usd float64) bool { return usd >= 0 && usd <= 1000 }
 
 func (s Share) check(k *checker, at string) {
 	k.that(s.Slots >= 1 && s.Slots <= 32, "%s.slots: need 1 to 32", at)
@@ -489,10 +543,10 @@ func (c *Config) Policy() policy.Settings {
 		own := policy.Profile{
 			Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),
 			WaitForSlot: time.Duration(p.WaitForSlot),
-			Variants:    map[string]policy.Variant{}, Default: p.DefaultVariant,
+			Variants:    map[string]policy.Variant{}, Default: p.DefaultVariant, Choose: p.choose(),
 		}
 		for variant, v := range p.Variants {
-			own.Variants[variant] = policy.Variant{Slots: v.Slots}
+			own.Variants[variant] = policy.Variant{Slots: v.Slots, Choose: v.choose()}
 		}
 		s.Profiles[name] = own
 	}

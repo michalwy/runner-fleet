@@ -151,6 +151,8 @@ If you ever delete this role and create it again, start the controller again too
 
 </details>
 
+If you let the fleet [choose VMs by their cost](cost.md), add `ec2:DescribeSpotPriceHistory` to the actions of `Look`. Without it the order of the configuration counts.
+
 Do not limit `s3:ListBucket` to a prefix. S3 says that an object does not exist only to those who may list the whole bucket, and *forbidden* to everybody else.
 
 **Who may take this role** depends on where the controller runs. It uses whatever AWS's own programs would find:

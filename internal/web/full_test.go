@@ -27,8 +27,9 @@ func full() (status.Fleet, *status.Log) {
 				{Tier: 1, Machine: other}, {Tier: 1, Machine: spot, AloneUntil: now.Add(4 * time.Minute), Reason: "ZONE_RESOURCE_POOL_EXHAUSTED"},
 				{Tier: 2, Machine: status.Machine{Cloud: "google", Type: "e2-standard-16", Zone: "europe-west1-d"}, Own: &status.Sharing{Slots: 9, JobMemory: 6 << 30}},
 			}},
-			{Name: "fast", Sharing: status.Sharing{Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30}, VMHours: 4.3, Candidates: []status.Candidate{
-				{Tier: 1, Machine: spot}, {Tier: 2, Machine: status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-c"}},
+			{Name: "fast", ChooseBy: "time", Similar: 0.1, MaxPrice: 0.5, Sharing: status.Sharing{Slots: 4, JobMemory: 7 << 30, DockerMemory: 4 << 30}, VMHours: 4.3, Candidates: []status.Candidate{
+				{Tier: 1, Machine: spot, Price: 0.1034, PriceFrom: now, JobTime: 0.75, Cost: 0.0194},
+				{Tier: 2, Machine: status.Machine{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-c"}, Price: 0.41, JobTime: 0.75, Cost: 0.0769},
 			}},
 		},
 	}}
@@ -59,6 +60,7 @@ func full() (status.Fleet, *status.Log) {
 		switch i {
 		case 0:
 			v.Variant, v.Machine, v.Drained = "fast", spot, "variant cheap is active"
+			v.Price, v.Choice = 0.1012, "the shortest time: 0.1012 USD an hour x job time 0.75 / 4 jobs = 0.0190"
 		case 6:
 			v.State, v.Reason, v.Since, v.Ordered = status.Deleting, "no job for 5m0s", now.Add(-40*time.Second), true
 		case 7:

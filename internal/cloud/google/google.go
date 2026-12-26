@@ -53,7 +53,10 @@ type Google struct {
 	tokens   oauth2.TokenSource
 }
 
-var _ cloud.Provider = (*Google)(nil)
+var (
+	_ cloud.Provider = (*Google)(nil)
+	_ cloud.Pricer   = (*Google)(nil)
+)
 
 // New returns the provider. The base is https://compute.googleapis.com/compute/v1, except in tests.
 func New(s Settings, base string, client *http.Client, tokens oauth2.TokenSource) *Google {
@@ -75,6 +78,10 @@ func isStatus(err error, status int) bool {
 
 // call sends one request below projects/{project}.
 func (g *Google) call(ctx context.Context, method, path string, body, reply any) error {
+	return g.callAt(ctx, g.base, method, path, body, reply)
+}
+
+func (g *Google) callAt(ctx context.Context, base, method, path string, body, reply any) error {
 	token, err := g.tokens.Token()
 	if err != nil {
 		return fmt.Errorf("access token: %w", err)
@@ -87,7 +94,7 @@ func (g *Google) call(ctx context.Context, method, path string, body, reply any)
 		}
 		content = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, g.base+"/projects/"+g.settings.Project+path, content)
+	req, err := http.NewRequestWithContext(ctx, method, base+"/projects/"+g.settings.Project+path, content)
 	if err != nil {
 		return err
 	}
