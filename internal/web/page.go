@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,12 +28,13 @@ var functions = template.FuncMap{
 	"hours":    func(h float64) string { return fmt.Sprintf("%.1f", h) },
 	"day":      func(t time.Time) string { return t.UTC().Format("Mon 2 Jan, 15:04 UTC") },
 	"span":     span,
-	"plain":    strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace, // a duration within a text
+	"plain":    plain,
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
 	"until":    func(t time.Time, step time.Duration) string { return t.Add(step).UTC().Format("15:04") },
 	"script":   func() template.JS { return script },
 	"at":       func(v status.Variant, now time.Time) variantAt { return variantAt{v, now} },
 	"stamp":    stamp,
+	"when":     when,
 	"iso":      iso,
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
@@ -43,6 +45,11 @@ var functions = template.FuncMap{
 		return fmt.Sprintf("%d MB", n>>20)
 	},
 }
+
+// plain writes the durations within a text as people do: 5m and not 5m0s.
+var plain = strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace
+
+func brief(d time.Duration) string { return plain(d.String()) }
 
 // variantAt is a variant with the time of the page.
 type variantAt struct {
@@ -55,6 +62,20 @@ func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z")
 // stamp writes how far away a time is, with the time itself for whoever points at it. The script of the page keeps it right.
 func stamp(t, now time.Time) template.HTML {
 	return template.HTML(fmt.Sprintf(`<time datetime="%s" title="%s">%s</time>`, iso(t), t.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), span(now.Sub(t).Abs()))) //nolint:gosec // no text of others
+}
+
+// when is a cell of a list with the time of something: how long ago it was, and after an hour the time itself, with the date if that
+// is another one. The script of the page does the same as time goes on.
+func when(t, now time.Time) template.HTML {
+	t, now = t.UTC(), now.UTC()
+	full, text := t.Format("2 Jan, 15:04"), span(max(0, now.Sub(t)))+" ago"
+	if now.Sub(t) >= time.Hour {
+		text = full
+		if t.Format(time.DateOnly) == now.Format(time.DateOnly) {
+			text = t.Format("15:04")
+		}
+	}
+	return template.HTML(fmt.Sprintf(`<td data-at="%s" data-full="%s" title="%s">%s</td>`, iso(t), full, t.Format("Mon 2 Jan, 15:04:05 UTC"), text)) //nolint:gosec // no text of others
 }
 
 // span writes a duration for people: 45s, 5m, 2h 10m.
@@ -106,15 +127,52 @@ func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
 // Ago is how long ago something was, or how long it is until then.
 func (o overview) Ago(t time.Time) template.HTML { return stamp(t, o.Now) }
 
-// Changed lists the settings that are not as in the configuration, and those that were changed to something that does not count.
-func (o overview) Changed() []status.Setting {
-	var all []status.Setting
+// Ignored lists the settings that a person changed to something that does not count.
+func (o overview) Ignored() []status.Setting {
+	return slices.DeleteFunc(slices.Clone(o.Settings), func(s status.Setting) bool { return s.Problem == "" })
+}
+
+// fact is a setting with its value for people.
+type fact struct {
+	Title, Help, Value string
+	Before             string // the value in the configuration if a person changed it
+}
+
+// fact describes a setting that can be changed on the page of the settings.
+func (o overview) fact(place, name, value string) fact {
+	f := fact{Title: about[name].title, Help: about[name].help, Value: value}
 	for _, s := range o.Settings {
-		if s.Changed() || s.Problem != "" {
-			all = append(all, s)
+		if s.Name == place+name && s.Changed() {
+			f.Before = s.Configuration
 		}
 	}
-	return all
+	return f
+}
+
+// Shared are the settings of all profiles together.
+func (o overview) Shared() []fact {
+	if o.SoftMaxVMs == 0 {
+		return []fact{o.fact("limits.", "soft_max_vms", "none")}
+	}
+	return []fact{
+		o.fact("limits.", "soft_max_vms", strconv.Itoa(o.SoftMaxVMs)),
+		o.fact("limits.", "soft_max_wait", brief(o.SoftMaxWait)),
+	}
+}
+
+// Facts are the settings of a profile.
+func (o overview) Facts(p status.Profile) []fact {
+	place, wait := "profiles."+p.Name+".", "no"
+	if p.Forever() {
+		wait = "as long as it takes"
+	} else if p.WaitForSlot > 0 {
+		wait = "up to " + brief(p.WaitForSlot)
+	}
+	return []fact{
+		o.fact(place, "idle_timeout", brief(p.IdleTimeout)),
+		o.fact(place, "wait_for_slot", wait),
+		{Title: "Oldest VM for new jobs", Help: "A VM of this age gets no new job, and goes after its last one.", Value: brief(p.MaxAge)},
+	}
 }
 
 // Short leaves out the owner of a repository if all have the same.

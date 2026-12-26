@@ -28,7 +28,8 @@ func TestSettings(t *testing.T) {
 		if code, _ := get(t, s, "/settings"); code != 404 {
 			t.Errorf("a page that only reads has a form: %d", code)
 		}
-		if _, page := get(t, s, "/"); strings.Contains(page, `href="settings"`) || !strings.Contains(page, "<code>"+idle+"</code> is <b>2m</b>, and 5m in the configuration") {
+		if _, page := get(t, s, "/"); strings.Contains(page, `href="settings"`) || !strings.Contains(page, "<small>changed, 5m in the configuration</small>") ||
+			!strings.Contains(page, "<code>"+lost+"</code> does not count: no such setting") {
 			t.Error("the page must say what was changed, and not offer to change it")
 		}
 		var got map[string]string

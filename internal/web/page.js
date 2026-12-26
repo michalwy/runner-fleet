@@ -10,11 +10,14 @@
   // computer only says how much time has passed.
   function tell() {
     const now = Date.parse(document.body.dataset.now) + Date.now() - shown;
+    const write = (e, text) => e.textContent === text || (e.textContent = text);
     for (const e of document.querySelectorAll("time")) {
-      const text = span(Math.floor(Math.abs(now - Date.parse(e.dateTime)) / 1000));
-      if (e.textContent !== text) {
-        e.textContent = text;
-      }
+      write(e, span(Math.floor(Math.abs(now - Date.parse(e.dateTime)) / 1000)));
+    }
+    const today = new Date(now).toISOString().slice(0, 10);
+    for (const e of document.querySelectorAll("[data-at]")) { // like the function "when" in page.go
+      const { at, full } = e.dataset, seconds = Math.floor((now - Date.parse(at)) / 1000);
+      write(e, seconds < 3600 ? `${span(Math.max(0, seconds))} ago` : at.startsWith(today) ? full.slice(-5) : full);
     }
   }
 

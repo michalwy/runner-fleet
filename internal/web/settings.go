@@ -13,7 +13,7 @@ import (
 var about = map[string]struct{ title, help string }{
 	"soft_max_vms": {
 		"Soft limit of VMs",
-		"With this many VMs or more, jobs wait for a slot. Only a job that waits longer than the time below gets another VM. 0: no soft limit.",
+		"With this many VMs or more, jobs wait for a slot. Only a job that has waited for the longest wait gets another VM. 0: no soft limit.",
 	},
 	"soft_max_wait": {"Longest wait at the soft limit", "After this time a job may get a VM above the soft limit, up to max_vms. For example 15m."},
 	"idle_timeout":  {"Idle timeout", "How long a VM stays without a job, such as 90s or 5m. The next job starts at once on a VM that is still there."},
