@@ -1,0 +1,92 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+const example = "../../config.example.yaml"
+
+func TestExample(t *testing.T) {
+	c, err := Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Profiles["fleet"]
+	if p.JobMemory != 6<<30 || time.Duration(p.IdleTimeout) != 5*time.Minute || !p.VMs[0].Spot || p.VMs[2].Spot {
+		t.Errorf("read wrongly: %+v", p)
+	}
+	if p.VMs[0].DiskType != "hyperdisk-balanced" || p.VMs[2].DiskType != "pd-balanced" {
+		t.Errorf("disk types: %+v", p.VMs)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for line := range strings.Lines(string(b)) {
+		if !strings.Contains(line, "# default") {
+			kept = append(kept, line)
+		}
+	}
+	c, err := Parse([]byte(strings.Join(kept, "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.Profiles["fleet"]
+	if p.IdleTimeout != Duration(5*time.Minute) || p.MaxAge != Duration(12*time.Hour) || c.Provider.Google.DiskGB != 50 {
+		t.Errorf("defaults: %+v, disk %d", p, c.Provider.Google.DiskGB)
+	}
+}
+
+func TestRefused(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ old, replacement, want string }{
+		{"fleet: example ", "fleet: Example ", "fleet: need a name"},
+		{"app_id: 123456", "app_id: 0", "github.app_id"},
+		{"private_key_file: /run/secrets/github-app.pem", "private_key: abc", "private_key"},
+		{"project: my-ci-project", "project: ''", "provider.google.project"},
+		{"image: projects/my-ci-project/global/images/family/runner-fleet", "image: ubuntu", "provider.google.image"},
+		{"max_vms: 8", "max_vms: 0", "limits.max_vms"},
+		{"max_vm_hours_per_day: 100 ", "# ", "limits.max_vm_hours_per_day"},
+		{"slots: 2", "slots: 0", "profiles.fleet.slots"},
+		{"job_memory: 6g", "job_memory: 6", "not a size"},
+		{"job_memory: 6g", "job_memory: 100m", "profiles.fleet.job_memory"},
+		{"idle_timeout: 5m", "idle_timeout: 5", "not a duration"},
+		{"idle_timeout: 5m", "idle_timeout: -5m", "profiles.fleet.idle_timeout"},
+		{"max_age: 12h", "max_age: 1000h", "profiles.fleet.max_age"},
+		{"zone: europe-west1-c", "zone: europe-west1", "profiles.fleet.vms[1].zone"},
+		{"name: example/app", "name: app", "repositories[0].name"},
+		{"profiles: [fleet]", "profiles: [other]", `no profile "other"`},
+		{"profiles: [fleet]", "profiles: [fleet, fleet]", "twice"},
+		{"slots: 2", "max_retries: 3", "max_retries"}, // planned, and not silently ignored until then
+	} {
+		text := strings.Replace(string(b), test.old, test.replacement, 1)
+		if text == string(b) {
+			t.Fatalf("%q is not in the example", test.old)
+		}
+		if _, err := Parse([]byte(text)); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: want an error with %q, got %v", test.replacement, test.want, err)
+		}
+	}
+}
+
+func TestReportsEverythingAtOnce(t *testing.T) {
+	_, err := Parse([]byte("fleet: example\n"))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, want := range []string{"github.app_id", "provider.google", "limits.max_vms", "profiles", "repositories"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q is missing in:\n%v", want, err)
+		}
+	}
+}
