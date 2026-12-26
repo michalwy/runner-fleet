@@ -11,9 +11,32 @@ import (
 
 const (
 	pricesEvery = time.Hour
-	// pricesAgain is when to ask again after a failure.
+	// pricesSoon is when to ask again after the first failure. The pause doubles up to pricesAgain.
+	pricesSoon  = 10 * time.Second
 	pricesAgain = 5 * time.Minute
+	// pricesLate is how long a failure lasts before people are told. Right after the start it is usual: the key for a cloud may come later.
+	pricesLate = 3 * time.Minute
 )
+
+// priceless is why the prices of a cloud cannot be read.
+type priceless struct {
+	since time.Time
+	err   error
+	told  bool // in the log
+}
+
+// lasting tells whether it does not end by itself soon.
+func (p *priceless) lasting(now time.Time) bool {
+	return errors.Is(p.err, cloud.ErrForbidden) || now.Sub(p.since) >= pricesLate
+}
+
+// reason says it in a few words. The log has the rest.
+func (p *priceless) reason() string {
+	if missing, ok := errors.AsType[*cloud.MissingPermission](p.err); ok {
+		return "the permission " + missing.Permission + " is missing"
+	}
+	return "the log says why"
+}
 
 // price is what a cloud said last.
 type price struct {
@@ -53,7 +76,7 @@ func (c *Controller) watchPrices(ctx context.Context, in string) {
 	if !ok || len(kinds) == 0 {
 		return
 	}
-	for {
+	for wait := pricesSoon; ; {
 		call, cancel := context.WithTimeout(ctx, callTime)
 		found, err := from.SpotPrices(call, kinds)
 		cancel()
@@ -62,11 +85,17 @@ func (c *Controller) watchPrices(ctx context.Context, in string) {
 		}
 		c.learnPrices(in, found, err)
 		next := pricesEvery
-		if err != nil && !errors.Is(err, cloud.ErrForbidden) {
-			next = pricesAgain
+		if err == nil {
+			wait = pricesSoon
+		} else if !errors.Is(err, cloud.ErrForbidden) {
+			next, wait = wait, min(2*wait, pricesAgain)
 		}
-		if !pause(ctx, next) {
+		select {
+		case <-ctx.Done():
 			return
+		case <-time.After(next):
+		case <-c.reach[in].back:
+			wait = pricesSoon
 		}
 	}
 }
@@ -78,15 +107,20 @@ func (c *Controller) learnPrices(in string, found map[cloud.Kind]float64, err er
 	for k, usd := range found {
 		c.prices[k] = price{usd, now}
 	}
-	before := c.priceless[in]
+	p := c.priceless[in]
 	if err == nil {
-		if delete(c.priceless, in); before != "" {
+		if delete(c.priceless, in); p != nil && p.told {
 			c.log.Info("the prices can be read again", "cloud", in)
 		}
 		return
 	}
-	c.priceless[in] = err.Error()
-	if before == "" { // it says the same each time
+	if p == nil {
+		p = &priceless{since: now}
+		c.priceless[in] = p
+	}
+	p.err = err
+	if !p.told && p.lasting(now) { // it says the same each time
+		p.told = true
 		c.log.Warn("not all prices can be read; the last known ones count, then the configuration", "cloud", in, "error", err)
 	}
 }
