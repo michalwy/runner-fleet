@@ -43,6 +43,19 @@ docker exec --user runner "$name" docker run --detach --name web --network servi
 docker exec --user runner "$name" curl --silent --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:8080
 docker exec --user runner "$name" docker run --rm --network services docker.io/library/busybox:1.38 wget -q -O - http://web
 
+# How long the start of a job takes, as far as it is ours: from the order to Docker until the runner has started and ended again, because it
+# has no configuration. Once with nothing in memory, as on a new VM, and once more.
+echo 3 > /proc/sys/vm/drop_caches
+for state in cold warm; do
+  began=$(date +%s%N)
+  docker run --name "$name-$state" --runtime sysbox-runc --memory 2g --entrypoint bash runner-fleet-job -c '
+    echo "container $(date +%s%N)"
+    dockerd > /var/log/dockerd.log 2>&1 & until docker info > /dev/null 2>&1; do sleep 0.05; done; echo "docker $(date +%s%N)"
+    cd /home/runner && setpriv --reuid=runner --regid=runner --init-groups env HOME=/home/runner ./run.sh --version; echo "runner $(date +%s%N)"' |
+    while read -r what at; do [[ $at =~ ^[0-9]{19}$ ]] && echo "$state: $what after $(((at - began) / 1000000)) ms"; done
+  docker rm --force "$name-$state" > /dev/null
+done
+
 inside=$(docker exec "$name" id --user)
 outside=$(ps -o uid= -p "$(docker inspect --format '{{.State.Pid}}' "$name")" | tr -d ' ')
 echo "the user $inside in the job is $outside on the VM"

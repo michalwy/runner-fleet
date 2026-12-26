@@ -1,7 +1,7 @@
 # runner-fleet: design
 
-Status: **draft**. Milestone 1 is built, but has not run on a real VM. Milestones 2 and 3 are being built. Milestone 0 tried the
-assumptions with a real repository and a real VM; section 10 has the measurements. A point marked *to verify* is still an assumption.
+Status: **draft**. Milestone 1 is built and in real use since December 2026. Milestones 2 and 3 are being built. Section 10 has the
+measurements of the trial (milestone 0) and of the first real job. A point marked *to verify* is still an assumption.
 
 ## 1. What it is
 
@@ -216,10 +216,11 @@ The policy stays a pure function: the choice is one more input, and with the tim
    GitHub allows 50 attempts of a run.
 7. After 24 hours the controller stops waiting for the end of a run.
 
-After a start the controller asks the cloud once which VMs it took back in the last 24 hours (at Google the operations
+After a start the controller asks the cloud which VMs it took back in the last 24 hours (at Google the operations
 `compute.instances.preempted`, the only trace of such a VM), and GitHub for the jobs that they had. So a loss while no controller ran
-is repeated too, and one that an earlier controller had not come to. It needs the permission `compute.zoneOperations.list`.
-Without it, a loss around a restart stays a failure, and the log says so.
+is repeated too, and one that an earlier controller had not come to. It asks once more when GitHub calls a job failed whose VM the
+controller does not know: after a restart a VM can be taken back before the controller has taken it over. All this needs the
+permission `compute.zoneOperations.list`. Without it, such a loss stays a failure, and the log says so.
 
 Repeating a job also repeats the jobs that depend on it. That is right for tests and wrong for a job that publishes
 something halfway. Such jobs belong in a profile without Spot.
@@ -377,8 +378,8 @@ metadata:
 What the trial showed, and what follows from it:
 
 - Both directions are fast: an order arrives in 1 to 2.5 seconds, a report can be read within about half a second. The limit
-  of calls is the real delay: with steady reading a report waits up to 6 seconds. The controller reads soon after an order and
-  rarely from a VM where nothing is expected.
+  of calls is the real delay: with steady reading a report waits up to 6 seconds. The controller reads as often as allowed after
+  an order and until a new runner has its job, and rarely from a VM where nothing is expected.
 - Google needs 3 to 6 seconds to finish a change of the metadata. Changes for one VM are therefore joined together.
 - A change replaces **all** metadata of the VM and needs the fingerprint of the last one. The controller always writes the
   complete orders, with a number that is never used twice, because a call that broke off may still have arrived.
@@ -520,6 +521,18 @@ One private repository of a personal account, one e2-medium in Belgium, scale se
 | A real failure in the same run | Was not repeated |
 | Deleting a VM with a running job | Took 86 seconds, because the agent did not stop its runner |
 
+### The first real job (milestone 1)
+
+One job on one new Spot VM, December 2026.
+
+| Question | Answer |
+|---|---|
+| A candidate without capacity | The next one was tried at once and worked |
+| VM ready, from the request | After 47 seconds, runner installed |
+| Controller knew that the job had started, from its order | After 37 seconds. By GitHub's times the job began after 10: the controller read the report only every 30 seconds once the order was answered. Now it goes on reading every 7 seconds until the job has begun |
+| Our part of these 10 seconds | On a machine of CI with nothing in memory: container 0.5 seconds, its Docker 0.6, the runner's program 0.3. The order itself takes about 2. The rest is the runner that connects to GitHub and gets its job |
+| End | The job succeeded, and the VM was deleted after its idle time |
+
 ## 11. Milestones
 
 Each one ends with something that can be shown. Milestones 2 and 3 are built at the same time, and neither waits for experience with
@@ -527,7 +540,7 @@ real VMs. What a real fleet shows is fixed when it shows.
 
 0. **Try the assumptions.** *Done, December 2026.* A throwaway program and one VM: the scale set client with a repository of a
    personal account, how long GitHub waits for a runner, the delay of the mailbox, repeating one job. The results are in section 10.
-1. **Smallest useful version.** *Built, December 2026.* One repository, one profile, Google, Spot or not: scale up from zero, pack,
+1. **Smallest useful version.** *Built and in use, December 2026.* One repository, one profile, Google, Spot or not: scale up from zero, pack,
    reuse, delete, limits, restart, falling back to other candidates. Policy tests, simulator, isolation tests.
 2. **Several repositories and lost jobs.** Several repositories with sharing and priorities, several profiles, repeating lost jobs.
    *Done when* the tests with random trouble pass for a fleet of several repositories and every lost job gets its result.

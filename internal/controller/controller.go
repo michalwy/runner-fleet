@@ -129,6 +129,8 @@ type Controller struct {
 	history       status.History
 	lostVMs       map[string]time.Time // that the cloud took, and when
 	lostRunners   map[string]time.Time // that had a job then
+	givenUp       map[string]time.Time // runners whose lost job is not repeated any more
+	unsure        chan struct{}        // a job failed on a VM that is not known
 	lostRuns      map[runID]*lostRun
 }
 
@@ -167,6 +169,7 @@ func New(s Settings, c cloud.Provider, log *slog.Logger) *Controller {
 		settings: s, cloud: c, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
+		givenUp: map[string]time.Time{}, unsure: make(chan struct{}, 1),
 	}
 	for _, r := range s.Repositories {
 		repo := &repository{Repository: r, opening: make(chan struct{}, 1)}
