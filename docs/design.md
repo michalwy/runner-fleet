@@ -311,6 +311,14 @@ provider:
     project: my-ci-project
     subnet: ci                 # must exist in the region of every VM below
     image: projects/my-ci-project/global/images/family/runner-fleet
+  aws:                         # optional, beside Google or alone: section 6a
+    bucket: my-ci-mailbox
+    bucket_region: eu-central-1
+    subnet: ci
+    security_group: ci
+    image: runner-fleet
+    instance_profile: runner-fleet-vm
+    schedule_role: arn:aws:iam::123456789012:role/runner-fleet-end
 limits:                        # both are required
   max_vms: 8
   soft_max_vms: 2              # optional; from here on a new VM is only for a job that has waited for soft_max_wait
@@ -454,8 +462,71 @@ type Provider interface {
 }
 ```
 
-A cloud without such a mailbox can use an object store or let the agent call the controller. That is decided with the
-second provider. It also needs a name and an icon for the status page, which marks everything with its cloud.
+A cloud without such a mailbox can use an object store, as AWS does (section 6a). Each cloud also has a name and an icon for the status
+page, which marks everything with its cloud.
+
+## 6a. AWS, and two clouds at once
+
+*Being built, December 2026.* Nothing of it has run at the real AWS yet; what only a trial can show is listed at the end. AWS EC2 does the same
+as Google, but several things that Google gives have to be put together from other services:
+
+| Need | Google | AWS |
+|---|---|---|
+| Mailbox | Metadata and guest attributes of the VM | Two objects for each VM in a private **S3** bucket |
+| The VM may use only its own mailbox | By itself | A role for the VMs that reaches nothing but `${aws:userid}` in the bucket, which contains the id of the VM |
+| The cloud deletes the VM after its maximum run time | `maxRunDuration` | A one-time schedule of **EventBridge Scheduler** that terminates it, and a `shutdown` that the VM plans at its first start |
+| VMs that are gone, for the VM hours and for lost jobs | Finished operations | Empty objects in the same bucket, one when a VM is seen first and one when it has ended |
+| Notice before a Spot VM is taken back | 30 seconds | 2 minutes; the agent asks for it every 5 seconds |
+| Keys of the controller | A key or an exchanged identity | Short-lived ones only: a web identity (OIDC) from Kubernetes, or whatever else AWS's own library finds |
+
+**Mailbox.** The agent asks S3 every 2 seconds whether its orders have changed, and writes its report into the other object. S3 shows every
+change at once to everybody. The price of these questions is far below a cent per VM and hour. A queue (SQS) would be a little faster, but the last
+orders are also the memory of the controller, and a queue keeps no last value. Links that are signed beforehand would need no role for the VM, but
+they end with the short-lived key of the controller that made them, so a longer pause of the controller would cut off its VMs.
+
+**The VM therefore has a role**, unlike at Google. It may read its orders and write its report, and nothing else. Jobs do not reach the metadata
+service, where its keys are: the firewall is the same as at Google, the service answers only the second version of its protocol, and its answers
+end at the VM (hop limit 1). Whoever got the keys all the same could read the one-job configurations of the VM that they are on already.
+
+**The life of a VM.**
+
+- `RunInstances` gets the name of the VM as its token, so a repeated call does not create a second one. A creation is done when the VM runs *and* its
+  schedule exists; without the schedule the VM is deleted at once.
+- A VM that shuts itself down is terminated, not kept.
+- EC2 shows a new VM in its lists with a delay. The provider remembers what it has created, and a list in which such a VM is missing in its first
+  two minutes counts as no list.
+- No capacity, no Spot capacity, a used up quota (it counts vCPUs, separately for Spot) and a type that the zone does not have all mean: try the next candidate.
+- EC2 lists a terminated VM for about an hour, with the reason and the time. The controller keeps both in the bucket. A VM that ended while no controller ran for longer
+  than that has no known end and counts for its maximum run time at most; a job lost with it is not repeated.
+- The controller deletes the orders of a VM that is gone. Everything else is deleted by a lifecycle rule of the bucket after 14 days.
+
+**Two clouds at once.** `provider` may name both, and every candidate belongs to the cloud whose zones look like its own: `europe-west1-b` is
+Google, `eu-central-1a` is AWS. So one profile can fall back from one cloud to the other, or have a variant in each. The limits count the VMs of all clouds
+together.
+
+- The controller asks each cloud for its list separately. If one does not answer, its VMs still count, and the other one goes on. Creating a VM there fails
+  like any other candidate, and the next one is tried.
+- **At its start the controller waits until every cloud has answered once.** Otherwise `max_vms` could be passed by VMs that it does not know. If a cloud is down for
+  long and the controller has to start, take the cloud out of the configuration.
+- The VM hours before the start are known when all clouds have told them.
+
+**Which image, network and firewall** is found by name, so that the same names work in every region: the newest own AMI with the tag
+`runner-fleet-image`, the subnet with the `Name` in the zone, and the security group with the name in its network. A region that is not in the
+configuration any more is not asked. Its VMs end by their schedule.
+
+**Notice of two minutes.** A job that ends in the first 90 seconds is not lost, so the agent stops its runners politely only 30 seconds before the
+end. New jobs do not come from the notice on.
+
+**Local disks.** Some types of both clouds have an NVMe disk inside. The VM uses it by itself for the data of the jobs' Docker, which is what `docker_memory`
+does with memory. It is empty at the start and gone with the VM.
+
+**amd64 only**, as before. The image and the job image would have to be built twice for arm64; nothing in the controller stands in the way.
+
+**Libraries.** The provider uses AWS's own library for Go. Signing, finding short-lived keys and repeating calls are easy to get wrong, and we cannot try
+them in CI.
+
+*To verify with the first real VM:* that the role reaches only its own mailbox, how long an order takes, the time until a VM is ready (the disk of a new VM is filled
+from the image while it is read), the reasons EC2 gives for a VM that was taken back, and that the schedule terminates a VM.
 
 ## 7. Security
 
@@ -464,7 +535,8 @@ second provider. It also needs a name and an icon for the status page, which mar
 - **The controller holds the only valuable keys.** Creating runners in a repository of a personal account needs the permission
   *Administration: write*, which can also change or delete that repository. Repeating jobs needs *Actions: write*. The GitHub App
   is therefore installed only on the repositories of the fleet, and the controller runs away from the job VMs.
-- **VMs have no cloud identity** (no service account) and accept no inbound connections.
+- **VMs have no cloud identity** (no service account) and accept no inbound connections. At AWS they have one that reaches only their own
+  mailbox (section 6a).
 - **Each job has its own container and its own Docker daemon** under [Sysbox](https://github.com/nestybox/sysbox): root in the
   job is an ordinary user on the VM. No privileged container, no Docker socket of the VM.
 - **Jobs reach the internet only:** not the VM, not other jobs, not private networks, **not the metadata server**, where the
@@ -609,7 +681,9 @@ real VMs. What a real fleet shows is fixed when it shows.
    *Done when* the tests with random trouble pass for a fleet of several repositories and every lost job gets its result.
 3. **Watching and switching.** Metrics, status page, variants and their store, MCP server, dry run, documentation for others.
 4. **First tagged release.** Only after a real repository has used it on real VMs and no VM was left behind.
-5. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
+5. **A second cloud: AWS** (section 6a). *Being built.* *Done when* the tests with random trouble pass for a fleet in both clouds; real VMs are tried
+   by hand after that.
+6. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
 
