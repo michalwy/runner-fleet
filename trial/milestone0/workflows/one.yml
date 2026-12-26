@@ -1,0 +1,16 @@
+# One job on the runner that the input names. Dispatched by the trial program.
+name: one
+run-name: one on ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label: { required: true, type: string }
+      seconds: { required: true, type: string }
+permissions: {}
+jobs:
+  one:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    steps:
+      - run: sleep "$SECONDS_TO_SLEEP"
+        env: { SECONDS_TO_SLEEP: "${{ inputs.seconds }}" }

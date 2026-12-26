@@ -1,0 +1,37 @@
+# Two jobs that lose their runner, one that keeps the run going, one that fails by itself. Dispatched by the trial program.
+name: lost
+run-name: lost on ${{ inputs.label }}
+on:
+  workflow_dispatch:
+    inputs:
+      label: { required: true, type: string }
+permissions: {}
+jobs:
+  lost-1:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    steps:
+      - if: github.run_attempt == 1
+        run: sleep 3000
+  lost-2:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    steps:
+      - if: github.run_attempt == 1
+        run: sleep 3000
+  after-lost-1:
+    needs: lost-1
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 5
+    steps:
+      - run: "true"
+  keeper:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 60
+    steps:
+      - run: until [ -e /tmp/trial-release ]; do sleep 1; done
+  real-failure:
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
