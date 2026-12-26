@@ -1,0 +1,100 @@
+package history
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+const (
+	saveEvery   = 30 * time.Second
+	forgetEvery = time.Hour
+	saveTime    = 30 * time.Second
+)
+
+// Recorder copies what a controller knows into a store. The controller remembers the jobs of a day, and a new one asks GitHub for them. So
+// whatever a store missed for less than a day is added later, and the controller does not know that there is a store.
+type Recorder struct {
+	Store Store
+	Fleet func() status.Fleet
+	Keep  time.Duration
+	Log   *slog.Logger
+
+	saved  map[string]status.Job // by runner
+	vms    map[string]VM         // that are not saved as they were last
+	fails  bool
+	forgot time.Time
+}
+
+// Run records until the context ends.
+func (r *Recorder) Run(ctx context.Context) {
+	r.saved, r.vms = map[string]status.Job{}, map[string]VM{}
+	tick := time.NewTicker(saveEvery)
+	defer tick.Stop()
+	for {
+		r.record(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (r *Recorder) record(ctx context.Context) {
+	f := r.Fleet()
+	if !f.Active {
+		return // another controller may know better
+	}
+	for _, v := range f.VMs {
+		r.vms[v.Name] = VM{
+			Name: v.Name, Profile: v.Profile, Variant: v.Variant, Machine: v.Machine, Slots: v.Slots, Price: v.Price, JobTime: v.JobTime,
+			Created: v.Created, Seen: f.Now,
+		}
+	}
+	for name, v := range r.vms {
+		if f.Now.Sub(v.Seen) > status.Remembered { // like its jobs
+			delete(r.vms, name)
+		}
+	}
+	var jobs []status.Job
+	known := map[string]status.Job{}
+	for _, j := range f.Ended {
+		if before, ok := r.saved[j.Runner]; ok {
+			known[j.Runner] = before
+		}
+		if known[j.Runner] != j {
+			jobs = append(jobs, j)
+		}
+	}
+	r.saved = known
+	var vms []VM
+	for _, v := range r.vms {
+		vms = append(vms, v)
+	}
+	ctx, cancel := context.WithTimeout(ctx, saveTime)
+	defer cancel()
+	err := r.Store.Save(ctx, jobs, vms)
+	if err == nil {
+		for _, j := range jobs {
+			r.saved[j.Runner] = j
+		}
+		clear(r.vms)
+		if f.Now.Sub(r.forgot) >= forgetEvery {
+			if err = r.Store.Forget(ctx, f.Now.Add(-r.Keep)); err == nil {
+				r.forgot = f.Now
+			}
+		}
+	}
+	switch {
+	case ctx.Err() != nil && err == nil, err != nil && r.fails:
+	case err != nil:
+		r.fails = true
+		r.Log.Error("the history cannot be written; everything else goes on, and what is less than a day old is added later", "error", err)
+	case r.fails:
+		r.fails = false
+		r.Log.Info("the history can be written again")
+	}
+}

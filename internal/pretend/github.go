@@ -500,6 +500,7 @@ func (g *GitHub) Handler() http.Handler {
 			list = append(list, map[string]any{
 				"id": j.ID, "name": j.Name, "status": j.shown(), "conclusion": result, "runner_name": j.Runner,
 				"labels": []string{j.Label}, "created_at": j.Queued, "started_at": began, "completed_at": ended, "run_id": w.id, "run_attempt": j.attempt,
+				"workflow_name": "CI",
 			})
 		}
 		return 200, map[string]any{"total_count": len(all), "jobs": list}

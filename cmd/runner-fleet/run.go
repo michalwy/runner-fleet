@@ -29,6 +29,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/dryrun"
 	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/history"
 	"github.com/michalwy/runner-fleet/internal/prometheus"
 	"github.com/michalwy/runner-fleet/internal/status"
 	"github.com/michalwy/runner-fleet/internal/web"
@@ -241,6 +242,15 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 	fleet = controller.New(settings, to.clouds(c, zones), log)
 	if keeper != nil {
 		defer beside(ctx, keeper.Run)()
+	}
+	if h := c.History; h != nil && to.imagined == nil { // what is imagined is no history
+		store, err := history.OpenPostgres(ctx, c.Fleet, h.Postgres.URLFile)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		recorder := history.Recorder{Store: store, Fleet: fleet.Status, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
+		defer beside(ctx, recorder.Run)()
 	}
 	if c.Status != nil {
 		server := web.New(func() status.Fleet {

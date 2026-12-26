@@ -19,6 +19,7 @@ func AllResults(finished map[string]int) []string {
 // Job is one that ended.
 type Job struct {
 	Name       string
+	Workflow   string // its name, once GitHub has said it
 	Repository string
 	Profile    string
 	Runner     string // only this job had it
@@ -47,10 +48,10 @@ func (j *Jobs) Finish(job Job) {
 	j.byRunner[job.Runner] = job
 }
 
-// Waited says how long a job waited, if it has ended already.
-func (j *Jobs) Waited(runner string, waited time.Duration) {
+// Learn adds what GitHub says later than the end of a job, if it has ended already. 0 and nothing mean that it is not known.
+func (j *Jobs) Learn(runner string, waited time.Duration, workflow string) {
 	if job, known := j.byRunner[runner]; known {
-		job.Waited = waited
+		job.Waited, job.Workflow = cmp.Or(waited, job.Waited), cmp.Or(workflow, job.Workflow)
 		j.byRunner[runner] = job
 	}
 }

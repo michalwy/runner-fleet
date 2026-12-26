@@ -20,6 +20,8 @@ const (
 type wait struct {
 	at     time.Time // when it got the runner
 	waited time.Duration
+
+	workflow string // of the job; empty if GitHub was not asked
 }
 
 // begun is a job that got a runner, until GitHub says when it was queued.
@@ -47,7 +49,7 @@ func (c *Controller) started(q *queue, s github.Started) {
 		b.at = b.due
 	}
 	if s.Waited > 0 {
-		c.settleWait(s.Runner, b, s.Waited)
+		c.settleWait(s.Runner, b, s.Waited, "")
 		return
 	}
 	c.begun[s.Runner] = b
@@ -68,21 +70,21 @@ func (c *Controller) waitedAt(q *queue, f github.Finished) time.Duration {
 }
 
 // know adds a job to the history once. The lock must be held.
-func (c *Controller) know(runner string, at time.Time, waited time.Duration) {
+func (c *Controller) know(runner string, at time.Time, waited time.Duration, workflow string) {
 	if _, known := c.waits[runner]; known {
 		return
 	}
 	now := time.Now()
 	maps.DeleteFunc(c.waits, func(_ string, w wait) bool { return now.Sub(w.at) >= 2*status.Remembered })
-	c.waits[runner] = wait{at, waited}
+	c.waits[runner] = wait{at, waited, workflow}
 	c.history.Start(now, status.Start{At: at, Waited: waited})
 }
 
-func (c *Controller) settleWait(runner string, b *begun, waited time.Duration) {
+func (c *Controller) settleWait(runner string, b *begun, waited time.Duration, workflow string) {
 	delete(c.begun, runner)
-	c.know(runner, b.at, waited)
+	c.know(runner, b.at, waited, workflow)
+	c.jobs.Learn(runner, waited, workflow)
 	if waited > 0 {
-		c.jobs.Waited(runner, waited)
 		if b.news {
 			b.q.totals.Waits.Add(waited)
 		}
@@ -112,15 +114,15 @@ func (c *Controller) askWaits(ctx context.Context) {
 		c.mu.Lock()
 		for _, runner := range slices.Sorted(slices.Values(runners)) {
 			b := c.begun[runner]
-			if at, ok := queued[runner]; ok {
-				c.settleWait(runner, b, max(b.atLeast, b.at.Sub(at)))
+			if j, ok := queued[runner]; ok {
+				c.settleWait(runner, b, max(b.atLeast, b.at.Sub(j.At)), j.Workflow)
 				continue
 			}
 			b.due = time.Now().Add(failPause * time.Duration([]int{1, 3, 9, 0}[b.tries]))
 			if b.tries++; b.tries == waitTries {
 				c.log.Warn("GitHub does not say when a job was queued, so it may have waited longer", "repository", id.repo.Name, "runner", runner,
 					"waited", b.atLeast.String(), "error", err)
-				c.settleWait(runner, b, b.atLeast)
+				c.settleWait(runner, b, b.atLeast, "")
 			}
 		}
 		c.mu.Unlock()

@@ -322,7 +322,7 @@ that. This is for the page, `/metrics` and `/mcp` only: the limit counts the tot
 
 ### Never forget a VM
 
-- Every VM carries the fleet's label. The cloud's list is the truth: the controller keeps no database, and rebuilds its
+- Every VM carries the fleet's label. The cloud's list is the truth: the controller needs no database, and rebuilds its
   state from the cloud and from GitHub after a restart. The only things it stores are the chosen variant and changed settings (section 5),
   which are wishes of a person and can be read nowhere else. The orders in the VM's metadata name its runners.
 - A VM whose creation failed for any reason but missing capacity may exist all the same. The controller deletes it, and counts it
@@ -466,6 +466,7 @@ warns about these keys and leaves them alone.
 - **Configuration:** a new version accepts every configuration that an earlier one accepted, unchanged. A new field is optional, and
   without it everything is as before. No field is removed, renamed or given another meaning, and no default changes. If something has to be written in another
   way, the old way stays too.
+- **Tables of the history:** a version only adds tables and columns that may be empty, so during an update the old and the new controller can both work with them.
 - **Store of the choices:** the same. What an earlier version saved stays valid, and new keys do not disturb the old ones.
 - **VMs that exist:** a new controller takes over the VMs of the one before it, with their labels, orders and reports.
 - **Agent in an older VM image:** it works with a new controller, and a new image works with an older controller. Orders and reports only get new optional fields, and
@@ -650,6 +651,15 @@ What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
   database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
   The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus, and
   nothing waits for it.
+- **History of more than a day** ([manual](statistics.md)), only with `history` in the configuration: one row for each job and each VM in a PostgreSQL database.
+  It is for people only. No decision reads it, nothing waits for it, and a fleet without it, or whose database is down, works the same.
+  - **A copy of the status:** twice a minute the controller that leads writes what is new in its own status. The status has the jobs of 24 hours, also after a restart, so whatever
+    the database missed for less than a day is added later, without a queue that could be lost.
+  - **What is not known does not replace what was known.** A new controller does not know the price or the variant of a VM any more, but the row still has it. The kind of
+    machine of a job is that of its VM, whose name is within the name of its runner. GitHub does not know it, so what happened before the database was there has none.
+  - **Statistics are calculated by the database,** so the controller needs little memory for a year of jobs. A changed run time is found by comparing a job
+    only with itself on the same kind of machine: otherwise a faster machine would look like a faster job.
+  - **The address with the password** is in a file, and never in the log or in an error.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is a metric for each VM, which the controller reads back from
   Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.

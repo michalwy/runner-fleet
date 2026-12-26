@@ -30,6 +30,7 @@ type Config struct {
 	Repositories []Repository       `yaml:"repositories"`
 	Choices      *Choices           `yaml:"choices"` // nil: every profile uses its default variant
 	Status       *Status            `yaml:"status"`  // nil: the controller listens nowhere
+	History      *History           `yaml:"history"` // nil: nothing is remembered for longer than a day
 }
 
 // GitHub names the GitHub App that the controller acts as.
@@ -260,6 +261,14 @@ type Choices struct {
 	} `yaml:"file"`
 }
 
+// History says where the jobs and VMs of the past are kept, for the statistics only.
+type History struct {
+	Postgres *struct {
+		URLFile string `yaml:"url_file"` // with postgresql://user:password@host:5432/database
+	} `yaml:"postgres"`
+	KeepDays int `yaml:"keep_days"`
+}
+
 // Duration is written like 90s, 5m or 12h.
 type Duration time.Duration
 
@@ -339,6 +348,9 @@ func (c *Config) setDefaults() {
 		setDefault(&a.Image, "runner-fleet")
 	}
 	setDefault(&c.Limits.SoftMaxWait, Duration(15*time.Minute))
+	if c.History != nil {
+		setDefault(&c.History.KeepDays, 365)
+	}
 	for name, p := range c.Profiles {
 		setDefault(&p.IdleTimeout, Duration(5*time.Minute))
 		setDefault(&p.MaxAge, Duration(12*time.Hour))
@@ -472,6 +484,10 @@ func (c *Config) check() error {
 		k.that((o.Kubernetes == nil) != (o.File == nil), "choices: need exactly one of kubernetes and file")
 		k.that(o.Kubernetes == nil || kubernetesName.MatchString(o.Kubernetes.ConfigMap), "choices.kubernetes.config_map: need the name of a ConfigMap")
 		k.that(o.File == nil || o.File.Path != "", "choices.file.path: missing")
+	}
+	if h := c.History; h != nil {
+		k.that(h.Postgres != nil && h.Postgres.URLFile != "", "history.postgres.url_file: missing")
+		k.that(h.KeepDays >= 2 && h.KeepDays <= 3650, "history.keep_days: need 2 to 3650")
 	}
 	return errors.Join(k.errs...)
 }

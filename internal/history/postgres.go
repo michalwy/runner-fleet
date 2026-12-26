@@ -1,0 +1,441 @@
+package history
+
+import (
+	"cmp"
+	"context"
+	_ "embed" // for the schema
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+//go:embed schema.sql
+var schema string
+
+// Postgres is a store in a PostgreSQL database, version 14 or newer. Several fleets can share it.
+type Postgres struct {
+	fleet string
+	pool  *pgxpool.Pool
+
+	mu    sync.Mutex
+	ready bool // the tables are there
+}
+
+// OpenPostgres reads the address of the database from a file. It does not connect, so it works while the database does not. The file is read
+// again for every connection, so it may change.
+func OpenPostgres(ctx context.Context, fleet, urlFile string) (*Postgres, error) {
+	read := func() (*pgxpool.Config, error) {
+		b, err := os.ReadFile(urlFile)
+		if err != nil {
+			return nil, err
+		}
+		c, err := pgxpool.ParseConfig(strings.TrimSpace(string(b)))
+		if err != nil || !strings.Contains(string(b), "://") {
+			// The reason could repeat a part of the address, which has the password.
+			return nil, fmt.Errorf("%s: need an address like postgresql://user:password@host:5432/database", urlFile)
+		}
+		return c, nil
+	}
+	c, err := read()
+	if err != nil {
+		return nil, err
+	}
+	c.MaxConns = 4
+	c.ConnConfig.ConnectTimeout = 10 * time.Second
+	c.BeforeConnect = func(_ context.Context, to *pgx.ConnConfig) error {
+		now, err := read()
+		if err != nil {
+			return err
+		}
+		to.Config = now.ConnConfig.Config
+		to.ConnectTimeout = 10 * time.Second
+		return nil
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, c)
+	if err != nil {
+		return nil, fmt.Errorf("history: %w", err)
+	}
+	return &Postgres{fleet: fleet, pool: pool}, nil
+}
+
+// Close ends all connections.
+func (p *Postgres) Close() { p.pool.Close() }
+
+// prepare creates the tables once. Two controllers may do it at the same time.
+func (p *Postgres) prepare(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ready {
+		return nil
+	}
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7238114590217)"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, schema)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("tables: %w", err)
+	}
+	p.ready = true
+	return nil
+}
+
+// orNull is for what is not known.
+func orNull[T comparable](v T) any {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return v
+}
+
+const (
+	saveJob = `INSERT INTO jobs (fleet, runner, vm, repository, workflow, name, job, url, profile, cloud, result, ended, waited, ran, lost, repeated, given_up)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+ON CONFLICT (fleet, runner) DO UPDATE SET
+    workflow = coalesce(excluded.workflow, jobs.workflow), cloud = coalesce(excluded.cloud, jobs.cloud), result = excluded.result, ended = excluded.ended,
+    waited = coalesce(excluded.waited, jobs.waited), ran = coalesce(excluded.ran, jobs.ran),
+    lost = excluded.lost OR jobs.lost, repeated = excluded.repeated OR jobs.repeated, given_up = excluded.given_up OR jobs.given_up`
+	saveVM = `INSERT INTO vms (fleet, name, profile, variant, cloud, type, zone, spot, slots, price, job_time, created, seen)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+ON CONFLICT (fleet, name) DO UPDATE SET
+    variant = coalesce(excluded.variant, vms.variant), slots = excluded.slots, price = coalesce(excluded.price, vms.price),
+    job_time = coalesce(excluded.job_time, vms.job_time), created = least(excluded.created, vms.created), seen = greatest(excluded.seen, vms.seen)`
+)
+
+// Save is part of Store.
+func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error {
+	if err := p.prepare(ctx); err != nil {
+		return err
+	}
+	var all pgx.Batch
+	for _, v := range vms {
+		all.Queue(saveVM, p.fleet, v.Name, v.Profile, orNull(v.Variant), v.Cloud, v.Type, v.Zone, v.Spot, v.Slots, orNull(v.Price), orNull(v.JobTime), v.Created, v.Seen)
+	}
+	for _, j := range jobs {
+		all.Queue(saveJob, p.fleet, j.Runner, vmOf(j.Runner), j.Repository, orNull(j.Workflow), j.Name, JobOf(j.Name), j.URL, j.Profile, orNull(j.Cloud), j.Result,
+			j.Ended, orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), j.Lost, j.Repeated, j.GivenUp)
+	}
+	if all.Len() == 0 {
+		return nil
+	}
+	return p.pool.SendBatch(ctx, &all).Close() // all or nothing
+}
+
+// Forget is part of Store.
+func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
+	if err := p.prepare(ctx); err != nil {
+		return err
+	}
+	if _, err := p.pool.Exec(ctx, "DELETE FROM jobs WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {
+		return err
+	}
+	_, err := p.pool.Exec(ctx, "DELETE FROM vms WHERE fleet = $1 AND seen < $2", p.fleet, before)
+	return err
+}
+
+// The jobs of a query. A job costs what its VM costs while it runs, divided by the slots of the VM: docs/watching.md, "What it costs".
+const chosen = `WITH every AS (
+    SELECT j.repository, coalesce(j.workflow, '') AS workflow, j.job, j.name, j.runner, j.url, j.result, j.ended, j.waited, j.ran, j.lost, j.repeated, j.given_up, j.profile,
+        coalesce(v.cloud, j.cloud, '') AS cloud, coalesce(v.type, '') AS machine, v.price * j.ran / 3600 / v.slots AS cost
+    FROM jobs j LEFT JOIN vms v ON v.fleet = j.fleet AND v.name = j.vm
+    WHERE j.fleet = @fleet AND j.ended >= @from AND j.ended < @to
+), chosen AS (
+    SELECT * FROM every WHERE @repository IN ('', repository) AND @cloud IN ('', cloud) AND @machine IN ('', machine)
+        AND (@result = '' OR result = @result OR (@result = 'lost' AND lost))
+        AND (@job = '' OR (repository, workflow, job) = (@job_repository, @job_workflow, @job))
+)
+`
+
+const numbers = `count(*), count(*) FILTER (WHERE result = 'succeeded'), count(*) FILTER (WHERE result = 'failed'), count(*) FILTER (WHERE lost),
+    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited), 0), coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY waited), 0),
+    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
+    coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
+    coalesce(sum(cost), 0), count(cost)`
+
+func (n *Numbers) fields() []any {
+	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced}
+}
+
+func (g *Group) key() []any { return []any{&g.Repository, &g.Workflow, &g.Name, &g.Cloud, &g.Machine} }
+
+// keys are the columns that make a group.
+var keys = map[By]string{
+	ByJob: "repository, workflow, job, ''::text, ''::text", ByRepository: "repository, ''::text, ''::text, ''::text, ''::text", ByMachine: "''::text, ''::text, ''::text, cloud, machine",
+}
+
+// reader asks one question after the other until something fails.
+type reader struct {
+	tx  pgx.Tx
+	err error
+}
+
+func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row func(scan func(...any) error) error) {
+	if r.err != nil {
+		return
+	}
+	rows, err := r.tx.Query(ctx, sql, args)
+	if err != nil {
+		r.err = err
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if r.err = row(rows.Scan); r.err != nil {
+			return
+		}
+	}
+	r.err = rows.Err()
+}
+
+func (p *Postgres) args(q Query) pgx.NamedArgs {
+	return pgx.NamedArgs{
+		"fleet": p.fleet, "from": q.From, "to": q.To, "repository": q.Repository, "cloud": q.Cloud, "machine": q.Machine, "result": q.Result,
+		"job_repository": q.Job.Repository, "job_workflow": q.Job.Workflow, "job": q.Job.Name,
+	}
+}
+
+// Report is part of Store.
+func (p *Postgres) Report(ctx context.Context, q Query) (*Report, error) {
+	if keys[q.By] == "" || q.Step <= 0 || !q.From.Before(q.To) {
+		return nil, errors.New("history: incomplete query")
+	}
+	if err := p.prepare(ctx); err != nil {
+		return nil, err
+	}
+	var found *Report
+	// All answers are about the same moment.
+	err := pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
+		found, err = p.report(ctx, tx, q)
+		return err
+	})
+	return found, err
+}
+
+func (p *Postgres) report(ctx context.Context, tx pgx.Tx, q Query) (*Report, error) {
+	r, args, f := &reader{tx: tx}, p.args(q), &Report{}
+	before := p.args(q.Before())
+	one := func(sql string, args pgx.NamedArgs, to ...any) {
+		r.all(ctx, sql, args, func(scan func(...any) error) error { return scan(to...) })
+	}
+	var since *time.Time
+	one("SELECT min(ended) FROM jobs WHERE fleet = @fleet", args, &since)
+	if since != nil {
+		f.Since = *since
+	}
+	one(chosen+"SELECT "+numbers+" FROM chosen", args, f.Now.fields()...)
+	one(chosen+"SELECT "+numbers+" FROM chosen", before, f.Before.fields()...)
+
+	args["step"] = q.Step
+	r.all(ctx, chosen+"SELECT date_bin(@step, ended, @from), "+numbers+" FROM chosen GROUP BY 1 ORDER BY 1", args, func(scan func(...any) error) error {
+		var s Step
+		err := scan(append([]any{&s.Start}, s.fields()...)...)
+		f.Steps = append(f.Steps, s)
+		return err
+	})
+	groups := func(by By) (all []Group) {
+		r.all(ctx, chosen+"SELECT "+keys[by]+", "+numbers+" FROM chosen GROUP BY 1, 2, 3, 4, 5", args, func(scan func(...any) error) error {
+			var g Group
+			err := scan(append(g.key(), g.fields()...)...)
+			all = append(all, g)
+			return err
+		})
+		return all
+	}
+	f.Groups = groups(q.By)
+	f.trends(ctx, r, q, args)
+	if q.Job != (JobID{}) {
+		f.Machines = groups(ByMachine)
+		f.Slowest = jobs(ctx, r, args, "ran DESC NULLS LAST")
+	}
+	f.Last = jobs(ctx, r, args, "ended DESC")
+	f.compare(q, middles(ctx, r, args), middles(ctx, r, before))
+	if q.By == ByMachine {
+		r.all(ctx, `SELECT DISTINCT ON (cloud, type) cloud, type, job_time FROM vms
+WHERE fleet = @fleet AND seen >= @from AND created < @to AND job_time IS NOT NULL ORDER BY cloud, type, seen DESC`, args, func(scan func(...any) error) error {
+			var in, machine string
+			var t float64
+			err := scan(&in, &machine, &t)
+			for i := range f.Groups {
+				if g := &f.Groups[i]; g.Cloud == in && g.Machine == machine {
+					g.JobTime = t
+				}
+			}
+			return err
+		})
+		f.measure()
+	}
+	if q.All() {
+		one(`SELECT coalesce(sum(price * extract(epoch FROM least(seen, @to) - greatest(created, @from)) / 3600), 0)::double precision, count(*) FILTER (WHERE price IS NULL)
+FROM vms WHERE fleet = @fleet AND seen >= @from AND created < @to AND @cloud IN ('', cloud) AND @machine IN ('', type)`, args, &f.VMCost, &f.Unpriced)
+	}
+	choices := func(sql string, to *[]string) {
+		r.all(ctx, chosen+"SELECT DISTINCT "+sql+" FROM every WHERE "+sql+" <> '' ORDER BY 1", args, func(scan func(...any) error) error {
+			var s string
+			err := scan(&s)
+			*to = append(*to, s)
+			return err
+		})
+	}
+	choices("repository", &f.Repositories)
+	choices("cloud", &f.Clouds)
+	choices("machine", &f.MachineTypes)
+	r.all(ctx, chosen+"SELECT DISTINCT repository, workflow, job FROM every WHERE @repository IN ('', repository) ORDER BY 1, 3, 2", args, func(scan func(...any) error) error {
+		var j JobID
+		err := scan(&j.Repository, &j.Workflow, &j.Name)
+		f.Jobs = append(f.Jobs, j)
+		return err
+	})
+	return f, r.err
+}
+
+// trends adds the run time of each group in each step.
+func (f *Report) trends(ctx context.Context, r *reader, q Query, args pgx.NamedArgs) {
+	steps := int((q.To.Sub(q.From) + q.Step - 1) / q.Step)
+	index := map[place]int{}
+	for i := range f.Groups {
+		f.Groups[i].Trend = make([]float64, steps)
+		index[f.Groups[i].place()] = i
+	}
+	r.all(ctx, chosen+"SELECT "+keys[q.By]+", date_bin(@step, ended, @from), percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FROM chosen"+
+		" WHERE result = 'succeeded' AND ran IS NOT NULL GROUP BY 1, 2, 3, 4, 5, 6", args, func(scan func(...any) error) error {
+		var g Group
+		var start time.Time
+		var ran float64
+		err := scan(append(g.key(), &start, &ran)...)
+		if i, ok := index[g.place()]; ok && err == nil {
+			f.Groups[i].Trend[int(start.Sub(q.From)/q.Step)] = ran
+		}
+		return err
+	})
+}
+
+// listed is how many jobs a report has.
+const listed = 50
+
+func jobs(ctx context.Context, r *reader, args pgx.NamedArgs, order string) (all []Job) {
+	r.all(ctx, chosen+`SELECT repository, workflow, name, runner, url, result, ended, coalesce(waited, 0), coalesce(ran, 0), lost, repeated, given_up, profile, cloud, machine, coalesce(cost, 0)
+FROM chosen ORDER BY `+order+fmt.Sprintf(", runner LIMIT %d", listed), args, func(scan func(...any) error) error {
+		var j Job
+		var waited, ran float64
+		err := scan(&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Cloud,
+			&j.Machine, &j.Cost)
+		j.Waited, j.Ran = time.Duration(waited*float64(time.Second)), time.Duration(ran*float64(time.Second))
+		all = append(all, j)
+		return err
+	})
+	return all
+}
+
+// place is a job on a kind of machine.
+type place struct {
+	JobID
+	Cloud, Machine string
+}
+
+func (g Group) place() place { return place{g.JobID, g.Cloud, g.Machine} }
+
+type middle struct {
+	jobs int
+	ran  float64
+}
+
+// middles returns the run time of each job on each kind of machine.
+func middles(ctx context.Context, r *reader, args pgx.NamedArgs) map[place]middle {
+	all := map[place]middle{}
+	r.all(ctx, chosen+`SELECT repository, workflow, job, cloud, machine, count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FROM chosen
+WHERE result = 'succeeded' AND ran > 0 GROUP BY 1, 2, 3, 4, 5`, args, func(scan func(...any) error) error {
+		var at place
+		var m middle
+		err := scan(&at.Repository, &at.Workflow, &at.Name, &at.Cloud, &at.Machine, &m.jobs, &m.ran)
+		all[at] = m
+		return err
+	})
+	return all
+}
+
+// enough is how many runs of a job are needed to compare it.
+const enough = 3
+
+// mean is that of factors, each with a weight.
+type mean struct{ sum, weight float64 }
+
+func (m *mean) add(factor float64, jobs int) {
+	m.sum, m.weight = m.sum+math.Log(factor)*float64(jobs), m.weight+float64(jobs)
+}
+
+func (m mean) value() float64 {
+	if m.weight == 0 {
+		return 0
+	}
+	return math.Exp(m.sum / m.weight)
+}
+
+// compare finds out how the run time changed. It compares each job only with itself on the same kind of machine: otherwise a faster machine
+// would look like a faster job.
+func (f *Report) compare(q Query, now, before map[place]middle) {
+	var all mean
+	groups := map[place]*mean{}
+	for at, n := range now {
+		b := before[at]
+		if n.jobs < enough || b.jobs < enough {
+			continue
+		}
+		key := place{JobID: at.JobID}
+		switch q.By {
+		case ByRepository:
+			key.JobID = JobID{Repository: at.Repository}
+		case ByMachine:
+			key = place{Cloud: at.Cloud, Machine: at.Machine}
+		}
+		if groups[key] == nil {
+			groups[key] = &mean{}
+		}
+		groups[key].add(n.ran/b.ran, n.jobs)
+		all.add(n.ran/b.ran, n.jobs)
+	}
+	f.Change = all.value()
+	for i := range f.Groups {
+		g := &f.Groups[i]
+		if m := groups[g.place()]; m != nil {
+			g.Change = m.value()
+		}
+	}
+	f.places = now
+}
+
+// measure compares the machines by the jobs that ran on them and on the one that has had most jobs.
+func (f *Report) measure() {
+	most := -1
+	for i, g := range f.Groups {
+		if g.Machine != "" && (most < 0 || cmp.Or(cmp.Compare(g.Jobs, f.Groups[most].Jobs), cmp.Compare(f.Groups[most].Cloud+f.Groups[most].Machine, g.Cloud+g.Machine)) > 0) {
+			most = i
+		}
+	}
+	if most < 0 {
+		return
+	}
+	of := f.Groups[most]
+	for i := range f.Groups {
+		g := &f.Groups[i]
+		var m mean
+		for at, n := range f.places {
+			with := f.places[place{at.JobID, of.Cloud, of.Machine}]
+			if at.Cloud == g.Cloud && at.Machine == g.Machine && g.Machine != "" && n.jobs >= enough && with.jobs >= enough {
+				m.add(n.ran/with.ran, n.jobs)
+			}
+		}
+		g.Measured = m.value() * cmp.Or(of.JobTime, 1)
+	}
+}

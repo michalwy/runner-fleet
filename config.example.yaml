@@ -68,3 +68,7 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
   listen: ":8080"                # everybody who reaches it may read it, so never open it to the internet
   # password_file: /run/secrets/switch-password    # lets people switch variants and change settings on the page; needs choices
   # prometheus: { url: "http://prometheus:9090" }  # so that the charts survive a restart: docs/watching.md
+
+# history:                       # jobs and VMs of the past, for statistics of more than 24 hours: docs/statistics.md
+#   postgres: { url_file: /run/secrets/database-url }    # with postgresql://user:password@host:5432/database
+#   keep_days: 365               # default 365

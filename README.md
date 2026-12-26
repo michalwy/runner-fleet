@@ -15,7 +15,7 @@ release yet: you take the image of a commit on `main`, or build it yourself ([se
 - **A job that is lost with a Spot VM starts again**, and a job that failed by itself does not.
 - **Every job has a container and a Docker daemon of its own**, under [Sysbox](https://github.com/nestybox/sysbox), so `docker build`,
   Compose and service containers work. It finds some tools that jobs expect from GitHub's own machines, such as `gh` and Node.js.
-- **One small program, one file of settings.** It needs no open port, no webhook and no database, and running jobs do not notice when
+- **One small program, one file of settings.** It needs no open port, no webhook and no database (one can keep [statistics](docs/statistics.md) of more than a day), and running jobs do not notice when
   it restarts.
 
 It serves several repositories, which share the VMs and the limits. It is **not** for public repositories, where strangers could run code

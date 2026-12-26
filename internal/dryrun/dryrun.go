@@ -216,7 +216,9 @@ func (s *Source) Ended(_ context.Context, since time.Time, _ func(string) bool) 
 }
 
 // Queued is part of controller.Source. The imagined runners know how long their jobs waited.
-func (s *Source) Queued(context.Context, int64) (map[string]time.Time, error) { return nil, errDry }
+func (s *Source) Queued(context.Context, int64) (map[string]github.QueuedJob, error) {
+	return nil, errDry
+}
 
 // Run is part of controller.Source.
 func (s *Source) Run(context.Context, int64) (github.Run, error) { return github.Run{}, errDry }
