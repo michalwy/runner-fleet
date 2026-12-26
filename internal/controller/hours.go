@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
@@ -22,22 +24,22 @@ const (
 	countPause = 15 * time.Minute
 )
 
-// past is what is known about the VM hours before the start of this controller.
+// past is what is known about the VM hours in a cloud before the start of this controller.
 type past struct {
-	start time.Time // of this controller
 	read  bool      // the cloud has told which VMs there were
 	since time.Time // the VMs before this are not known
 }
 
-// countPast asks the clouds which VMs existed before this controller, until it answers. After a day that does not matter any more.
-func (c *Controller) countPast(ctx context.Context) {
+// countPast asks a cloud which VMs existed before this controller, until it answers. After a day that does not matter any more.
+func (c *Controller) countPast(ctx context.Context, in string) {
 	for wait := failPause; ; wait = min(2*wait, countPause) {
 		call, cancel := context.WithTimeout(ctx, callTime)
-		lives, since, err := c.lives(call)
+		lives, since, err := c.clouds[in].Lives(call)
 		cancel()
 		if err == nil {
+			c.livedIn(in, maps.Keys(lives))
 			c.mu.Lock()
-			c.addPast(lives, since, time.Now())
+			c.addPast(in, lives, since, time.Now())
 			c.mu.Unlock()
 			c.tell()
 			return
@@ -45,18 +47,18 @@ func (c *Controller) countPast(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		c.log.Error("the VM hours before this start are not known", "error", err)
+		c.log.Error("the VM hours before this start are not known", "cloud", in, "error", err)
 		if errors.Is(err, cloud.ErrForbidden) {
 			wait = countPause
 		}
-		if !pause(ctx, wait) || time.Since(c.past.start) > day {
+		if !pause(ctx, wait) || time.Since(c.begunAt) > day {
 			return
 		}
 	}
 }
 
 // addPast counts the VMs that this controller has never seen. The lock must be held, and the cloud's list of VMs must be known.
-func (c *Controller) addPast(lives map[string]cloud.Life, since, now time.Time) {
+func (c *Controller) addPast(in string, lives map[string]cloud.Life, since, now time.Time) {
 	name := regexp.MustCompile("^" + regexp.QuoteMeta(c.settings.Fleet) + "-[0-9a-f]{8}$") // as create makes them
 	longest := time.Duration(0)
 	for _, p := range c.settings.Policy.Profiles {
@@ -87,15 +89,29 @@ func (c *Controller) addPast(lives map[string]cloud.Life, since, now time.Time) 
 			found = append(found, s)
 		}
 	}
-	c.past.read, c.past.since = true, since
-	c.log.Info("VM hours before this start counted", "vms", len(found), "hours", fmt.Sprintf("%.1f", policy.Hours(found, now)),
-		"complete", c.unknown(now).IsZero())
+	own := &c.reach[in].past
+	own.read, own.since = true, since
+	c.log.Info("VM hours before this start counted", "cloud", in, "vms", len(found), "hours", fmt.Sprintf("%.1f", policy.Hours(found, now)),
+		"complete", c.unknownIn(in, now).IsZero())
 }
 
 // unknown returns the time before which VMs may have existed in the last 24 hours that nobody knows, or zero. The lock must be held.
-func (c *Controller) unknown(now time.Time) time.Time {
-	if s := c.past.since; s.After(later(now.Add(-day), c.born())) {
-		return s
+func (c *Controller) unknown(now time.Time) (latest time.Time) {
+	for name := range c.reach {
+		latest = later(latest, c.unknownIn(name, now))
+	}
+	return latest
+}
+
+// unknownIn is the same for one cloud. One that does not answer may have VMs now.
+func (c *Controller) unknownIn(in string, now time.Time) time.Time {
+	r := c.reach[in]
+	since := r.past.since
+	if r.without && r.answered.IsZero() {
+		since = now
+	}
+	if since.After(later(now.Add(-day), c.born())) {
+		return since
 	}
 	return time.Time{}
 }
@@ -113,9 +129,18 @@ func (c *Controller) born() (first time.Time) {
 	return first
 }
 
-// holds tells whether no VM may be created yet, because the cloud may still say how many there were.
+// holds tells whether no VM may be created yet, because a cloud may still say how many there were. Without the answer of a cloud that the
+// others do not wait for, its part of the hours is assumed at once.
 func (c *Controller) holds(now time.Time) bool {
-	return !c.past.read && now.Sub(c.past.start) < holdFor
+	if now.Sub(c.begunAt) >= holdFor {
+		return false
+	}
+	for _, r := range c.reach {
+		if !r.past.read && !r.without {
+			return true
+		}
+	}
+	return false
 }
 
 // assumed returns the VM hours that count for the time of which nothing is known. The lock must be held.
@@ -123,27 +148,50 @@ func (c *Controller) assumed(now time.Time) float64 {
 	if c.holds(now) {
 		return c.settings.Policy.MaxVMHours
 	}
+	sum := 0.0
+	for name := range c.reach {
+		if since := c.unknownIn(name, now); !since.IsZero() {
+			sum += c.part(name) * policy.Assumed(c.settings.Policy, c.born(), since, now)
+		}
+	}
 	if since := c.unknown(now); !since.IsZero() {
-		return policy.Assumed(c.settings.Policy, c.born(), since, now)
+		return min(sum, policy.Assumed(c.settings.Policy, c.born(), since, now))
 	}
 	return 0
 }
 
+// part is how much of the limit a cloud can have used: as much as of the VMs, if it has a limit of its own.
+func (c *Controller) part(in string) float64 {
+	if most := c.settings.Policy.MaxVMsIn[in]; most > 0 && len(c.clouds) > 1 {
+		return min(1, float64(most)/float64(c.settings.Policy.MaxVMs))
+	}
+	return 1
+}
+
 // pastProblem says for people why the VM hours are not complete, or nothing. The lock must be held.
 func (c *Controller) pastProblem(now time.Time) string {
-	since := c.unknown(now)
-	at := since.UTC().Format("2 Jan 15:04 UTC")
-	switch {
-	case c.holds(now):
+	if c.holds(now) {
 		return "The cloud has not said yet which VMs existed before this controller started. No new VM is created before it does, or before " +
-			c.past.start.Add(holdFor).UTC().Format("15:04 UTC") + "."
-	case since.IsZero():
-		return ""
-	case !c.past.read:
-		return "The cloud does not say which VMs existed before this controller started, " + at + "."
-	default:
-		return "The cloud does not remember which VMs existed before " + at + "."
+			c.begunAt.Add(holdFor).UTC().Format("15:04 UTC") + "."
 	}
+	var all []string
+	for _, name := range slices.Sorted(maps.Keys(c.reach)) {
+		since, r, who := c.unknownIn(name, now), c.reach[name], "The cloud"
+		if len(c.reach) > 1 {
+			who += " " + name
+		}
+		at := since.UTC().Format("2 Jan 15:04 UTC")
+		switch {
+		case since.IsZero():
+		case r.without && r.answered.IsZero():
+			all = append(all, who+" has not said since the start which VMs it has or had.")
+		case !r.past.read:
+			all = append(all, who+" does not say which VMs existed before this controller started, "+at+".")
+		default:
+			all = append(all, who+" does not remember which VMs existed before "+at+".")
+		}
+	}
+	return strings.Join(all, " ")
 }
 
 // kind is a variant of a profile.
@@ -163,8 +211,8 @@ func (c *Controller) hoursOf(now time.Time) (hours map[kind]float64, unknown flo
 			continue
 		}
 		hours[k] += policy.Hours([]policy.Span{one}, now)
-		if one.Until.IsZero() || one.Until.After(c.past.start) {
-			one.Until = c.past.start
+		if one.Until.IsZero() || one.Until.After(c.begunAt) {
+			one.Until = c.begunAt
 		}
 		before[k] += policy.Hours([]policy.Span{one}, now)
 	}
@@ -173,7 +221,7 @@ func (c *Controller) hoursOf(now time.Time) (hours map[kind]float64, unknown flo
 	}
 	remembered, sum := map[kind]float64{}, 0.0
 	for _, s := range c.shares {
-		if !s.Start.Before(now.Add(-day)) && !s.Start.Add(status.Step).After(c.past.start) {
+		if !s.Start.Before(now.Add(-day)) && !s.Start.Add(status.Step).After(c.begunAt) {
 			remembered[kind{s.Profile, s.Variant}] += s.VMs * status.Step.Hours()
 		}
 	}

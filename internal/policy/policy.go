@@ -35,7 +35,9 @@ type Settings struct {
 	// SoftMaxVMs is the number of VMs from which on a new one is only for a job that has waited for SoftMaxWait. 0: there is no such limit.
 	SoftMaxVMs  int
 	SoftMaxWait time.Duration
-	Profiles    map[string]Profile
+	// MaxVMsIn is the same as MaxVMs for the VMs of one cloud. One that is missing has no limit of its own.
+	MaxVMsIn map[string]int
+	Profiles map[string]Profile
 }
 
 // Profile is one kind of runner. Profiles do not share VMs.
@@ -83,6 +85,8 @@ type State struct {
 	Now    time.Time
 	Queues []Queue
 	VMs    []VM
+	// Unknown is how many VMs may exist besides, because a cloud has not said since the start which ones it has. They count for MaxVMs.
+	Unknown int
 	// VMHours of the last 24 hours, of living and of deleted VMs.
 	VMHours float64
 	// AssumedHours stand for a part of these 24 hours of which nobody knows which VMs existed. They count for the limit too.
@@ -149,6 +153,8 @@ type CandidateID struct {
 // Candidate is one way to create a VM.
 type Candidate struct {
 	ID      CandidateID
+	Cloud   string
+	Silent  bool      // its cloud does not answer, so it cannot be tried
 	Tier    int       // one of the same tier is drawn at random; the next tier comes only when none of this one can be tried
 	Slots   int       // runners on a new VM; 0: as its variant says
 	Price   float64   // USD for each hour of the VM, with everything; 0: not known
@@ -171,6 +177,7 @@ const (
 // VM is one machine with its runners.
 type VM struct {
 	Name      string
+	Cloud     string
 	Profile   string
 	Variant   string
 	Candidate CandidateID // what it was created from, if that is known
@@ -281,6 +288,7 @@ type plan struct {
 	underLimit bool                 // new VMs are allowed today
 	failed     map[CandidateID]bool // of VMs that go because they never worked
 	room       int                  // VMs that go anyway and whose place nobody has taken
+	roomIn     map[string]int       // the same for each cloud
 	coming     map[string]int       // slots of each profile that will be there soon
 	count      map[string]int       // VMs of each profile that stay or come
 	started    map[string]int       // runners for each VM
@@ -294,7 +302,7 @@ func newPlan(s Settings, now State) *plan {
 	p := &plan{
 		settings: s, now: now, random: rand.New(rand.NewPCG(now.Seed, 0)), demands: demands(now), underLimit: now.VMHours+now.AssumedHours < s.MaxVMHours,
 		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
-		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
+		roomIn: map[string]int{}, stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
 		active: map[string]string{}, most: map[string]int{}, choose: map[string]Choose{},
 	}
 	for name, profile := range s.Profiles {
@@ -324,6 +332,7 @@ func Decide(s Settings, now State) Decision {
 		}
 		if v.Phase == Deleting || p.leaves(v) {
 			p.room++
+			p.roomIn[v.Cloud]++
 			continue
 		}
 		p.count[v.Profile]++
@@ -345,6 +354,11 @@ func Decide(s Settings, now State) Decision {
 		}
 		p.free, p.jobs = append(p.free, free), append(p.jobs, p.demands[i].missing)
 		p.Held, p.Soft, p.Backlog = append(p.Held, 0), append(p.Soft, 0), append(p.Backlog, q.Backlog.grow(p.demands[i].missing, now.Now))
+	}
+
+	if now.Unknown > 0 {
+		// A VM that goes makes no place while there may be more than are allowed.
+		p.room = max(0, p.room-max(0, len(now.VMs)+now.Unknown-s.MaxVMs))
 	}
 
 	// One job after the other, in the order in which they have a right to a slot.
@@ -418,7 +432,14 @@ func (p *plan) serve(q int, missing []int) bool {
 	if p.takeBack(q) {
 		return true
 	}
-	candidates := p.ways(p.now.Queues[q])
+	candidates := p.ways(p.now.Queues[q], func(c Candidate) bool { return !p.full(c.Cloud) })
+	var full []string // the clouds that have to lose a VM first
+	if len(candidates) == 0 {
+		candidates = p.ways(p.now.Queues[q], func(Candidate) bool { return true })
+		for _, c := range candidates {
+			full = append(full, c.Cloud)
+		}
+	}
 	if !p.underLimit || len(candidates) == 0 {
 		return false
 	}
@@ -438,14 +459,19 @@ func (p *plan) serve(q int, missing []int) bool {
 	for _, c := range candidates {
 		slots = max(slots, c.Slots)
 	}
+	all := len(p.now.VMs) + p.now.Unknown + len(p.Create)
 	switch {
-	case len(p.now.VMs)+len(p.Create) < p.settings.MaxVMs:
+	case len(full) > 0:
+		if !p.makeRoomIn(q, missing, full) {
+			return false
+		}
+	case all < p.settings.MaxVMs:
 		drawn := candidates[p.random.IntN(len(candidates))]
 		slots = drawn.Slots
 		p.Create = append(p.Create, Create{drawn.ID, slots, p.reason(q), p.choice(drawn, len(candidates))})
 	case p.room > 0:
 		p.room-- // a VM is going; the new one comes when it is gone
-	case !p.claim(q, missing):
+	case p.now.Unknown > 0 && all > p.settings.MaxVMs, !p.claim(q, missing, nil):
 		return false
 	}
 	p.count[profile]++
@@ -455,6 +481,43 @@ func (p *plan) serve(q int, missing []int) bool {
 
 // waited is for how long the job of a queue that is next has lacked a runner.
 func (p *plan) waited(q int) time.Duration { return p.now.Now.Sub(p.Backlog[q].Since[p.turns[q]]) }
+
+// full tells whether a cloud has all the VMs that it may have.
+func (p *plan) full(cloud string) bool {
+	most, limited := p.settings.MaxVMsIn[cloud]
+	if !limited {
+		return false
+	}
+	n := 0
+	for _, v := range p.now.VMs {
+		if v.Cloud == cloud {
+			n++
+		}
+	}
+	for _, a := range p.Create {
+		if p.cloudOf(a.Candidate) == cloud {
+			n++
+		}
+	}
+	return n >= most
+}
+
+func (p *plan) cloudOf(id CandidateID) string {
+	i := slices.IndexFunc(p.candidates, func(c Candidate) bool { return c.ID == id })
+	return p.candidates[i].Cloud
+}
+
+// makeRoomIn finds a VM in one of some clouds that goes or can go. The new one comes when it is gone.
+func (p *plan) makeRoomIn(q int, missing []int, clouds []string) bool {
+	for _, in := range clouds {
+		if p.roomIn[in] > 0 {
+			p.roomIn[in]--
+			p.room = max(0, p.room-1)
+			return true
+		}
+	}
+	return p.claim(q, missing, clouds)
+}
 
 func (p *plan) atSoftLimit() bool {
 	return p.settings.SoftMaxVMs > 0 && len(p.now.VMs)+len(p.Create) >= p.settings.SoftMaxVMs
@@ -485,10 +548,10 @@ func (p *plan) together(profile string, missing []int) (jobs int) {
 
 // ways returns those of which one is drawn for a new VM: all of the first tier that has any that can be tried, or those that are best by
 // their price. A queue that asks for ordinary VMs gets only ordinary ones, if there are any.
-func (p *plan) ways(q Queue) []Candidate {
+func (p *plan) ways(q Queue, open func(Candidate) bool) []Candidate {
 	var all, ordinary []Candidate
 	for _, c := range p.candidates {
-		if c.ID.Profile != q.Profile || p.now.Now.Before(c.Blocked) || p.failed[c.ID] {
+		if c.ID.Profile != q.Profile || c.Silent || p.now.Now.Before(c.Blocked) || p.failed[c.ID] || !open(c) {
 			continue
 		}
 		all = append(all, c)
@@ -580,12 +643,12 @@ func (p *plan) takeBack(q int) bool {
 }
 
 // claim chooses a VM of another profile that must make room at max_vms. It gets no new runner, and goes when its jobs are done. The
-// choice is made anew each time: always the VM with the fewest jobs, so it has fewer and fewer.
-func (p *plan) claim(q int, missing []int) bool {
+// choice is made anew each time: always the VM with the fewest jobs, so it has fewer and fewer. With some clouds, it has to be in one of them.
+func (p *plan) claim(q int, missing []int, clouds []string) bool {
 	own := p.now.Queues[q]
 	best := -1
 	for i, v := range p.now.VMs {
-		if v.Profile == own.Profile || !p.accepts(v) || p.claimed[v.Name] != "" || p.started[v.Name] > 0 {
+		if v.Profile == own.Profile || !p.accepts(v) || p.claimed[v.Name] != "" || p.started[v.Name] > 0 || clouds != nil && !slices.Contains(clouds, v.Cloud) {
 			continue
 		}
 		if p.unserved[v.Profile] || !p.mayTake(own, v.Profile, missing) { // jobs that go first need it

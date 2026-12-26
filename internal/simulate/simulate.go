@@ -222,7 +222,7 @@ func (w *world) create(a policy.Create) {
 	way := w.ways[slices.IndexFunc(w.ways, func(c policy.Candidate) bool { return c.ID == a.Candidate })]
 	v := &vm{span: len(w.spans) - 1, way: way, VM: policy.VM{
 		Name: fmt.Sprintf("vm-%06d", w.result.VMs), Created: w.now,
-		Profile: a.Candidate.Profile, Variant: a.Candidate.Variant, Candidate: a.Candidate, Slots: a.Slots,
+		Profile: a.Candidate.Profile, Variant: a.Candidate.Variant, Candidate: a.Candidate, Slots: a.Slots, Cloud: way.Cloud,
 	}}
 	w.vms = append(w.vms, v)
 	if !w.chance(w.faults.noBoot) {

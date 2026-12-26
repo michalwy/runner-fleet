@@ -69,6 +69,8 @@ type Google struct {
 	DiskGB  int    `yaml:"disk_gb"`
 	// ExtraPrice is what a VM costs besides its machine, such as its address and disk, in USD for each hour.
 	ExtraPrice float64 `yaml:"extra_price"`
+	// MaxVMs is the most VMs at once in this cloud. 0: only that of the limits counts.
+	MaxVMs int `yaml:"max_vms"`
 }
 
 // AWS says where at AWS the VMs are created. The subnet, the security group and the image have the same names in every region.
@@ -82,6 +84,7 @@ type AWS struct {
 	ScheduleRole    string  `yaml:"schedule_role"`    // the ARN of the role that ends VMs
 	DiskGB          int     `yaml:"disk_gb"`
 	ExtraPrice      float64 `yaml:"extra_price"` // as at Google
+	MaxVMs          int     `yaml:"max_vms"`     // as at Google
 }
 
 // Limits bound the cost, whatever the demand is.
@@ -171,6 +174,17 @@ type VM struct {
 	// JobTime is how long a job takes with all slots in use, compared with the other machines. Only its proportions matter.
 	JobTime float64 `yaml:"job_time"`
 	Price   float64 `yaml:"price"` // USD for each hour of the machine, if the cloud does not say it
+}
+
+func (p Provider) maxVMs() map[string]int {
+	all := map[string]int{}
+	if p.Google != nil {
+		all[CloudGoogle] = p.Google.MaxVMs
+	}
+	if p.AWS != nil {
+		all[CloudAWS] = p.AWS.MaxVMs
+	}
+	return all
 }
 
 // ExtraPrice is that of the cloud of a candidate.
@@ -400,6 +414,7 @@ func (c *Config) check() error {
 		k.that(googleImage.MatchString(g.Image), "provider.google.image: need projects/<project>/global/images/<name> or .../images/family/<name>")
 		k.that(g.DiskGB >= 20, "provider.google.disk_gb: need at least 20, the size of the image")
 		k.that(isPrice(g.ExtraPrice), "provider.google.extra_price: need USD for each hour, like 0.01")
+		k.that(g.MaxVMs >= 0 && g.MaxVMs <= c.Limits.MaxVMs, "provider.google.max_vms: need at most limits.max_vms")
 	}
 
 	if a := c.Provider.AWS; a != nil {
@@ -413,6 +428,7 @@ func (c *Config) check() error {
 		k.that(awsRole.MatchString(a.ScheduleRole), "provider.aws.schedule_role: need arn:aws:iam::<account>:role/<name>")
 		k.that(a.DiskGB >= 20, "provider.aws.disk_gb: need at least 20, the size of the image")
 		k.that(isPrice(a.ExtraPrice), "provider.aws.extra_price: need USD for each hour, like 0.01")
+		k.that(a.MaxVMs >= 0 && a.MaxVMs <= c.Limits.MaxVMs, "provider.aws.max_vms: need at most limits.max_vms")
 	}
 
 	// Both limits are required: nobody should find out by the bill that there was none.
@@ -538,6 +554,14 @@ func (c *Config) Policy() policy.Settings {
 	s := policy.Settings{
 		MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay, Profiles: map[string]policy.Profile{},
 		SoftMaxVMs: c.Limits.SoftMaxVMs, SoftMaxWait: time.Duration(c.Limits.SoftMaxWait),
+	}
+	for name, most := range c.Provider.maxVMs() {
+		if most > 0 {
+			if s.MaxVMsIn == nil {
+				s.MaxVMsIn = map[string]int{}
+			}
+			s.MaxVMsIn[name] = most
+		}
 	}
 	for name, p := range c.Profiles {
 		own := policy.Profile{

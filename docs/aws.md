@@ -233,6 +233,28 @@ profiles:
 The zone says which cloud a VM belongs to: `eu-central-1a` is AWS, `europe-west1-b` is Google. With both under `provider`, the `vms` of one profile can mix
 them, also within one group of which one is drawn. The limits count all VMs together.
 
+**With both clouds, give each its own `max_vms`,** so that one can work while the other one does not answer:
+
+```yaml
+provider:
+  google:
+    max_vms: 8
+  aws:
+    max_vms: 4
+limits:
+  max_vms: 12
+```
+
+- It is the most VMs at once in that cloud, so it also helps to stay below a quota. The limit of the fleet still counts all of them together, and the two
+  may add up to more than it.
+- If a cloud does not answer when the controller starts, or the token for it is not there yet, nobody knows how many VMs it has. They are counted as many as its
+  `max_vms` allows, and the other cloud gets the rest at once: with these numbers 8 VMs at Google without AWS, and 4 at AWS without Google. A part of
+  `max_vm_hours_per_day` is kept for it too, here a third. As soon as the cloud answers, what it really has counts. Nothing has to be started again.
+- Without it, or if nothing would be left for the others, the whole fleet waits at its start until every cloud has answered.
+- The page says which cloud does not answer, why, and how many VMs are counted for it.
+
+The token for AWS may come later than the controller, or be missing for a while: it is read again whenever it is needed.
+
 - Only amd64 types, so none with a `g` after the number, such as `m7g`.
 - A type with a local disk, such as `c6id` or `m6id`, uses it by itself for the images and containers of the jobs.
 - `disk_type` is `gp3` unless you say something else.

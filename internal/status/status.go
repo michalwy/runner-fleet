@@ -32,6 +32,7 @@ type Fleet struct {
 	// NoVariant is the part of VMHours that is in no variant, because nobody knows of which variant the VMs were.
 	NoVariant     float64   `json:"vm_hours_of_unknown_variant,omitempty"`
 	CloudAnswered time.Time `json:"cloud_answered,omitzero"` // the last list of the VMs
+	Clouds        []Cloud   `json:"clouds,omitempty"`
 	Settings      []Setting `json:"changeable_settings,omitempty"`
 	// PriceProblems say of which clouds not all prices are known, or only old ones.
 	PriceProblems []PriceProblem `json:"price_problems,omitempty"`
@@ -50,6 +51,19 @@ type Fleet struct {
 	Ended        []Job     `json:"-"`
 	EndedFrom    time.Time `json:"last_24h_complete_from,omitzero"`
 	EndedProblem string    `json:"last_24h_incomplete_because,omitempty"`
+}
+
+// Cloud is one where the fleet has VMs.
+type Cloud struct {
+	Name     string    `json:"name"`
+	Answered time.Time `json:"answered,omitzero"` // the last list of its VMs; zero: none since the start
+	MaxVMs   int       `json:"max_vms,omitempty"` // 0: only that of the fleet counts
+	// Problem is why it has not answered since then, if that is long ago.
+	Problem string    `json:"does_not_answer_because,omitempty"`
+	Since   time.Time `json:"does_not_answer_since,omitzero"`
+	Effect  string    `json:"which_means,omitempty"`
+	// Unknown is how many VMs count for max_vms because they may exist there. It is 0 if the whole fleet waits for the cloud.
+	Unknown int `json:"unknown_vms_counted,omitempty"`
 }
 
 // PriceProblem says why a cloud does not say what its VMs cost.
@@ -333,6 +347,15 @@ func (f Fleet) Obstacles() []string {
 	if !f.Active {
 		say("This controller decides nothing now: it has just started, another one works, or GitHub or the cloud does not answer.")
 	}
+	silent := map[string]bool{} // since the start
+	unknown := 0
+	for _, c := range f.Clouds {
+		if c.Problem != "" {
+			silent[c.Name] = c.Answered.IsZero()
+			unknown += c.Unknown
+			say("%s does not answer: %s. %s", c.Name, c.Problem, c.Effect)
+		}
+	}
 	limited := false
 	for _, p := range f.Profiles {
 		if waiting[p.Name] == 0 {
@@ -371,6 +394,10 @@ func (f Fleet) Obstacles() []string {
 				dear++
 				continue
 			}
+			if silent[c.Cloud] {
+				alone++
+				continue
+			}
 			if c.AloneUntil.After(f.Now) {
 				alone++
 				say("%s: %s is not tried again for %.0f min: %s", p.Name, c.Machine, math.Ceil(c.AloneUntil.Sub(f.Now).Minutes()), c.Reason)
@@ -383,8 +410,23 @@ func (f Fleet) Obstacles() []string {
 			say("%s: no other kind of VM is left to try.", p.Name)
 		}
 	}
-	if limited && len(f.VMs) >= f.MaxVMs {
-		say("There are %d VMs, and max_vms is %d.", len(f.VMs), f.MaxVMs)
+	switch n := len(f.VMs); {
+	case !limited || n+unknown < f.MaxVMs:
+	case unknown > 0:
+		say("There are %d VMs, %d more are counted that nobody knows, and max_vms is %d.", n, unknown, f.MaxVMs)
+	default:
+		say("There are %d VMs, and max_vms is %d.", n, f.MaxVMs)
+	}
+	for _, c := range f.Clouds {
+		n := 0
+		for _, v := range f.VMs {
+			if v.Cloud == c.Name {
+				n++
+			}
+		}
+		if limited && c.MaxVMs > 0 && n >= c.MaxVMs {
+			say("There are %d VMs in %s, and provider.%s.max_vms is %d.", n, c.Name, c.Name, c.MaxVMs)
+		}
 	}
 	switch {
 	case f.VMHours+f.AssumedHours < f.MaxVMHours:

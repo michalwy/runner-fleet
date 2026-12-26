@@ -38,6 +38,8 @@ func TestAWS(t *testing.T) {
 		t.Errorf("read wrongly: %+v, %+v", vms, c.Provider.AWS)
 	}
 	for _, test := range []struct{ old, replacement, want string }{
+		{"  max_vms: 4 ", "  max_vms: 9 ", "provider.aws.max_vms"},
+		{"# max_vms: 6 ", "max_vms: -1 ", "provider.google.max_vms"},
 		{"bucket: example-runner-fleet", "bucket: example.runner", "provider.aws.bucket"},
 		{"bucket_region: eu-central-1", "bucket_region: eu-central-1a", "provider.aws.bucket_region"},
 		{"instance_profile: runner-fleet-vm", "instance_profile: arn:aws:iam::1:x", "provider.aws.instance_profile"},

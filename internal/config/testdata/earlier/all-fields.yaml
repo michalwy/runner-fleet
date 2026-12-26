@@ -10,6 +10,7 @@ provider:
     image: projects/my-ci-project/global/images/family/runner-fleet
     disk_gb: 60
     extra_price: 0.01
+    max_vms: 6
   aws:
     bucket: example-runner-fleet
     bucket_region: eu-central-1
@@ -20,6 +21,7 @@ provider:
     schedule_role: arn:aws:iam::123456789012:role/runner-fleet-schedule
     disk_gb: 60
     extra_price: 0.01
+    max_vms: 4
 limits:
   max_vms: 8
   soft_max_vms: 2

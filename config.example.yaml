@@ -13,6 +13,7 @@ provider:
     image: projects/my-ci-project/global/images/family/runner-fleet
     disk_gb: 50                  # default 50, at least 20; the jobs of a VM share what the image leaves free
     # extra_price: 0.01          # USD for each hour of a VM besides its machine, for choose_by; default 0. Also below aws
+    # max_vms: 6                 # of limits.max_vms, the most in this cloud. With two clouds set it below both: docs/aws.md
   # aws:                         # beside google or instead of it. Not tried at the real AWS yet: docs/aws.md
   #   bucket: example-runner-fleet # private; for the orders and reports of the VMs
   #   bucket_region: eu-central-1
@@ -22,6 +23,7 @@ provider:
   #   instance_profile: runner-fleet-vm # its name
   #   schedule_role: arn:aws:iam::123456789012:role/runner-fleet-schedule
   #   disk_gb: 50                # default 50, at least 20
+  #   max_vms: 4                 # default: only limits.max_vms counts
 
 limits:                          # both are required
   max_vms: 8

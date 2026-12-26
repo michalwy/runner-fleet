@@ -65,7 +65,7 @@ func runSimulate(args []string, out io.Writer) error {
 	var sizes []int
 	if kind := c.Profiles[*name].All()[*variant]; *slots == "" {
 		for tier, vm := range kind.Candidates() {
-			way := policy.Candidate{ID: policy.CandidateID{Profile: *name, Index: len(ways)}, Tier: tier, Slots: kind.Share(vm).Slots, Spot: vm.Spot, JobTime: vm.JobTime}
+			way := policy.Candidate{ID: policy.CandidateID{Profile: *name, Index: len(ways)}, Cloud: vm.Cloud(), Tier: tier, Slots: kind.Share(vm).Slots, Spot: vm.Spot, JobTime: vm.JobTime}
 			if vm.Price > 0 {
 				way.Price = vm.Price + c.Provider.ExtraPrice(vm)
 			}

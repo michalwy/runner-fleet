@@ -172,6 +172,11 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	level("VM not created", "vm", v.Name, "error", err)
 	c.mu.Lock()
 	c.block(v.candidate, err.Error())
+	if errors.Is(err, cloud.ErrNotCreated) {
+		defer c.mu.Unlock()
+		c.forget(v)
+		return false
+	}
 	v.turn(policy.Deleting, "its creation failed: "+err.Error())
 	c.mu.Unlock()
 	for {

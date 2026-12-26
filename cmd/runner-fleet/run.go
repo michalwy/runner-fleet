@@ -75,15 +75,8 @@ func runController(args []string, out io.Writer) error {
 		to.imagined, to.labels = dryrun.New(), labels
 		log = log.With("dry_run", true)
 	} else {
-		if c.Provider.Google != nil {
-			if to.tokens, err = googleTokens(ctx); err != nil {
-				return err
-			}
-		}
-		if c.Provider.AWS != nil {
-			if to.aws, err = awsKeys(ctx, c.Provider.AWS.BucketRegion); err != nil {
-				return err
-			}
+		if err := to.signIn(ctx, c.Provider); err != nil {
+			return err
 		}
 	}
 	return serve(ctx, c, key, to, log)
@@ -120,6 +113,50 @@ type outside struct {
 
 	imagined *dryrun.World     // for a dry run, in place of the clouds; GitHub is only asked then
 	labels   map[string]string // for a dry run
+}
+
+// signIn finds the credentials for the clouds. With a single cloud nothing works without them, so that is an error. With several, one whose
+// credentials are not there yet must not keep the others waiting, so they are looked for again whenever they are needed.
+func (o *outside) signIn(ctx context.Context, p config.Provider) (err error) {
+	several := len(p.Names()) > 1
+	if p.Google != nil {
+		if o.tokens, err = googleTokens(ctx); err != nil {
+			if !several {
+				return err
+			}
+			o.tokens = oauth2.ReuseTokenSource(nil, laterTokens{ctx})
+		}
+	}
+	if p.AWS != nil {
+		region := p.AWS.BucketRegion
+		if o.aws, err = awsKeys(ctx, region); err != nil {
+			if !several {
+				return err
+			}
+			o.aws = sdk.Config{
+				Region: region, HTTPClient: awshttp.NewBuildableClient().WithTimeout(time.Minute),
+				Credentials: sdk.NewCredentialsCache(sdk.CredentialsProviderFunc(func(ctx context.Context) (sdk.Credentials, error) {
+					found, err := awsKeys(ctx, region)
+					if err != nil {
+						return sdk.Credentials{}, err
+					}
+					return found.Credentials.Retrieve(ctx)
+				})),
+			}
+		}
+	}
+	return nil
+}
+
+// laterTokens looks for the credentials of Google each time that a token is needed.
+type laterTokens struct{ ctx context.Context }
+
+func (l laterTokens) Token() (*oauth2.Token, error) {
+	found, err := googleTokens(l.ctx)
+	if err != nil {
+		return nil, err
+	}
+	return found.Token()
 }
 
 func (o outside) source(r *github.Repository) controller.Source {

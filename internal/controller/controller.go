@@ -149,12 +149,11 @@ type Controller struct {
 	workers sync.WaitGroup
 
 	mu          sync.Mutex
-	active      chan struct{}        // closed when no other controller works on this fleet
-	answered    map[string]time.Time // when each cloud last said which VMs exist
-	homes       map[string]string    // the cloud of every VM that this controller has heard of, by its name
-	vms         map[string]*vm       // by name
+	active      chan struct{}     // closed when no other controller works on this fleet
+	reach       map[string]*reach // by cloud
+	homes       map[string]string // the cloud of every VM that this controller has heard of, by its name
+	vms         map[string]*vm    // by name
 	spans       []*policy.Span
-	past        past
 	blocks      map[policy.CandidateID]*block
 	prices      map[cloud.Kind]price // of Spot VMs
 	priceless   map[string]string    // why the prices of a cloud are not known or old, by cloud
@@ -164,11 +163,11 @@ type Controller struct {
 	waits       map[string]wait      // of jobs that got a runner, by its name
 	begun       map[string]*begun    // runners whose job waited nobody knows how long yet
 	since       time.Time            // the first session with GitHub
+	begunAt     time.Time            // the start of this controller
 	repeated    map[string]time.Time // runners whose lost job was started again
 	lostVMs     map[string]time.Time // that the cloud took, and when
 	lostRunners map[string]time.Time // that had a job then
 	givenUp     map[string]time.Time // runners whose lost job is not repeated any more
-	unsure      chan struct{}        // a job failed on a VM that is not known
 	lostRuns    map[runID]*lostRun
 }
 
@@ -191,6 +190,7 @@ type queue struct {
 	settled bool     // it listens, or the start does not wait for it
 	heard   bool     // there is a session with GitHub
 	wanted  int
+	running int // jobs of these that have a runner, as GitHub says
 	room    int // the capacity that GitHub was told
 	served  time.Time
 	backlog policy.Backlog
@@ -212,11 +212,14 @@ type block struct {
 // New returns a controller that does nothing yet.
 func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Controller {
 	n := &Controller{
-		settings: s, clouds: clouds, log: log, answered: map[string]time.Time{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
+		settings: s, clouds: clouds, log: log, reach: map[string]*reach{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
 		prices: map[cloud.Kind]price{}, priceless: map[string]string{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
-		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{}, unsure: make(chan struct{}, 1),
+		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
+	}
+	for name := range clouds {
+		n.reach[name] = &reach{unsure: make(chan struct{}, 1)}
 	}
 	for _, r := range s.Repositories {
 		repo := &repository{Repository: r, opening: make(chan struct{}, 1)}
@@ -266,7 +269,10 @@ func (c *Controller) work(ctx context.Context) error {
 	defer stop(nil)
 	c.mu.Lock()
 	c.active = make(chan struct{})
-	c.past = past{start: time.Now(), since: time.Now()}
+	c.begunAt = time.Now()
+	for _, r := range c.reach {
+		r.past = past{since: c.begunAt}
+	}
 	for _, q := range c.queues {
 		q.settled = false
 	}
@@ -302,28 +308,33 @@ func (c *Controller) work(ctx context.Context) error {
 		return ending(ctx)
 	case <-c.active:
 	}
-	count := sync.OnceFunc(func() { c.workers.Go(func() { c.countPast(ctx) }) })
 	for name := range c.clouds {
+		c.mu.Lock()
+		c.reach[name].asked = time.Now()
+		c.mu.Unlock()
+		c.workers.Go(func() { c.recover(ctx, name) })
+		// Once the cloud has answered, the VMs that exist can be told from those before.
+		count := sync.OnceFunc(func() { c.workers.Go(func() { c.countPast(ctx, name) }) })
 		c.workers.Go(func() {
-			var last time.Time
+			var last, said time.Time
 			every(ctx, listSoon, func() {
 				now := time.Now()
-				if now.Sub(last) < listEvery-listSoon/2 && !c.deletes(name, now) {
+				if now.Sub(last) < listEvery-listSoon/2 && !c.deletes(name, now) && !c.awaited(name) {
 					return
 				}
 				last = now
 				if err := c.list(ctx, name); err != nil {
-					if ctx.Err() == nil {
+					if ctx.Err() == nil && now.Sub(said) >= listEvery-listSoon/2 {
+						said = now
 						c.log.Error("the cloud does not say which VMs exist", "cloud", name, "error", err)
 					}
+					c.mu.Lock()
+					defer c.mu.Unlock()
+					c.reach[name].failed = err.Error()
+					c.tell()
 					return
 				}
-				c.mu.Lock()
-				listed := c.listed()
-				c.mu.Unlock()
-				if listed {
-					count() // now the VMs that exist can be told from the others
-				}
+				count()
 			})
 		})
 	}
@@ -334,7 +345,6 @@ func (c *Controller) work(ctx context.Context) error {
 			}
 		})
 	})
-	c.workers.Go(func() { c.recover(ctx) })
 	c.workers.Go(func() { c.lookBack(ctx) })
 	c.workers.Go(func() {
 		every(ctx, waitTick, func() { c.askWaits(ctx) })
@@ -567,7 +577,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	if !q.heard {
 		c.log.Info("listening to GitHub", "repository", q.repo.Name, "profile", q.profile, "wanted", u.Wanted)
 	}
-	q.heard, q.wanted = true, u.Wanted
+	q.heard, q.wanted, q.running = true, u.Wanted, u.Running
 	now := time.Now()
 	if c.since.IsZero() {
 		c.since = now
@@ -655,10 +665,11 @@ func (c *Controller) rules() (policy.Settings, map[string]error) {
 func (c *Controller) decide(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.leads() || !c.listed() || ctx.Err() != nil {
+	now := time.Now()
+	if _, ready := c.ready(now); !ready || !c.leads() || ctx.Err() != nil {
 		return
 	}
-	now := time.Now()
+	c.goWithout()
 	rules, _ := c.rules()
 	d := policy.Decide(rules, c.state(now))
 	for _, a := range d.Stop {
@@ -719,13 +730,14 @@ func (c *Controller) decide(ctx context.Context) {
 func (c *Controller) state(now time.Time) policy.State {
 	c.spans = slices.DeleteFunc(c.spans, func(s *policy.Span) bool { return !s.Until.IsZero() && now.Sub(s.Until) > 24*time.Hour })
 	s := policy.State{Now: now, Seed: rand.Uint64()}
+	s.Unknown, _ = c.ready(now)
 	if c.settings.Choices != nil {
 		chosen, known := c.settings.Choices()
 		s.Choices, s.ChoicesUnknown = chosen, !known
 	}
 	for _, id := range c.candidates {
 		own := c.settings.Profiles[id.Profile][id.Variant].Candidates[id.Index]
-		way := policy.Candidate{ID: id, Tier: own.Tier, Slots: own.Slots, Spot: own.Spot, JobTime: own.JobTime}
+		way := policy.Candidate{ID: id, Cloud: own.Cloud, Silent: c.reach[own.Cloud].answered.IsZero(), Tier: own.Tier, Slots: own.Slots, Spot: own.Spot, JobTime: own.JobTime}
 		way.Price, _ = c.priceOf(own)
 		if b := c.blocks[id]; b != nil {
 			way.Blocked = b.until
@@ -737,12 +749,15 @@ func (c *Controller) state(now time.Time) policy.State {
 		spans = append(spans, *p)
 	}
 	s.VMHours, s.AssumedHours = policy.Hours(spans, now), c.assumed(now)
-	alive := map[*queue]int{}
+	alive, busy := map[*queue]int{}, map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
-		p := policy.VM{Name: name, Profile: v.profile, Variant: v.variant, Candidate: v.candidate, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
+		p := policy.VM{Name: name, Cloud: v.machine.Cloud, Profile: v.profile, Variant: v.variant, Candidate: v.candidate, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
 		for _, r := range v.runners {
 			alive[r.queue]++
+			if r.busy {
+				busy[r.queue]++
+			}
 			p.Runners = append(p.Runners, policy.Runner{
 				Name: r.Name, Queue: slices.Index(c.queues, r.queue), Started: r.Started, Busy: r.busy, Stopping: r.stopping,
 			})
@@ -760,6 +775,9 @@ func (c *Controller) state(now time.Time) policy.State {
 			p.Wanted = 0
 		case !q.heard: // the number is old, so nothing new starts because of it
 			p.Wanted = min(p.Wanted, alive[q]+p.Lost)
+		}
+		if s.Unknown > 0 { // some of the jobs run on VMs that nobody knows, and need no other one
+			p.Wanted -= min(p.Wanted, max(0, q.running-busy[q]-p.Lost))
 		}
 		s.Queues = append(s.Queues, p)
 	}
@@ -830,6 +848,13 @@ func (c *Controller) deletes(in string, now time.Time) bool {
 	return false
 }
 
+// awaited says whether a cloud has not answered since the start, so that it is worth asking more often.
+func (c *Controller) awaited(in string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reach[in].answered.IsZero()
+}
+
 // list compares the list of one cloud with what the controller knows.
 func (c *Controller) list(ctx context.Context, in string) error {
 	began := time.Now()
@@ -879,7 +904,12 @@ func (c *Controller) list(ctx context.Context, in string) error {
 			c.forget(v)
 		}
 	}
-	c.answered[in] = time.Now()
+	r := c.reach[in]
+	if r.answered.IsZero() && r.without {
+		r.past.since = time.Now() // nobody watched its VMs until now
+		c.log.Info("the cloud has answered for the first time since the start", "cloud", in)
+	}
+	r.answered, r.failed = time.Now(), ""
 	c.tell()
 	return nil
 }
