@@ -379,6 +379,9 @@ func (m *Machine) Shutdown() {
 func (m *Machine) Preempt() {
 	m.google.Lock()
 	defer m.google.Unlock()
+	if !m.taken.IsZero() || m.status == "STOPPING" {
+		return // it goes already
+	}
 	m.preempted, m.taken = true, time.Now()
 	m.google.note("compute.instances.preempted", m, 30*time.Second, nil)
 	m.google.change()

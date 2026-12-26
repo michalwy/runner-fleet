@@ -172,6 +172,7 @@ type queue struct {
 	served  time.Time
 	backlog policy.Backlog
 	held    int // jobs that wait for a slot instead of a new VM
+	soft    int // jobs that wait because of the soft limit
 	// ordinary is until when a new VM should not be a Spot VM, because a job was lost too often.
 	ordinary time.Time
 	totals   status.Totals
@@ -656,7 +657,11 @@ func (c *Controller) decide(ctx context.Context) {
 			c.log.Info("wait for a slot", "repository", q.repo.Name, "profile", q.profile, "jobs", d.Held[i],
 				"reason", "they would not fill a new VM, and the others will have room")
 		}
-		q.held = d.Held[i]
+		if d.Soft[i] > 0 && q.soft == 0 {
+			c.log.Info("wait at the soft limit", "repository", q.repo.Name, "profile", q.profile, "jobs", d.Soft[i],
+				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", c.settings.Policy.SoftMaxVMs, c.settings.Policy.SoftMaxWait))
+		}
+		q.held, q.soft = d.Held[i], d.Soft[i]
 		if q.repo.public {
 			d.Capacity[i] = 0
 		}

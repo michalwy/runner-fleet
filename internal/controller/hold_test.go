@@ -51,3 +51,31 @@ func TestWaitForSlot(t *testing.T) {
 		})
 	}
 }
+
+// TestSoftLimit has more jobs than the soft limit and max_vms have room for. Those that GitHub would keep back at max_vms wait no longer than
+// the others.
+func TestSoftLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.settings.Policy.SoftMaxVMs, f.settings.Policy.SoftMaxWait = 1, 15*time.Minute
+		f.start()
+		f.queueIn("example/app", "fleet", 12, 20*time.Minute)
+		time.Sleep(10 * time.Minute)
+		s := f.status()
+		if len(s.VMs) != 1 || s.Queues[0].AtSoftLimit != 10 {
+			t.Errorf("%d VMs, and %d jobs wait at the soft limit", len(s.VMs), s.Queues[0].AtSoftLimit)
+		}
+		if !slices.ContainsFunc(s.Obstacles(), func(o string) bool { return strings.Contains(o, "soft_max_vms is 1") }) {
+			t.Errorf("the obstacles do not say it: %q", s.Obstacles())
+		}
+		time.Sleep(8 * time.Minute)
+		if n := len(f.status().VMs); n != 4 {
+			t.Errorf("%d VMs after the wait, want 4", n)
+		}
+		jobs := f.check(12, 3*time.Hour)
+		f.succeeded(jobs)
+		if all := waits(jobs, "example/app"); all[11] > 45*time.Minute {
+			t.Errorf("the jobs waited %v", all)
+		}
+	})
+}

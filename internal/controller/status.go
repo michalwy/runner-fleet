@@ -46,6 +46,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	known := c.state(now)
 	f := status.Fleet{
 		Name: s.Fleet, Now: now, Active: c.leads() && c.listed, CloudAnswered: c.cloudAnswered,
+		SoftMaxVMs: s.Policy.SoftMaxVMs, SoftMaxWait: s.Policy.SoftMaxWait,
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
 		AssumedHours: known.AssumedHours, HoursProblem: c.pastProblem(now),
 	}
@@ -75,7 +76,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	for _, own := range c.queues {
 		q := status.Queue{
 			Repository: own.repo.Name, Profile: own.profile, Priority: own.repo.Priority, Listening: own.heard, Paused: own.repo.public,
-			Waiting: max(0, own.wanted-len(own.lost)-busy[own]), Running: busy[own], ForSlot: own.held, Missing: len(own.lost), Totals: own.totals,
+			Waiting: max(0, own.wanted-len(own.lost)-busy[own]), Running: busy[own], ForSlot: own.held, AtSoftLimit: own.soft, Missing: len(own.lost), Totals: own.totals,
 		}
 		if own.set != nil {
 			q.Answered = own.set.Answered()

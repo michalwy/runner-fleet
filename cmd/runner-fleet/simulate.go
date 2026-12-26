@@ -27,6 +27,8 @@ func runSimulate(args []string, out io.Writer) error {
 	idle := flags.String("idle-timeout", "", "idle `times` to compare, like 2m,10m (default: the configured one)")
 	hold := flags.String("wait-for-slot", "", "`times` to compare that jobs wait before a new VM that they would not fill, like 0,10m,forever (default: the configured one)")
 	vms := flags.String("max-vms", "", "`numbers` of VMs to compare (default: the configured one)")
+	soft := flags.String("soft-max-vms", "", "`numbers` to compare from which on a VM is only for a job that has waited, 0 for none (default: the configured one)")
+	softWait := flags.String("soft-max-wait", "", "`times` to compare that such a job has waited (default: the configured one)")
 	price := flags.Float64("price", 0, "`price` of one VM for one hour, in any currency")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -83,33 +85,70 @@ func runSimulate(args []string, out io.Writer) error {
 		return fmt.Errorf("-max-vms: %w", err)
 	}
 
+	allSofts, err := values(*soft, base.SoftMaxVMs, notNegative)
+	if err != nil {
+		return fmt.Errorf("-soft-max-vms: %w", err)
+	}
+	allSoftWaits, err := values(*softWait, base.SoftMaxWait, time.ParseDuration)
+	if err != nil {
+		return fmt.Errorf("-soft-max-wait: %w", err)
+	}
+
+	type choice struct {
+		profile  policy.Profile
+		settings policy.Settings
+	}
+	choices := []choice{{policy.Profile{MaxAge: profile.MaxAge}, policy.Settings{MaxVMHours: base.MaxVMHours}}}
+	choices = each(choices, allSlots, func(c *choice, n int) { c.profile.Slots = n })
+	choices = each(choices, allIdle, func(c *choice, d time.Duration) { c.profile.IdleTimeout = d })
+	choices = each(choices, allHolds, func(c *choice, d time.Duration) { c.profile.WaitForSlot = d })
+	choices = each(choices, allVMs, func(c *choice, n int) { c.settings.MaxVMs = n })
+	choices = each(choices, allSofts, func(c *choice, n int) { c.settings.SoftMaxVMs = n })
+	choices = each(choices, allSoftWaits, func(c *choice, d time.Duration) { c.settings.SoftMaxWait = d })
+
 	t := tabwriter.NewWriter(out, 0, 0, 2, ' ', tabwriter.AlignRight)
-	fmt.Fprintln(t, "slots\tidle\tfor slot\tmax VMs\tjobs\tVMs created\tat once\tVM hours\tslots used\twait 50 %\t95 %\tlongest\tcost\t")
-	for _, s := range allSlots {
-		for _, i := range allIdle {
-			for _, h := range allHolds {
-				for _, m := range allVMs {
-					changed := policy.Profile{Slots: s, IdleTimeout: i, MaxAge: profile.MaxAge, WaitForSlot: h}
-					settings := policy.Settings{MaxVMs: m, MaxVMHours: base.MaxVMHours, Profiles: map[string]policy.Profile{*name: changed}}
-					r, err := simulate.Run(settings, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
-					if err != nil {
-						return err
-					}
-					used := 0.0
-					if r.VMTime > 0 {
-						used = 100 * r.JobTime.Hours() / (r.VMTime.Hours() * float64(s))
-					}
-					cost := "-"
-					if *price > 0 {
-						cost = fmt.Sprintf("%.2f", r.VMTime.Hours()**price)
-					}
-					fmt.Fprintf(t, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%.1f\t%.0f %%\t%s\t%s\t%s\t%s\t\n", s, short(i), short(h), m, r.Jobs, r.VMs, r.MostVMs,
-						r.VMTime.Hours(), used, short(r.Wait(0.5)), short(r.Wait(0.95)), short(r.Wait(1)), cost)
-				}
-			}
+	fmt.Fprintln(t, "slots\tidle\tfor slot\tmax VMs\tsoft\tjobs\tVMs created\tat once\tVM hours\tslots used\twait 50 %\t95 %\tlongest\tcost\t")
+	for _, c := range choices {
+		p, s := c.profile, c.settings
+		s.Profiles = map[string]policy.Profile{*name: p}
+		r, err := simulate.Run(s, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
+		if err != nil {
+			return err
 		}
+		used, cost, softLimit := 0.0, "-", "-"
+		if r.VMTime > 0 {
+			used = 100 * r.JobTime.Hours() / (r.VMTime.Hours() * float64(p.Slots))
+		}
+		if *price > 0 {
+			cost = fmt.Sprintf("%.2f", r.VMTime.Hours()**price)
+		}
+		if s.SoftMaxVMs > 0 {
+			softLimit = fmt.Sprintf("%d, %s", s.SoftMaxVMs, short(s.SoftMaxWait))
+		}
+		fmt.Fprintf(t, "%d\t%s\t%s\t%d\t%s\t%d\t%d\t%d\t%.1f\t%.0f %%\t%s\t%s\t%s\t%s\t\n", p.Slots, short(p.IdleTimeout), short(p.WaitForSlot), s.MaxVMs,
+			softLimit, r.Jobs, r.VMs, r.MostVMs, r.VMTime.Hours(), used, short(r.Wait(0.5)), short(r.Wait(0.95)), short(r.Wait(1)), cost)
 	}
 	return t.Flush()
+}
+
+// each combines all choices with all values of one more setting.
+func each[C, V any](choices []C, values []V, set func(*C, V)) []C {
+	var all []C
+	for _, c := range choices {
+		for _, v := range values {
+			set(&c, v)
+			all = append(all, c)
+		}
+	}
+	return all
+}
+
+func notNegative(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err == nil && n < 0 {
+		err = fmt.Errorf("%d is too small", n)
+	}
+	return n, err
 }
 
 func positive(s string) (int, error) {
