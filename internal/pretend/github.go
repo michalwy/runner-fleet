@@ -28,6 +28,7 @@ const (
 type GitHub struct {
 	URL     string // where it is served
 	Private bool
+	Mute    bool // no news about jobs any more, as if messages got lost
 
 	state
 	last    int64
@@ -43,6 +44,7 @@ type set struct {
 	polled   time.Time
 	capacity int
 	inbox    []map[string]any
+	sent     int  // messages of the inbox that are in the last answer
 	urgent   bool // a message that ends the long poll
 	message  int
 }
@@ -188,6 +190,9 @@ func (g *GitHub) complete(j *Job, result string) {
 }
 
 func (g *GitHub) tell(s *set, kind scaleset.MessageType, j *Job, urgent bool) {
+	if g.Mute {
+		return
+	}
 	s.inbox = append(s.inbox, map[string]any{
 		"messageType": kind, "jobDisplayName": j.Name, "result": j.Result, "runnerName": j.Runner,
 	})
@@ -312,7 +317,8 @@ func (g *GitHub) Handler() http.Handler {
 	mux.HandleFunc("GET /queue/{set}/{session}", g.poll)
 	answer("DELETE /queue/{set}/{session}/{message}", func(r *http.Request) (int, any) {
 		if s := g.sets[number(r, "set")]; int(number(r, "message")) == s.message {
-			s.inbox, s.urgent = nil, false
+			s.inbox, s.sent = s.inbox[s.sent:], 0
+			s.urgent = len(s.inbox) > 0
 		}
 		return 204, nil
 	})
@@ -345,6 +351,7 @@ func (g *GitHub) poll(w http.ResponseWriter, r *http.Request) {
 		g.assign(s)
 		if s.urgent || over && len(s.inbox) > 0 {
 			s.message++
+			s.sent = len(s.inbox)
 			body, _ := json.Marshal(s.inbox)
 			respond(w, 200, map[string]any{
 				"messageId": s.message, "messageType": "RunnerScaleSetJobMessages", "body": string(body),

@@ -13,6 +13,7 @@ import (
 const usage = `usage: runner-fleet <command> [options]
 
 commands:
+  run       run the fleet until SIGTERM; start it again when it ends with an error
   check     read the configuration file and say what is wrong with it
   simulate  replay a list of jobs with pretended VMs and print cost and waiting time
 `
@@ -30,6 +31,8 @@ func start(args []string, out io.Writer) error {
 		command, args = args[0], args[1:]
 	}
 	switch command {
+	case "run":
+		return runController(args, out)
 	case "check":
 		return check(args, out)
 	case "simulate":

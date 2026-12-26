@@ -1,0 +1,404 @@
+package controller_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/agent"
+	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/cloud/google"
+	"github.com/michalwy/runner-fleet/internal/controller"
+	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/pretend"
+)
+
+// fleet is the whole system: the real controller and the real agents, GitHub and Google pretended.
+type fleet struct {
+	t        *testing.T
+	world    *pretend.World
+	settings controller.Settings
+	log      *slog.Logger
+
+	mu       sync.Mutex
+	noBoot   func() bool // the agent of a new VM never starts
+	badStart func() bool // a container ends at once
+}
+
+func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet {
+	f := &fleet{
+		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
+		settings: controller.Settings{
+			Fleet: "example", Profile: "fleet", JobMemory: 6 << 30,
+			Policy: policy.Settings{Slots: 2, MaxVMs: 4, MaxVMHours: 100, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
+			Machines: []cloud.Machine{
+				{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
+				{Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
+			},
+		},
+	}
+	if os.Getenv("RUNNER_FLEET_TEST_LOG") != "" {
+		f.log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	f.world.Google.Boot = func(vm context.Context, m *pretend.Machine) {
+		f.mu.Lock()
+		dead := f.noBoot != nil && f.noBoot()
+		f.mu.Unlock()
+		if dead {
+			return
+		}
+		containers := pretend.NewContainers(vm, f.world.GitHub)
+		containers.Bad = f.badStart
+		agent.New(agent.NewGoogle(m.MetadataURL(f.world.URL), f.world.Client), containers, m.Shutdown, f.log).Run(vm)
+	}
+	t.Cleanup(func() {
+		for _, m := range f.world.Google.All {
+			m.Vanish()
+		}
+		time.Sleep(time.Hour) // GitHub notices everything
+	})
+	return f
+}
+
+// start runs a controller until the returned function stops it. The function returns what Run returned.
+func (f *fleet) start() (stop func() error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- f.run(ctx) }()
+	stop = sync.OnceValue(func() error { cancel(); return <-ended })
+	f.t.Cleanup(func() { _ = stop() })
+	return stop
+}
+
+func (f *fleet) run(ctx context.Context) error {
+	w := f.world
+	var err error
+	for ctx.Err() == nil { // the program ends with an error, and whoever runs it starts it again
+		var repo *github.Repository
+		at := github.Address{Web: w.URL, API: w.URL + "/api/v3"}
+		if repo, err = github.Open(ctx, at, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", w.Client, f.log); err == nil {
+			var set *github.ScaleSet
+			if set, err = repo.ScaleSet(ctx, "fleet"); err == nil {
+				provider := google.New(google.Settings{
+					Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "europe-west1-c"},
+				}, w.URL+"/compute/v1", w.Client, w.Tokens())
+				err = controller.New(f.settings, provider, repo, set, f.log).Run(ctx)
+			}
+		}
+		if err == nil || errors.Is(err, controller.ErrPublic) {
+			return err
+		}
+		time.Sleep(5 * time.Second)
+	}
+	return err
+}
+
+func (f *fleet) queue(n int, d time.Duration) {
+	for i := range n {
+		f.world.GitHub.Queue(fmt.Sprintf("job-%d", i), "fleet", d)
+	}
+}
+
+// check waits until all is quiet, and looks for anything that is left or went wrong.
+func (f *fleet) check(jobs int, wait time.Duration) []pretend.Job {
+	f.t.Helper()
+	time.Sleep(wait)
+	all := f.world.GitHub.Jobs()
+	if len(all) != jobs {
+		f.t.Errorf("%d jobs, want %d", len(all), jobs)
+	}
+	for _, j := range all {
+		if j.Status != "completed" {
+			f.t.Errorf("%s is still %s", j.Name, j.Status)
+		}
+	}
+	if vms := f.world.Google.VMs(); len(vms) > 0 {
+		f.t.Errorf("VMs left: %v", vms)
+	}
+	if faults := f.world.Google.Faults; len(faults) > 0 {
+		f.t.Errorf("%d faults, the first: %s", len(faults), faults[0])
+	}
+	if n := f.mostVMs(); n > f.settings.Policy.MaxVMs {
+		f.t.Errorf("%d VMs at once, only %d are allowed", n, f.settings.Policy.MaxVMs)
+	}
+	return all
+}
+
+func (f *fleet) succeeded(jobs []pretend.Job) {
+	f.t.Helper()
+	for _, j := range jobs {
+		if j.Result != "succeeded" {
+			f.t.Errorf("%s on %s: %s", j.Name, j.Runner, j.Result)
+		}
+	}
+}
+
+// mostVMs counts how many VMs existed at the same time.
+func (f *fleet) mostVMs() (most int) {
+	all := f.world.Google.All
+	for _, a := range all {
+		n := 0
+		for _, b := range all {
+			if !b.Created.After(a.Created) && (b.Gone.IsZero() || b.Gone.After(a.Created)) {
+				n++
+			}
+		}
+		most = max(most, n)
+	}
+	return most
+}
+
+func TestFromZeroAndBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.start()
+		time.Sleep(10 * time.Minute)
+		if n := len(f.world.Google.All); n > 0 {
+			t.Fatalf("%d VMs without a job", n)
+		}
+		f.queue(3, 4*time.Minute)
+		time.Sleep(7 * time.Minute)
+		f.queue(4, 4*time.Minute) // the VMs are still warm
+		jobs := f.check(7, 30*time.Minute)
+		f.succeeded(jobs)
+		if n := len(f.world.Google.All); n != 2 {
+			t.Errorf("%d VMs, want 2 that are used again", n)
+		}
+		for i, j := range jobs {
+			limit := 90 * time.Second
+			if i >= 3 {
+				limit = 30 * time.Second
+			}
+			if waited := j.Started.Sub(j.Queued); waited > limit {
+				t.Errorf("%s waited %s", j.Name, waited)
+			}
+		}
+		if n := f.world.GitHub.Runners(); n > 0 {
+			t.Errorf("%d runners left at GitHub", n)
+		}
+		for _, m := range f.world.Google.All {
+			if life := m.Gone.Sub(m.Created); life > 25*time.Minute {
+				t.Errorf("%s lived for %s", m.Name, life)
+			}
+		}
+	})
+}
+
+func TestLimits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.settings.Policy.MaxVMs = 2
+		f.settings.Policy.MaxVMHours = 3
+		f.start()
+		f.queue(24, 30*time.Minute) // 6 hours for two VMs
+		time.Sleep(4 * time.Hour)
+		used := 0.0
+		for _, m := range f.world.Google.All {
+			until := m.Gone
+			if until.IsZero() {
+				until = time.Now()
+			}
+			used += until.Sub(m.Created).Hours()
+		}
+		// What exists at the limit goes on, but nothing new comes.
+		if n := len(f.world.Google.All); n != 2 {
+			t.Errorf("%d VMs, want 2", n)
+		}
+		t.Logf("%.1f VM hours at the limit of 3", used)
+		f.succeeded(f.check(24, 72*time.Hour))
+	})
+}
+
+func TestNextCandidate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.world.Google.Full = func(_, _ string, spot bool) bool { return spot }
+		f.start()
+		f.queue(1, time.Minute)
+		f.succeeded(f.check(1, 30*time.Minute))
+		if m := f.world.Google.All; len(m) != 1 || m[0].Spot || m[0].Zone != "europe-west1-c" {
+			t.Errorf("want one ordinary VM in the other zone, got %+v", m)
+		}
+	})
+}
+
+func TestBadImage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		bad := true
+		f.noBoot = func() bool { return bad }
+		f.start()
+		f.queue(1, time.Minute)
+		time.Sleep(2 * time.Hour)
+		if n := len(f.world.Google.All); n > 24 {
+			t.Errorf("%d VMs in two hours, although none works", n)
+		}
+		f.mu.Lock()
+		bad = false
+		f.mu.Unlock()
+		f.succeeded(f.check(1, time.Hour))
+	})
+}
+
+func TestRunnersThatEndAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		begin := time.Now()
+		f.badStart = func() bool { return time.Since(begin) < 30*time.Minute }
+		f.start()
+		f.queue(2, time.Minute)
+		f.succeeded(f.check(2, 2*time.Hour))
+	})
+}
+
+func TestPublicRepository(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.world.GitHub.Private = false
+		if err := f.run(t.Context()); !errors.Is(err, controller.ErrPublic) {
+			t.Fatalf("at the start: %v", err)
+		}
+		f.world.GitHub.Private = true
+		f.start()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		f.world.GitHub.Private = false
+		time.Sleep(time.Hour)
+		f.queue(1, time.Minute)
+		time.Sleep(time.Hour)
+		if n := len(f.world.Google.All); n > 0 {
+			t.Errorf("%d VMs for a public repository", n)
+		}
+		synctest.Wait()
+		f.world.GitHub.Private = true
+		f.succeeded(f.check(1, 2*time.Hour))
+	})
+}
+
+func TestSecondControllerDoesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		first := f.start()
+		time.Sleep(time.Minute)
+		f.start()
+		f.queue(2, 10*time.Minute)
+		time.Sleep(5 * time.Minute)
+		if n := len(f.world.Google.All); n != 1 {
+			t.Errorf("%d VMs, want 1", n)
+		}
+		_ = first() // the second one takes over
+		f.succeeded(f.check(2, 30*time.Minute))
+		if n := len(f.world.Google.All); n != 1 {
+			t.Errorf("%d VMs, want 1", n)
+		}
+	})
+}
+
+// TestRestartAtEveryStep stops the controller once at each second of a short story.
+func TestRestartAtEveryStep(t *testing.T) {
+	for at := range 40 {
+		t.Run(fmt.Sprint(at), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				f := newFleet(t, nil)
+				stop := f.start()
+				f.queue(3, 3*time.Minute)
+				time.Sleep(time.Duration(at) * 17 * time.Second)
+				_ = stop()
+				time.Sleep(time.Duration(at%5) * time.Minute)
+				f.start()
+				f.succeeded(f.check(3, time.Hour))
+			})
+		})
+	}
+}
+
+// TestRandom lets everything go wrong at once: calls that fail or whose answers are lost, no capacity, VMs that vanish or never
+// start, containers that end at once, and a controller that is stopped again and again.
+func TestRandom(t *testing.T) {
+	for seed := range uint64(40) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { randomStory(t, seed) })
+		})
+	}
+}
+
+func randomStory(t *testing.T, seed uint64) {
+	var mu sync.Mutex
+	source := rand.New(rand.NewPCG(seed, 0))
+	calm := false // at the end nothing goes wrong any more
+	chance := func(p float64) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return !calm && source.Float64() < p
+	}
+	number := func(n int) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return source.IntN(n)
+	}
+	f := newFleet(t, func(*http.Request) pretend.Trouble {
+		if !chance(0.06) {
+			return pretend.None
+		}
+		return []pretend.Trouble{pretend.Refused, pretend.AnswerLost}[number(2)]
+	})
+	f.settings.Policy.Slots = 1 + number(3)
+	f.settings.Policy.MaxVMs = 1 + number(4)
+	f.settings.Policy.MaxAge = time.Duration(20+number(100)) * time.Minute
+	f.world.Google.Full = func(string, string, bool) bool { return chance(0.2) }
+	f.noBoot = func() bool { return chance(0.1) }
+	f.badStart = func() bool { return chance(0.05) }
+
+	var vanished []string
+	stop := f.start()
+	jobs := 0
+	for range 120 {
+		time.Sleep(time.Duration(number(120)) * time.Second)
+		switch number(8) {
+		case 0, 1:
+			n := 1 + number(5)
+			jobs += n
+			f.queue(n, time.Duration(10+number(900))*time.Second)
+		case 2:
+			_ = stop()
+			time.Sleep(time.Duration(number(200)) * time.Second)
+			stop = f.start()
+		case 3:
+			if vms := f.world.Google.VMs(); len(vms) > 0 && chance(0.5) {
+				_, name, _ := strings.Cut(vms[number(len(vms))], "/")
+				all := f.world.Google.All
+				m := all[slices.IndexFunc(all, func(m *pretend.Machine) bool { return m.Name == name })]
+				vanished = append(vanished, name)
+				if chance(0.5) {
+					m.Preempt()
+				} else {
+					m.Vanish()
+				}
+			}
+		}
+	}
+	mu.Lock()
+	calm = true
+	mu.Unlock()
+	for _, j := range f.check(jobs, 24*time.Hour) {
+		if j.Result == "succeeded" {
+			continue
+		}
+		if !slices.ContainsFunc(vanished, func(vm string) bool { return strings.HasPrefix(j.Runner, vm+"-") }) {
+			t.Errorf("%s was lost on %s, a VM that the cloud did not take", j.Name, j.Runner)
+		}
+	}
+}
