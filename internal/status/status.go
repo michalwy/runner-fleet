@@ -196,7 +196,7 @@ func (f Fleet) Obstacles() []string {
 				free += max(0, v.Slots-len(v.Runners))
 			}
 		}
-		say("%s: %d jobs wait, %d slots are free, %d VMs are starting.", p.Name, waiting[p.Name], free, starting)
+		say("%s: jobs waiting: %d, free slots: %d, VMs starting: %d.", p.Name, waiting[p.Name], free, starting)
 		alone := 0
 		for _, c := range p.Candidates {
 			if c.AloneUntil.After(f.Now) {

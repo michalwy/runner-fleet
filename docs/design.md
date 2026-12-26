@@ -249,6 +249,8 @@ choices:                       # where the chosen variants are kept; without it 
 repositories:
   - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }
   - { name: example/api, profiles: [fleet] }
+status:                        # without it the controller listens nowhere
+  listen: ":8080"
 ```
 
 Not every machine type accepts every type of disk, so a candidate can name one; `pd-balanced` is the default.
@@ -364,9 +366,11 @@ second provider.
 ## 8. Operation
 
 - **Metrics** for Prometheus: waiting and running jobs per repository and profile, waiting time, VMs by state, VM hours, the
-  active variant, slots used, jobs lost and repeated, errors by kind, time since GitHub and the cloud last answered.
+  active variant, slots used, jobs lost and repeated, errors by kind, time since GitHub and the cloud last answered
+  ([list](watching.md)). They are written without Prometheus' library: they are few, and all come from one copy of the state.
 - **Log:** one JSON line per decision, with its reason ("create: 3 jobs, 1 free slot").
-- **Status page:** on the internal port: queue, VMs, what runs where, links to the jobs, the active variant of each profile and until
+- **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
+  the active variant of each profile and until
   when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
   the port may read it.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
@@ -375,7 +379,10 @@ second provider.
   a sign-in; without both, the page is read-only. Requests that another web page sends are refused. Every switch is a line in the log,
   with the old and the new variant and the end. *Open:* which kind of sign-in (section 12).
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
-  answer why a job waits or how many VMs run. It has no tool that changes anything.
+  answer why a job waits or how many VMs run. It has no tool that changes anything. It refuses what another web page sends through
+  somebody's browser.
+- **Nothing listens** without `status` in the configuration. There is no script on the page and no encryption, so it belongs on an
+  internal network.
 - **Dry run:** `--dry-run` decides and logs, and changes nothing. (Milestone 3: learning the demand needs a scale set and its only
   session, so this is more than a switch.)
 - **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it.

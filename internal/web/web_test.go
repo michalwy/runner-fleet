@@ -1,0 +1,126 @@
+package web_test
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
+)
+
+var now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+func fleet() status.Fleet {
+	n4d := status.Machine{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true}
+	e2 := status.Machine{Type: "e2-standard-4", Zone: "europe-west1-c"}
+	q := status.Queue{
+		Repository: "example/app", Profile: "fleet", Listening: true, Waiting: 3, Running: 2, Missing: 1, Answered: now.Add(-20 * time.Second),
+		Totals: status.Totals{Finished: map[string]int{"succeeded": 41, "failed": 3}, Lost: 1},
+	}
+	q.Totals.Waits.Add(4 * time.Second)
+	q.Totals.Waits.Add(75 * time.Second)
+	q.Totals.Waits.Add(24 * time.Hour)
+	return status.Fleet{
+		Name: "example", Now: now, Active: true, MaxVMs: 2, VMHours: 12.34, MaxVMHours: 100, CloudAnswered: now.Add(-10 * time.Second),
+		Queues: []status.Queue{q},
+		Profiles: []status.Profile{{
+			Name: "fleet", Slots: 2, JobMemory: 6 << 30, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour,
+			Candidates: []status.Candidate{{Machine: n4d, AloneUntil: now.Add(4 * time.Minute), Reason: "no capacity"}, {Machine: e2}},
+		}},
+		VMs: []status.VM{
+			{
+				Name: "example-1a", Profile: "fleet", Machine: n4d, State: status.Ready, Created: now.Add(-130 * time.Minute), Slots: 2,
+				Runners: []status.Runner{
+					{Name: "example-1a-1", Repository: "example/app", Busy: true, Job: "test <b>&", URL: "https://github.com/example/app/actions/runs/1"},
+					{Name: "example-1a-2", Repository: "example/app", Busy: true},
+				},
+			},
+			{Name: "example-2b", Profile: "fleet", Machine: e2, State: status.Starting, Created: now.Add(-30 * time.Second), IdleSince: now, Slots: 2},
+		},
+	}
+}
+
+func server(f func() status.Fleet) http.Handler {
+	log := status.NewLog(slog.DiscardHandler)
+	l := slog.New(log)
+	l.Info("create VM", "vm", "example-1a", "reason", "3 jobs without a runner, 0 free slots")
+	l.Error("job lost", "vm", "example-9f")
+	l.Error("job lost", "vm", "example-9f")
+	return web.New(f, log, "test")
+}
+
+func get(t *testing.T, h http.Handler, path string) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	b, _ := io.ReadAll(w.Result().Body)
+	return w.Code, string(b)
+}
+
+func TestPage(t *testing.T) {
+	code, page := get(t, server(fleet), "/")
+	if code != 200 {
+		t.Fatalf("status %d: %s", code, page)
+	}
+	if path := os.Getenv("RUNNER_FLEET_TEST_PAGE"); path != "" { // to look at it
+		_ = os.WriteFile(path, []byte(page), 0o600)
+	}
+	for _, want := range []string{
+		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
+		"There are 2 VMs, and max_vms is 2.", "not tried until 12:04:00 UTC", "3 jobs without a runner", "12.3 <small>of 100",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if code, _ := get(t, server(fleet), "/style.css"); code != 200 {
+		t.Errorf("style: %d", code)
+	}
+	if code, _ := get(t, server(fleet), "/page.html"); code != 404 {
+		t.Errorf("the template is served: %d", code)
+	}
+}
+
+// Right after the start hardly anything is known.
+func TestEmpty(t *testing.T) {
+	h := server(func() status.Fleet { return status.Fleet{Name: "example", Now: now} })
+	for _, path := range []string{"/", "/metrics", "/healthz"} {
+		if code, body := get(t, h, path); code != 200 {
+			t.Errorf("%s: %d: %s", path, code, body)
+		}
+	}
+	if _, page := get(t, h, "/"); !strings.Contains(page, "Decides nothing now") {
+		t.Error("the page does not say that nothing works")
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	_, text := get(t, server(fleet), "/metrics")
+	if path := os.Getenv("RUNNER_FLEET_TEST_METRICS"); path != "" {
+		_ = os.WriteFile(path, []byte(text), 0o600)
+	}
+	for _, want := range []string{
+		"runner_fleet_active 1",
+		`runner_fleet_jobs{repository="example/app",profile="fleet",state="waiting"} 3`,
+		`runner_fleet_jobs_finished_total{repository="example/app",profile="fleet",result="failed"} 3`,
+		`runner_fleet_job_wait_seconds_bucket{repository="example/app",profile="fleet",le="15"} 1`,
+		`runner_fleet_job_wait_seconds_bucket{repository="example/app",profile="fleet",le="120"} 2`,
+		`runner_fleet_job_wait_seconds_bucket{repository="example/app",profile="fleet",le="+Inf"} 3`,
+		`runner_fleet_job_wait_seconds_count{repository="example/app",profile="fleet"} 3`,
+		`runner_fleet_vms{profile="fleet",state="starting"} 1`,
+		`runner_fleet_slots{profile="fleet",state="busy"} 2`,
+		`runner_fleet_slots{profile="fleet",state="free"} 0`,
+		"runner_fleet_cloud_answered_timestamp_seconds 1796126390",
+		`runner_fleet_errors_total{kind="job lost"} 2`,
+	} {
+		if !strings.Contains(text, want+"\n") {
+			t.Errorf("the metrics lack %s", want)
+		}
+	}
+}

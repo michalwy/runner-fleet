@@ -6,6 +6,7 @@ Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several 
 serves one private repository.
 
 - [Setting up a fleet](docs/setup.md), and what is missing
+- [Watching it](docs/watching.md): status page, metrics, MCP server
 - [Trying settings before they cost anything](docs/simulate.md)
 - [Design](docs/design.md)
 - [Every setting](config.example.yaml)

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -21,6 +23,8 @@ import (
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
 )
 
 func runController(args []string, out io.Writer) error {
@@ -56,6 +60,8 @@ type places struct {
 
 // serve runs the fleet of a checked configuration, which has one profile and one repository in this version.
 func serve(ctx context.Context, c *config.Config, key []byte, at places, client *http.Client, tokens oauth2.TokenSource, log *slog.Logger) error {
+	lines := status.NewLog(log.Handler())
+	log = slog.New(lines)
 	repository := c.Repositories[0]
 	name := repository.Profiles[0]
 	profile := c.Profiles[name]
@@ -90,7 +96,15 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 	if err != nil {
 		return err
 	}
-	err = controller.New(settings, provider, repo, set, log).Run(ctx)
+	fleet := controller.New(settings, provider, repo, set, log)
+	if c.Status != nil {
+		stop, err := listen(ctx, c.Status.Listen, web.New(fleet.Status, lines, version()), log)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
+	err = fleet.Run(ctx)
 	if errors.Is(err, github.ErrTaken) {
 		return fmt.Errorf("start again: %w", err)
 	}
@@ -98,4 +112,30 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 		log.Info("stopped; the VMs and their jobs go on")
 	}
 	return err
+}
+
+// listen shows the state of the fleet until the returned function is called. The fleet goes on without it if it fails later.
+func listen(ctx context.Context, address string, server *web.Server, log *slog.Logger) (stop func(), err error) {
+	var c net.ListenConfig
+	l, err := c.Listen(ctx, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("status.listen: %w", err)
+	}
+	log.Info("status page", "address", l.Addr().String())
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := server.Serve(ctx, l, log); err != nil {
+			log.Error("the status page has stopped", "error", err)
+		}
+	}()
+	return func() { cancel(); <-done }, nil
+}
+
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return "unknown"
 }

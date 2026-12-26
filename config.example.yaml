@@ -31,3 +31,6 @@ profiles:                        # this version: exactly one
 
 repositories:                    # this version: exactly one; private ones only
   - { name: example/app, profiles: [fleet] }
+
+status:                          # status page, /metrics for Prometheus, /mcp for AI assistants, /healthz; without it nothing listens
+  listen: ":8080"                # everybody who reaches it may read it, so never open it to the internet

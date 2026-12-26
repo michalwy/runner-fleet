@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/pretend"
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
 )
 
 const example = "../../config.example.yaml"
@@ -54,6 +57,7 @@ func TestServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.Status = nil // a real port stops the pretended clock; it has a test of its own
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
 		at := places{github.Address{Web: w.URL, API: w.URL + "/api/v3"}, w.URL + "/compute/v1"}
@@ -83,4 +87,31 @@ func TestServe(t *testing.T) {
 			t.Errorf("a public repository: %v", err)
 		}
 	})
+}
+
+func TestListen(t *testing.T) {
+	lines := status.NewLog(slog.DiscardHandler)
+	server := web.New(func() status.Fleet { return status.Fleet{Name: "example"} }, lines, version())
+	stop, err := listen(t.Context(), "127.0.0.1:0", server, slog.New(lines))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := lines.Last(1)[0].Details[0].Value
+	resp, err := http.Get("http://" + address + "/healthz") //nolint:noctx // a test
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+	if _, err := listen(t.Context(), address, server, slog.New(lines)); err == nil {
+		t.Error("two servers have the same address")
+	}
+	stop()
+	if stop, err = listen(t.Context(), address, server, slog.New(lines)); err != nil {
+		t.Errorf("the address is not free after the end: %v", err)
+	} else {
+		stop()
+	}
 }
