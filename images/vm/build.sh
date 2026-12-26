@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ $# -lt 3 ]; then
-  sed -n '/^# usage/s/^# //p' "$0" >&2
+  sed -n '/^# usage/s/^# //p' "$(basename "$0")" >&2
   exit 2
 fi
 project=$1 zone=$2 subnet=$3 commit=${4:-$(git rev-parse HEAD)}

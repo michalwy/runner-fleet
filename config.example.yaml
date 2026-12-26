@@ -12,7 +12,7 @@ provider:
     subnet: ci                   # its name; it must exist in the region of every VM below
     image: projects/my-ci-project/global/images/family/runner-fleet
     disk_gb: 50                  # default 50, at least 20; the jobs of a VM share what the image leaves free
-  # aws:                         # beside google or instead of it. Not tried at the real AWS yet: docs/design.md, section 6a
+  # aws:                         # beside google or instead of it. Not tried at the real AWS yet: docs/aws.md
   #   bucket: example-runner-fleet # private; for the orders and reports of the VMs
   #   bucket_region: eu-central-1
   #   subnet: ci                 # its tag Name; one in the zone of every VM below

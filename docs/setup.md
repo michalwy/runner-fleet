@@ -3,6 +3,8 @@
 **New.** The first real jobs run on real VMs since December 2026; most of what can go wrong has only been tested against a pretended
 GitHub and a pretended Google Cloud. Read [what is missing](#what-is-missing) first.
 
+This page describes a fleet at Google. For AWS, instead or in addition, read [A fleet at AWS](aws.md) in place of sections 1 and 2.
+
 You need one or more **private** repositories, a Google Cloud project, and a place where one small container runs all the time. That place
 needs no open port.
 
