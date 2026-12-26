@@ -168,10 +168,15 @@ type machine struct {
 
 // machines returns every VM that was ever created, those of Google first.
 func (f *fleet) machines() (all []machine) {
-	for _, m := range f.world.Google.All() {
+	ofGoogle, ofAWS := f.world.Google.All(), f.world.AWS.All()
+	f.world.Google.Lock()
+	for _, m := range ofGoogle {
 		all = append(all, machine{"google", m.Name, m.Created, m.Gone, m.Vanish, m.Preempt})
 	}
-	for _, m := range f.world.AWS.All() {
+	f.world.Google.Unlock()
+	f.world.AWS.Lock()
+	defer f.world.AWS.Unlock()
+	for _, m := range ofAWS {
 		all = append(all, machine{"aws", m.Name, m.Created, m.Gone, m.Vanish, m.Preempt})
 	}
 	return all
