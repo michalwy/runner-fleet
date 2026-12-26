@@ -120,7 +120,8 @@ On every change, and at least every 15 seconds:
 
 1. **Place.** While jobs lack a runner and a slot is free, start a runner on the **fullest** VM that still has room, so that
    the others can empty and go.
-2. **Create.** If waiting jobs exceed the free slots plus the slots of VMs that are starting, create VMs, up to `max_vms`.
+2. **Create.** If waiting jobs exceed the free slots plus the slots of VMs that are starting, create VMs, up to `max_vms`. With `wait_for_slot`, jobs that would
+   not fill the new VM wait first (below).
 3. **Share.** If there are more jobs than slots, the repository with the higher `priority` goes first, then the one that has
    waited longest since its last runner. All decisions for jobs are made in this order, one job after the other.
 4. **Drain.** A VM older than `max_age` gets no new job.
@@ -140,6 +141,20 @@ What makes these rules safe:
 
 **Slots, not CPUs, in the first version.** A profile says how many jobs fit on its VM. Each job has a memory limit and may
 use all CPUs that are free.
+
+**Waiting for a slot instead of a new VM, if wanted.** A VM for one job often outlives its neighbours half empty: a short and a long job
+share a VM, another long one comes and gets its own, the short one ends, and two VMs go on with one job each. With `wait_for_slot` in
+a profile, the third job waits for the slot of the short one. It costs waiting time and saves VM hours, so it is off by default. The rules:
+
+- The first VM of a profile never waits. Neither does one that the waiting jobs of all its repositories fill together.
+- Jobs wait only while the profile has a VM that will have room: one that starts, or one that works and still gets new runners. A VM that is too old,
+  broken, of another variant, or that makes room for another profile does not count. So `forever` is safe: when the last such VM stops
+  counting, the job gets a new one.
+- Otherwise the wait ends after `wait_for_slot`, counted from when the job was assigned without finding a slot. GitHub only says how many jobs there are, so
+  the controller counts the oldest one first. A job that GitHub withdraws and assigns again within a minute (section 3) goes on waiting. A restart
+  of the controller begins the wait anew.
+- With `forever`, a job can wait as long as the longest job on the VMs takes. Whoever has jobs of hours next to urgent ones sets a time, or gives
+  the urgent ones a profile of their own.
 
 **Docker's data in memory, if wanted.** Installing packages and unpacking images write many small files, and disks that are reached
 over the network are slow at that. With `docker_memory` the images and containers of a job's own Docker live in memory instead, up to
@@ -292,6 +307,7 @@ profiles:
   fleet:                       # with variants: slots, job_memory and vms are in each of them
     idle_timeout: 5m
     max_age: 12h
+    wait_for_slot: 10m         # or forever; default 0s: a job without a slot gets a new VM at once
     max_retries: 3
     default_variant: cheap     # required with variants
     variants:

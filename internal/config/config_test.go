@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/michalwy/runner-fleet/internal/policy"
 )
 
 const example = "../../config.example.yaml"
@@ -23,6 +25,22 @@ func TestExample(t *testing.T) {
 	}
 	if p.VMs[0].DiskType != "hyperdisk-balanced" || p.VMs[2].DiskType != "pd-balanced" {
 		t.Errorf("disk types: %+v", p.VMs)
+	}
+}
+
+func TestWaitForSlot(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]time.Duration{"0s": 0, "10m": 10 * time.Minute, "forever": policy.Forever} {
+		c, err := Parse([]byte(strings.Replace(string(b), "wait_for_slot: 0s", "wait_for_slot: "+text, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Policy().Profiles["fleet"].WaitForSlot; got != want {
+			t.Errorf("%s was read as %s", text, got)
+		}
 	}
 }
 
@@ -54,6 +72,8 @@ func TestRefused(t *testing.T) {
 	}
 	for _, test := range []struct{ old, replacement, want string }{
 		{"fleet: example ", "fleet: Example ", "fleet: need a name"},
+		{"wait_for_slot: 0s", "wait_for_slot: always", "not forever"},
+		{"wait_for_slot: 0s", "wait_for_slot: -1s", "wait_for_slot: need 0 or more"},
 		{"app_id: 123456", "app_id: 0", "github.app_id"},
 		{"private_key_file: /run/secrets/github-app.pem", "private_key: abc", "private_key"},
 		{"project: my-ci-project", "project: ''", "provider.google.project"},

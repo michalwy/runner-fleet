@@ -1,0 +1,94 @@
+package policy
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+)
+
+// TestWaitForSlot has jobs that would not fill a new VM. They wait for a slot only while there is a VM that will have one.
+func TestWaitForSlot(t *testing.T) {
+	const hour = time.Hour
+	other := func(v VM) VM { v.Profile = "release"; return v }
+	full := machine("a", Ready, hour, busy, busy)
+	for _, test := range []struct {
+		name    string
+		limit   time.Duration
+		waited  time.Duration
+		queues  []int // jobs without a runner; queue 0 also has those that run
+		vms     []VM
+		created int
+		held    []int
+	}{
+		{"the first VM comes at once", Forever, 0, []int{1}, nil, 1, []int{0}},
+		{"one job waits", Forever, 0, []int{1}, []VM{full}, 0, []int{1}},
+		{"without the setting it does not", 0, 0, []int{1}, []VM{full}, 1, []int{0}},
+		{"two fill a VM", Forever, 0, []int{2}, []VM{full}, 1, []int{0}},
+		{"two of different repositories too", Forever, 0, []int{1, 1}, []VM{full}, 1, []int{0, 0}},
+		{"the third waits", Forever, 0, []int{3}, []VM{full}, 1, []int{1}},
+		{"the third waits for the first VM", Forever, 0, []int{3}, nil, 1, []int{1}},
+		{"not long enough", 10 * time.Minute, 10*time.Minute - 1, []int{1}, []VM{full}, 0, []int{1}},
+		{"long enough", 10 * time.Minute, 10 * time.Minute, []int{1}, []VM{full}, 1, []int{0}},
+		{"forever is long", Forever, 1000 * hour, []int{1}, []VM{full}, 0, []int{1}},
+		{"a VM that starts will have room", Forever, 0, []int{3}, []VM{machine("a", Starting, 0)}, 0, []int{1}},
+		{"a VM that does not start will not", Forever, 0, []int{1}, []VM{machine("a", Starting, StartTimeout)}, 1, []int{0}},
+		{"nor one that is too old", Forever, 0, []int{1}, []VM{machine("a", Ready, 12*hour, busy, busy)}, 1, []int{0}},
+		{"nor a broken one", Forever, 0, []int{1}, []VM{machine("a", Broken, hour, busy, busy)}, 1, []int{0}},
+		{"nor one that is being deleted", Forever, 0, []int{1}, []VM{machine("a", Deleting, hour)}, 1, []int{0}},
+		{"nor one of another variant", Forever, 0, []int{1}, []VM{func() VM { v := full; v.Variant = "old"; return v }()}, 1, []int{0}},
+		{"nor one of another profile", Forever, 0, []int{1}, []VM{other(full)}, 1, []int{0}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			profile := fleet
+			profile.WaitForSlot = test.limit
+			s := Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]Profile{"fleet": profile, "release": fleet}}
+			now := State{Now: noon, VMs: test.vms, Candidates: []Candidate{{ID: CandidateID{Profile: "fleet"}}}}
+			for i, n := range test.queues {
+				q := Queue{Profile: "fleet", Wanted: n, Backlog: Backlog{Since: slices.Repeat([]time.Time{ago(test.waited)}, n)}}
+				for _, v := range test.vms {
+					if i == 0 && v.Phase != Deleting {
+						q.Wanted += len(v.Runners)
+					}
+				}
+				now.Queues = append(now.Queues, q)
+			}
+			d := Decide(s, now)
+			if len(d.Create) != test.created || !slices.Equal(d.Held, test.held) {
+				t.Errorf("created %d and held %v, want %d and %v", len(d.Create), d.Held, test.created, test.held)
+			}
+		})
+	}
+}
+
+func TestBacklog(t *testing.T) {
+	at := func(b Backlog) string {
+		var all []string
+		for _, s := range b.Since {
+			all = append(all, fmt.Sprint(noon.Sub(s).Minutes()))
+		}
+		return fmt.Sprint(all)
+	}
+	old := Backlog{Since: []time.Time{ago(9 * time.Minute), ago(4 * time.Minute)}}
+	if got := at(old.grow(3, noon)); got != "[9 4 0]" {
+		t.Errorf("one more job: %s", got)
+	}
+	none := old.grow(0, noon.Add(-30*time.Second))
+	if got := at(none.grow(1, noon)); got != "[9]" {
+		t.Errorf("GitHub withdrew the jobs and assigned one again: %s", got)
+	}
+	if got := at(none.grow(2, noon.Add(time.Hour))); got != "[-60 -60]" {
+		t.Errorf("new jobs much later: %s", got)
+	}
+
+	// The job that gets the free slot is the oldest one, and only the other goes on waiting.
+	profile := fleet
+	profile.WaitForSlot = 10 * time.Minute
+	d := Decide(Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]Profile{"fleet": profile}}, State{
+		Now: noon, VMs: []VM{machine("a", Ready, time.Hour, busy)}, Candidates: []Candidate{{ID: CandidateID{Profile: "fleet"}}},
+		Queues: []Queue{{Profile: "fleet", Wanted: 3, Backlog: Backlog{Since: []time.Time{ago(15 * time.Minute), ago(4 * time.Minute)}}}},
+	})
+	if len(d.Start) != 1 || len(d.Create) != 0 || at(d.Backlog[0]) != "[4]" {
+		t.Errorf("got %+v", d)
+	}
+}

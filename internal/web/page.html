@@ -131,6 +131,7 @@
   {{range .Profiles}}
   <h3>{{.Name}}</h3>
   <p>A VM goes after {{span .IdleTimeout}} without a job, and gets no new one after {{span .MaxAge}}.
+    {{if .WaitForSlot}}Jobs that would not fill a new VM wait for a slot of the others{{if .Forever}}, however long that takes{{else}} for {{span .WaitForSlot}} at most{{end}}.{{end}}
     {{if .Default}}Active: <b>{{.Active}}</b>{{if not .Until.IsZero}} until {{day .Until}}, for {{$.Left .Until}} more. Then {{.Default}} again{{end}}.{{end}}</p>
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
   <div class="variants">

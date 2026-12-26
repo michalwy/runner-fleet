@@ -25,6 +25,7 @@ func runSimulate(args []string, out io.Writer) error {
 	list := flags.String("jobs", "", "CSV `file` with the columns queued (RFC 3339) and seconds")
 	slots := flags.String("slots", "", "`numbers` of slots to compare, like 1,2,4 (default: the configured one)")
 	idle := flags.String("idle-timeout", "", "idle `times` to compare, like 2m,10m (default: the configured one)")
+	hold := flags.String("wait-for-slot", "", "`times` to compare that jobs wait before a new VM that they would not fill, like 0,10m,forever (default: the configured one)")
 	vms := flags.String("max-vms", "", "`numbers` of VMs to compare (default: the configured one)")
 	price := flags.Float64("price", 0, "`price` of one VM for one hour, in any currency")
 	if err := flags.Parse(args); err != nil {
@@ -66,32 +67,45 @@ func runSimulate(args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("-idle-timeout: %w", err)
 	}
+	allHolds, err := values(*hold, profile.WaitForSlot, func(s string) (time.Duration, error) {
+		var w config.Wait
+		err := w.UnmarshalText([]byte(s))
+		if err == nil && w < 0 {
+			err = fmt.Errorf("%s is too short", s)
+		}
+		return time.Duration(w), err
+	})
+	if err != nil {
+		return fmt.Errorf("-wait-for-slot: %w", err)
+	}
 	allVMs, err := values(*vms, base.MaxVMs, positive)
 	if err != nil {
 		return fmt.Errorf("-max-vms: %w", err)
 	}
 
 	t := tabwriter.NewWriter(out, 0, 0, 2, ' ', tabwriter.AlignRight)
-	fmt.Fprintln(t, "slots\tidle\tmax VMs\tjobs\tVMs created\tat once\tVM hours\tslots used\twait 50 %\t95 %\tlongest\tcost\t")
+	fmt.Fprintln(t, "slots\tidle\tfor slot\tmax VMs\tjobs\tVMs created\tat once\tVM hours\tslots used\twait 50 %\t95 %\tlongest\tcost\t")
 	for _, s := range allSlots {
 		for _, i := range allIdle {
-			for _, m := range allVMs {
-				changed := policy.Profile{Slots: s, IdleTimeout: i, MaxAge: profile.MaxAge}
-				settings := policy.Settings{MaxVMs: m, MaxVMHours: base.MaxVMHours, Profiles: map[string]policy.Profile{*name: changed}}
-				r, err := simulate.Run(settings, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
-				if err != nil {
-					return err
+			for _, h := range allHolds {
+				for _, m := range allVMs {
+					changed := policy.Profile{Slots: s, IdleTimeout: i, MaxAge: profile.MaxAge, WaitForSlot: h}
+					settings := policy.Settings{MaxVMs: m, MaxVMHours: base.MaxVMHours, Profiles: map[string]policy.Profile{*name: changed}}
+					r, err := simulate.Run(settings, []policy.Queue{{Profile: *name}}, simulate.DefaultDelays, jobs)
+					if err != nil {
+						return err
+					}
+					used := 0.0
+					if r.VMTime > 0 {
+						used = 100 * r.JobTime.Hours() / (r.VMTime.Hours() * float64(s))
+					}
+					cost := "-"
+					if *price > 0 {
+						cost = fmt.Sprintf("%.2f", r.VMTime.Hours()**price)
+					}
+					fmt.Fprintf(t, "%d\t%s\t%s\t%d\t%d\t%d\t%d\t%.1f\t%.0f %%\t%s\t%s\t%s\t%s\t\n", s, short(i), short(h), m, r.Jobs, r.VMs, r.MostVMs,
+						r.VMTime.Hours(), used, short(r.Wait(0.5)), short(r.Wait(0.95)), short(r.Wait(1)), cost)
 				}
-				used := 0.0
-				if r.VMTime > 0 {
-					used = 100 * r.JobTime.Hours() / (r.VMTime.Hours() * float64(s))
-				}
-				cost := "-"
-				if *price > 0 {
-					cost = fmt.Sprintf("%.2f", r.VMTime.Hours()**price)
-				}
-				fmt.Fprintf(t, "%d\t%s\t%d\t%d\t%d\t%d\t%.1f\t%.0f %%\t%s\t%s\t%s\t%s\t\n", s, short(i), m, r.Jobs, r.VMs, r.MostVMs,
-					r.VMTime.Hours(), used, short(r.Wait(0.5)), short(r.Wait(0.95)), short(r.Wait(1)), cost)
 			}
 		}
 	}
@@ -124,6 +138,9 @@ func values[T any](list string, configured T, parse func(string) (T, error)) ([]
 
 // short writes 5m instead of 5m0s.
 func short(d time.Duration) string {
+	if d == policy.Forever {
+		return "forever"
+	}
 	s := d.Round(time.Second).String()
 	if strings.HasSuffix(s, "m0s") {
 		s = strings.TrimSuffix(s, "0s")
