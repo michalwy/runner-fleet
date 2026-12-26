@@ -44,10 +44,12 @@ jobs:
       - run: docker build --file images/controller/Dockerfile --tag controller .
       - run: docker run --rm --volume "$PWD/config.example.yaml:/config.yaml:ro" controller check -config /config.yaml
       # The CI machine becomes a VM of the fleet, but its agent is not started.
-      # GitHub's own settings of Docker go first: a fresh Ubuntu has none.
-      - run: cat /etc/docker/daemon.json && sudo rm /etc/docker/daemon.json
       - run: sudo images/vm/install.sh
+      - run: &look |
+          systemctl cat docker docker.socket | grep -v '^#' ; sudo cat /etc/docker/daemon.json; cat /etc/default/docker; ls -la /etc/resolv.conf /etc/docker
+          docker network create look; docker run --rm --network look busybox:1.38 cat /etc/resolv.conf; docker network rm look
       - run: sudo images/vm/test.sh
+      - run: *look
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
