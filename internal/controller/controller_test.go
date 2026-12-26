@@ -44,7 +44,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	f := &fleet{
 		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
 		settings: controller.Settings{
-			Fleet: "example", GitHubURL: "https://github.com", Cloud: "google",
+			Fleet: "example", GitHubURL: "https://github.com",
 			Policy: policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{
 				"fleet":   {Slots: 2, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
 				"release": {Slots: 1, IdleTimeout: 2 * time.Minute, MaxAge: 12 * time.Hour},
@@ -52,11 +52,11 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 			MaxRetries: map[string]int{"fleet": 3, "release": 3},
 			Profiles: map[string]controller.Profile{
 				"fleet": {"": {Limits: cloud.JobLimits{Memory: 6 << 30}, Machines: []cloud.Machine{
-					{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
-					{Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
+					{Cloud: "google", Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},
+					{Cloud: "google", Type: "e2-standard-4", Zone: "europe-west1-c", DiskType: "pd-balanced"},
 				}}},
 				"release": {"": {Limits: cloud.JobLimits{Memory: 12 << 30}, Machines: []cloud.Machine{
-					{Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"},
+					{Cloud: "google", Type: "n4d-standard-8", Zone: "europe-west1-b", DiskType: "hyperdisk-balanced"},
 				}}},
 			},
 		},
@@ -126,7 +126,7 @@ func (f *fleet) provider() *google.Google {
 func (f *fleet) run(ctx context.Context) error {
 	var err error
 	for ctx.Err() == nil { // the program ends with an error, and whoever runs it starts it again
-		c := controller.New(f.settings, f.provider(), f.log)
+		c := controller.New(f.settings, map[string]cloud.Provider{"google": f.provider()}, f.log)
 		f.mu.Lock()
 		f.last = c
 		f.mu.Unlock()

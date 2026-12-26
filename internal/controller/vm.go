@@ -105,14 +105,14 @@ func (v *vm) drop(r *runner) {
 }
 
 // adopt takes over a VM that an earlier controller created.
-func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
+func (c *Controller) adopt(ctx context.Context, in string, found cloud.VM) (*vm, error) {
 	v := newVM(found.Ref, found.Profile, found.Variant, found.Created)
 	v.seen = time.Now()
 	v.limits, v.slots = found.Orders.Limits, len(found.Orders.Runners)
 	if n, ok := c.settings.Policy.Profiles[v.profile].SlotsOf(v.variant); ok && n > 0 {
 		v.slots = n
 	}
-	v.machine = status.Machine{Cloud: c.settings.Cloud, Type: found.Type, Zone: found.Zone, Spot: found.Spot}
+	v.machine = status.Machine{Cloud: in, Type: found.Type, Zone: found.Zone, Spot: found.Spot}
 	v.exists = time.Now()
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
 	for _, r := range found.Orders.Runners {
@@ -128,7 +128,7 @@ func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 	if !found.Stopped {
 		// Without its report the VM would look as if it had never started.
 		v.read = time.Now()
-		r, err := c.cloud.Report(ctx, v.Ref)
+		r, err := c.of(v).Report(ctx, v.Ref)
 		if err != nil {
 			return nil, err
 		}
@@ -138,7 +138,7 @@ func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 			c.mu.Unlock()
 		}
 	}
-	c.log.Info("VM taken over", "vm", v.Name, "profile", v.profile, "variant", v.variant, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
+	c.log.Info("VM taken over", "vm", v.Name, "profile", v.profile, "variant", v.variant, "cloud", in, "zone", v.Zone, "stopped", found.Stopped, "runners", len(v.runners))
 	return v, nil
 }
 
@@ -146,7 +146,7 @@ func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	call, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
-	err := c.cloud.Create(call, cloud.Spec{
+	err := c.of(v).Create(call, cloud.Spec{
 		Name: v.Name, Profile: v.profile, Variant: v.variant, Machine: m,
 		MaxRunTime: c.settings.Policy.Profiles[v.profile].MaxAge + jobTime,
 		Orders:     cloud.Orders{Limits: v.limits},
@@ -170,7 +170,7 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	v.turn(policy.Deleting, "its creation failed: "+err.Error())
 	c.mu.Unlock()
 	for {
-		err := c.cloud.Delete(ctx, v.Ref)
+		err := c.of(v).Delete(ctx, v.Ref)
 		if err == nil {
 			break
 		}
@@ -306,7 +306,7 @@ func (c *Controller) send(ctx context.Context, v *vm) error {
 		}
 	}
 	c.mu.Unlock()
-	err := c.cloud.Send(ctx, v.Ref, orders)
+	err := c.of(v).Send(ctx, v.Ref, orders)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -325,7 +325,7 @@ func (c *Controller) report(ctx context.Context, v *vm) error {
 	began := time.Now()
 	v.read = began
 	c.mu.Unlock()
-	r, err := c.cloud.Report(ctx, v.Ref)
+	r, err := c.of(v).Report(ctx, v.Ref)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -433,7 +433,7 @@ func (c *Controller) takeAway(ctx context.Context, v *vm, r *runner) (busy bool,
 }
 
 func (c *Controller) delete(ctx context.Context, v *vm) error {
-	if err := c.cloud.Delete(ctx, v.Ref); err != nil {
+	if err := c.of(v).Delete(ctx, v.Ref); err != nil {
 		return err
 	}
 	c.mu.Lock()

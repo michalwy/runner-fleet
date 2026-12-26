@@ -87,7 +87,7 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 		}
 		jobs = append(jobs, status.Job{
 			Name: j.Name, Repository: repo.Name, Profile: c.queues[i].profile, Runner: j.Runner, URL: c.runURL(repo.Name, j.Run), Result: result,
-			Ended: j.Completed, Waited: j.Waited(), Ran: j.Ran(), Repeated: j.Repeated, Cloud: c.settings.Cloud,
+			Ended: j.Completed, Waited: j.Waited(), Ran: j.Ran(), Repeated: j.Repeated, Cloud: c.home(vmOf(j.Runner)),
 		})
 	}
 	c.jobs.Fill(jobs)
@@ -104,6 +104,9 @@ func (c *Controller) addEnded(f *status.Fleet) {
 	f.Ended = c.jobs.Last(f.Now)
 	for i := range f.Ended {
 		j := &f.Ended[i]
+		if j.Cloud == "" {
+			j.Cloud = c.home(vmOf(j.Runner)) // the clouds may have answered later than GitHub
+		}
 		_, lost := c.lostRunners[j.Runner]
 		// An earlier controller may have noticed it.
 		if gone, ok := c.lostVMs[vmOf(j.Runner)]; ok && j.Result == "failed" && !j.Ended.Before(gone.Add(-notice)) {
