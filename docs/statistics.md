@@ -20,7 +20,7 @@ The file has one line with the address: `postgresql://user:password@host:5432/da
 `search_path`. It uses at most 4 connections. A job needs about half a kilobyte, so 500 jobs a day are roughly 90 MB in a year. Several fleets can
 share a database.
 
-**It is only for statistics.** While the database does not answer, jobs and VMs go on, and the log says it once. What ended meanwhile is added later, if that is
+**It is only for statistics.** While the database does not answer, or the file with the address is missing or wrong, jobs and VMs go on, the page says it, and the log has the reason once. The controller tries again twice a minute. What ended meanwhile is added later, if that is
 less than a day ago. A backup is only worth as much as the statistics are to you.
 
 **The past before the database:** the first start adds the jobs of the last 24 hours, but not on which kind of machine they ran and what they cost: only the controller knows that,

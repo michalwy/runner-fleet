@@ -23,8 +23,8 @@ type Postgres struct {
 	pool  *pgxpool.Pool
 }
 
-// OpenPostgres reads the address of the database from a file. It does not connect, so it works while the database does not. The file is read
-// again for every connection, so it may change.
+// OpenPostgres takes the address of the database from a file, which it reads for every connection. So the file may change, and neither a missing
+// file nor a database that does not answer is an error here: Migrate, Save and Report say it, and work as soon as it is right.
 func OpenPostgres(ctx context.Context, fleet, urlFile string) (*Postgres, error) {
 	read := func() (*pgxpool.Config, error) {
 		b, err := os.ReadFile(urlFile)
@@ -41,9 +41,9 @@ func OpenPostgres(ctx context.Context, fleet, urlFile string) (*Postgres, error)
 		}
 		return c, nil
 	}
-	c, err := read()
+	c, err := pgxpool.ParseConfig("postgresql://localhost") // only for the settings below
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("history: %w", err)
 	}
 	c.MaxConns = 4
 	c.ConnConfig.ConnectTimeout = 10 * time.Second

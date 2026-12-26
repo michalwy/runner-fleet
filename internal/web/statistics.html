@@ -28,7 +28,7 @@
 </div>
 {{if .Job.Name}}<p class="crumb"><a href="{{.AllJobs}}">All jobs</a></p>
 <h2 class="subject">{{.Job.Name}} <small>{{.Short .Job.Repository}}{{with .Job.Workflow}}, {{.}}{{end}}</small></h2>{{end}}
-{{if .Failed}}<p class="notice"><b class="bad">▲ The database does not answer.</b> Only the statistics need it. Jobs and VMs go on, and what ends now is added later. The reason is in the log.</p>
+{{if .Failed}}<p class="notice"><b class="bad">▲ The database does not answer.</b> Only the statistics need it. Jobs and VMs go on, and what ends now is added later. The controller tries again by itself, and the reason is in its log.</p>
 {{else if not .Report.Now.Jobs}}<section><p class="quiet">{{if .Since.IsZero}}No job has ended yet since the history is kept.{{else}}No job fits.{{end}}</p></section>
 {{else}}
 {{$now := .Report.Now}}{{$before := .Report.Before}}
