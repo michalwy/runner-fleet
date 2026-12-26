@@ -9,7 +9,8 @@ status:
 
 | Path | What |
 |---|---|
-| `/` | Page for people: what waits and why, the VMs and what runs on them, the last decisions. It loads itself again every 10 seconds |
+| `/` | Page for people: what waits and why, charts of the last 24 hours, the VMs and what runs on them, the last decisions. It loads itself again every 10 seconds |
+| `/history` | The numbers of the charts as a table |
 | `/metrics` | Metrics for Prometheus |
 | `/mcp` | MCP server for AI assistants (streamable HTTP) |
 | `/healthz` | `200` while the program runs, for whatever starts it again. It says nothing about GitHub or the cloud: the metrics do |
@@ -20,6 +21,27 @@ you allow it.
 
 Without `status` nothing listens. The log says the same as the page, one JSON line for each decision.
 
+## The last 24 hours
+
+The charts show the VMs, the running and waiting jobs, the longest wait for a runner, the VM hours, and the two limits. A point covers
+10 minutes and is the highest value in them. The history is in the memory of the controller, so it begins again when that restarts.
+
+If a Prometheus collects the metrics below, the controller can read the time before its start back from there. It needs no database then:
+
+```yaml
+status:
+  listen: ":8080"
+  prometheus:
+    url: http://prometheus:9090
+    selector: job="runner-fleet"    # labels of this fleet; needed if Prometheus knows more than one
+```
+
+- The controller asks at its start and every 10 minutes, with `GET /api/v1/query_range` only and without a password.
+- Nothing waits for Prometheus. While it does not answer, the log says so and the charts show what is in memory.
+- It should collect at least once a minute. What it did not collect stays a gap.
+- The history is only for the page. No decision depends on it, and the limit of VM hours still counts from the start of the controller.
+- A [dry run](dry-run.md) does not read it.
+
 ## Metrics
 
 | Name | Labels | Meaning |
@@ -28,6 +50,7 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 | `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
 | `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned: `waiting`, `running`, or `missing`, whose runner is gone |
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job |
+| `runner_fleet_job_wait_recent_max_seconds` | | The longest wait of the jobs that got a runner in the last 10 minutes |
 | `runner_fleet_jobs_finished_total` | `repository`, `profile`, `result` | Jobs that ended |
 | `runner_fleet_jobs_lost_total` | `repository`, `profile` | Jobs that ended because their VM was gone |
 | `runner_fleet_jobs_repeated_total` | `repository`, `profile` | Lost jobs that were started again |

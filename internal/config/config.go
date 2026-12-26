@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -98,8 +99,15 @@ type Repository struct {
 
 // Status is where the status page, the metrics and the MCP server are.
 type Status struct {
-	Listen       string `yaml:"listen"`        // host:port, or :port for every address
-	PasswordFile string `yaml:"password_file"` // needed to switch a variant; without it the page only reads
+	Listen       string      `yaml:"listen"`        // host:port, or :port for every address
+	PasswordFile string      `yaml:"password_file"` // needed to switch a variant; without it the page only reads
+	Prometheus   *Prometheus `yaml:"prometheus"`    // nil: the charts begin again after a restart
+}
+
+// Prometheus is where the metrics are collected, to read the history of the charts back.
+type Prometheus struct {
+	URL      string `yaml:"url"`
+	Selector string `yaml:"selector"` // labels of the fleet, like job="runner-fleet"
 }
 
 // Choices says where the chosen variants are kept. Exactly one is set.
@@ -254,6 +262,12 @@ func (c *Config) check() error {
 		_, port, err := net.SplitHostPort(c.Status.Listen)
 		n, bad := strconv.ParseUint(port, 10, 16)
 		k.that(err == nil && bad == nil && n > 0, "status.listen: need an address like :8080 or 127.0.0.1:8080")
+		if p := c.Status.Prometheus; p != nil {
+			at, err := url.Parse(p.URL)
+			k.that(err == nil && (at.Scheme == "http" || at.Scheme == "https") && at.Host != "" && at.User == nil && at.RawQuery == "",
+				"status.prometheus.url: need an address like http://prometheus:9090, without a password")
+			k.that(!strings.ContainsAny(p.Selector, "{}"), "status.prometheus.selector: need labels without braces, like job=\"runner-fleet\"")
+		}
 		k.that(c.Status.PasswordFile == "" || c.Choices != nil, "status.password_file: there is nothing to switch without choices")
 	}
 	if o := c.Choices; o != nil {

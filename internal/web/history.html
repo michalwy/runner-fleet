@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last 24 hours · {{.Name}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Last 24 hours</h1>
+  <p><a href="./">Back to {{.Name}}</a></p>
+</header>
+<main>
+<section>
+  <p class="quiet">The highest values within 10 minutes, the newest first. Times are in UTC. A row is missing if the controller decided nothing then.</p>
+  <div class="wide"><table>
+    <thead><tr><th>Time</th><th class="n">VMs</th><th class="n">Jobs running</th><th class="n">Jobs waiting</th><th class="n">Jobs that got a runner</th><th class="n">Longest wait of these</th><th class="n">VM hours in 24 hours</th></tr></thead>
+    <tbody>
+    {{range .Newest}}
+    <tr><td>{{.Start.Format "Mon 15:04"}} to {{until .Start}}</td><td class="n">{{.VMs}}</td><td class="n">{{.Running}}</td><td class="n">{{.Waiting}}</td>
+      <td class="n">{{.Started}}</td><td class="n">{{if .LongestWait}}{{exact .LongestWait}}{{else if .Started}}not known{{end}}</td><td class="n">{{hours .VMHours}}</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</section>
+</main>
+</body>
+</html>

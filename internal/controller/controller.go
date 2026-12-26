@@ -122,6 +122,7 @@ type Controller struct {
 	vms           map[string]*vm // by name
 	spans         []*policy.Span
 	blocks        map[policy.CandidateID]*block
+	history       status.History
 	lostVMs       map[string]time.Time // that the cloud took, and when
 	lostRunners   map[string]time.Time // that had a job then
 	lostRuns      map[runID]*lostRun
@@ -489,6 +490,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	for _, s := range u.Started {
 		if s.Waited > 0 {
 			q.totals.Waits.Add(s.Waited)
+			c.history.Start(time.Now(), s.Waited)
 		}
 		if v, r := c.runner(s.Runner); r != nil {
 			r.job = s.Job
@@ -584,6 +586,7 @@ func (c *Controller) decide(ctx context.Context) {
 			q.set.SetCapacity(d.Capacity[i])
 		}
 	}
+	c.history.See(c.status(now))
 }
 
 func (c *Controller) state(now time.Time) policy.State {

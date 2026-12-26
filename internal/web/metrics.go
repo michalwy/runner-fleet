@@ -51,6 +51,8 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	for _, q := range f.Queues {
 		b.histogram(q.Totals.Waits, "repository", q.Repository, "profile", q.Profile)
 	}
+	b.metric("runner_fleet_job_wait_recent_max_seconds", "gauge", "The longest wait of the jobs that got a runner in the last 10 minutes.")
+	b.value(f.LongestWait.Seconds())
 	b.metric("runner_fleet_paused", "gauge", "Whether nothing starts for a repository because it is public.")
 	for _, q := range f.Queues {
 		b.value(number(q.Paused), "repository", q.Repository, "profile", q.Profile)
