@@ -87,6 +87,22 @@ image in one place, near the zone in which it was built. Build it near the VMs t
 - Stop it with SIGTERM. Running jobs go on, and the next controller takes over.
 - Only one controller for each fleet. A second one waits.
 
+### Update
+
+Start the new controller first and stop the old one when the new one answers on `/healthz`. This is safe: the new one waits and changes nothing until
+the old one has given its sessions with GitHub back. Then it takes over, within about 25 seconds. Until then its status page works but says that
+it decides nothing.
+
+In Kubernetes that is a Deployment with one replica, a readiness probe on `/healthz`, and
+
+```yaml
+strategy:
+  type: RollingUpdate
+  rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+```
+
+With `Recreate` it works too, but nobody answers while the new pod starts.
+
 ## 5. Several repositories
 
 Every repository in the configuration names the profiles that its jobs may use. All of them share the VMs of a profile and the limits.

@@ -35,7 +35,7 @@ type question struct {
 
 // peak is the highest value in a step. While one controller takes over from another there are two, and the one that waits knows no VMs.
 func peak(metric string, labels ...string) string {
-	return "max_over_time(max(sum by (instance) (" + metric + "{" + strings.Join(append(labels, "%s"), ",") + "}))[10m:30s])"
+	return "max_over_time(max(sum by (instance) (" + metric + "{" + strings.Join(append(labels, "%s"), ",") + "}))[1m:30s])"
 }
 
 var questions = []question{
@@ -43,9 +43,10 @@ var questions = []question{
 	{peak("runner_fleet_jobs", `state="waiting"`), func(p *status.Point, v float64) { p.Waiting = whole(v) }},
 	{peak("runner_fleet_jobs", `state="running"`), func(p *status.Point, v float64) { p.Running = whole(v) }},
 	{peak("runner_fleet_vm_hours"), func(p *status.Point, v float64) { p.VMHours = v }},
-	{"sum(increase(runner_fleet_job_wait_seconds_count{%s}[10m]))", func(p *status.Point, v float64) { p.Started = whole(v) }},
-	{"max(last_over_time(runner_fleet_job_wait_recent_max_seconds{%s}[10m]))", func(p *status.Point, v float64) { p.LongestWait = time.Duration(v * float64(time.Second)) }},
 }
+
+// askEvery is how often Follow asks.
+const askEvery = 10 * time.Minute
 
 func whole(v float64) int { return int(math.Round(v)) }
 
@@ -68,11 +69,7 @@ func (s Server) History(ctx context.Context, now time.Time) ([]status.Point, err
 	}
 	var all []status.Point
 	for _, start := range slices.SortedFunc(maps.Keys(points), time.Time.Compare) {
-		p := *points[start]
-		if p.LongestWait > 0 {
-			p.Started = max(p.Started, 1) // increase() sees nothing in a series that has just begun
-		}
-		all = append(all, p)
+		all = append(all, *points[start])
 	}
 	return all, nil
 }
@@ -123,11 +120,11 @@ func (s Server) ask(ctx context.Context, query string, start, end time.Time) (ma
 	return values, nil
 }
 
-// Follow gives the history to add, now and after every step, until the context ends. While Prometheus does not answer it asks every
+// Follow gives the history to add, now and every 10 minutes, until the context ends. While Prometheus does not answer it asks every
 // minute, and nobody waits for it. It reports the first of several failures, and nil when Prometheus answers again.
 func (s Server) Follow(ctx context.Context, add func([]status.Point), report func(error)) {
 	for works := true; ; {
-		pause := status.Step
+		pause := askEvery
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
 		points, err := s.History(call, time.Now())
 		cancel()

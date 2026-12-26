@@ -74,6 +74,9 @@ GitHub hands jobs only to runners that are registered; it does not create machin
   learns from the agent which runners are busy, and from GitHub how many it needs.
 - The name of the scale set is the label in `runs-on`. **One scale set per repository and profile** (section 5), e.g.
   `fleet` and `fleet-release` in each repository.
+- The messages do not say when a job was queued: that field is always empty. They say when the scale set got the job, but that is later if there was
+  no room. So for each run in which a job started the controller asks the REST API, for the status only. After three more tries it takes the
+  time from the message.
 - GitHub decides which waiting job of the scale set a free runner gets. The controller decides how many runners exist and where.
 
 GitHub gives a job to a runner at any moment, so "this runner is idle" may be wrong a second later. Before the controller deletes
@@ -448,9 +451,13 @@ second provider.
   links. A new controller asks GitHub for them, because GitHub is the only one who knows the jobs that ended while none ran. It recognises
   its own by the names of their runners, which no other job ever had, so none counts twice. Names of jobs do not go into metrics: each
   would be a new series.
-- **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours. The history is in memory. Still no
+- **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours, or of the last 6 hours or the last hour. The history is in memory. Still no
   database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
-  That is for the page only. No decision depends on Prometheus, and nothing waits for it.
+  The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus, and
+  nothing waits for it.
+- **The page gets its new content with a script** of its own, so an update of the controller does not leave the error page of a browser behind. It
+  is the only script: it is within the page, the browser accepts no other, and it only talks to the controller. Without scripts the page works
+  too.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
   job. It cannot edit them.
 - **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
@@ -461,12 +468,13 @@ second provider.
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything. It refuses what another web page sends through
   somebody's browser.
-- **Nothing listens** without `status` in the configuration. There is no script on the page and no encryption, so it belongs on an
+- **Nothing listens** without `status` in the configuration. There is no encryption, so it belongs on an
   internal network.
 - **Dry run:** `run -dry-run` is the real controller with an imagined cloud and imagined runners ([manual](dry-run.md)). A scale set has only
   one session, and creating one changes the repository, so the demand comes from GitHub's REST API: the jobs that wait or run and have a
   label. An imagined runner keeps its job until the real one ends. It needs only the right to read, and no account in the cloud.
-- **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it.
+- **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it. The new one may start
+  before the old one stops, because of the lock in section 3.
 - **If it fails**, jobs wait at GitHub. The way back is the label: `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}`. Jobs that
   already wait have to be started again.
 

@@ -30,6 +30,7 @@ type Fleet struct {
 	// LongestWait is that of the jobs that got a runner in the last 10 minutes.
 	LongestWait time.Duration `json:"-"`
 	History     []Point       `json:"-"` // the oldest first
+	Starts      []Start       `json:"-"` // of the same time, in any order
 	// Ended are the jobs that ended in the last 24 hours, the newest first. They are complete since EndedFrom, and EndedProblem says why not
 	// for longer.
 	Ended        []Job     `json:"-"`

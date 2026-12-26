@@ -81,6 +81,8 @@ type Source interface {
 	RepeatJob(ctx context.Context, id int64) error
 	RepeatFailed(ctx context.Context, run int64) error
 
+	// Queued says when the jobs of a run were queued that have got a runner, by the name of the runner.
+	Queued(ctx context.Context, run int64) (map[string]time.Time, error)
 	// Ended returns the jobs that ended since then and whose runner is wanted, and since when they are complete.
 	Ended(ctx context.Context, since time.Time, wanted func(runner string) bool) ([]github.EndedJob, time.Time, error)
 }
@@ -131,6 +133,8 @@ type Controller struct {
 	blocks        map[policy.CandidateID]*block
 	history       status.History
 	jobs          status.Jobs
+	waits         map[string]wait      // of jobs that got a runner, by its name
+	begun         map[string]*begun    // runners whose job waited nobody knows how long yet
 	since         time.Time            // the first session with GitHub
 	repeated      map[string]time.Time // runners whose lost job was started again
 	lostVMs       map[string]time.Time // that the cloud took, and when
@@ -178,7 +182,7 @@ func New(s Settings, c cloud.Provider, log *slog.Logger) *Controller {
 		settings: s, cloud: c, log: log, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
-		givenUp: map[string]time.Time{}, unsure: make(chan struct{}, 1),
+		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{}, unsure: make(chan struct{}, 1),
 	}
 	for _, r := range s.Repositories {
 		repo := &repository{Repository: r, opening: make(chan struct{}, 1)}
@@ -288,6 +292,9 @@ func (c *Controller) work(ctx context.Context) error {
 	})
 	c.workers.Go(func() { c.recover(ctx) })
 	c.workers.Go(func() { c.lookBack(ctx) })
+	c.workers.Go(func() {
+		every(ctx, waitTick, func() { c.askWaits(ctx) })
+	})
 	c.workers.Go(func() {
 		every(ctx, repeatTick, func() { c.repeatLost(ctx) })
 	})
@@ -522,10 +529,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	}
 	c.begin()
 	for _, s := range u.Started {
-		if s.Waited > 0 {
-			q.totals.Waits.Add(s.Waited)
-			c.history.Start(now, s.Waited)
-		}
+		c.started(q, s)
 		if v, r := c.runner(s.Runner); r != nil {
 			r.job = s.Job
 			c.gotJob(v, r)
@@ -560,7 +564,7 @@ func (c *Controller) finish(q *queue, f github.Finished) {
 	}
 	c.jobs.Finish(status.Job{
 		Name: f.Job.Name, Repository: q.repo.Name, Profile: q.profile, Runner: f.Runner, URL: c.runURL(q.repo.Name, f.Job.Run), Result: f.Result,
-		Ended: f.At, Waited: f.Waited, Ran: f.Ran,
+		Ended: f.At, Waited: c.waitedAt(q, f), Ran: f.Ran,
 	})
 }
 

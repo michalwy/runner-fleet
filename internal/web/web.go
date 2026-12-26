@@ -4,8 +4,11 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net"
@@ -15,6 +18,21 @@ import (
 
 	"github.com/michalwy/runner-fleet/internal/status"
 )
+
+// script keeps the page new. It is within the page, so that there is no second answer that could fail alone.
+//
+//go:embed page.js
+var script template.JS
+
+// policy allows this one script and nothing else.
+var policy = fmt.Sprintf(
+	"default-src 'none'; style-src 'self'; script-src 'sha256-%s'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+	hash(script))
+
+func hash(s template.JS) string {
+	sum := sha256.Sum256([]byte(s))
+	return base64.StdEncoding.EncodeToString(sum[:])
+}
 
 //go:embed page.html switch.html history.html jobs.html log.html style.css
 var files embed.FS
@@ -57,7 +75,7 @@ func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", policy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Cache-Control", "no-store")

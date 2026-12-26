@@ -19,7 +19,7 @@ func (c *Controller) Status() status.Fleet {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	f := c.status(time.Now())
-	f.History, f.LongestWait = c.history.Points(), c.history.LongestWait(f.Now)
+	f.History, f.Starts, f.LongestWait = c.history.Points(), c.history.Starts(), c.history.LongestWait(f.Now)
 	c.addEnded(&f)
 	return f
 }

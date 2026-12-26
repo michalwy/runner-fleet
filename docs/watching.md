@@ -9,7 +9,7 @@ status:
 
 | Path | What |
 |---|---|
-| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that ended, charts of the last 24 hours, the last decisions, warnings and errors. It loads itself again every 10 seconds |
+| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 10 seconds ([more](#the-page-during-an-update)) |
 | `/jobs` | All jobs that ended in the last 24 hours |
 | `/log` | The last 200 decisions, warnings and errors |
 | `/history` | The numbers of the charts as a table |
@@ -42,7 +42,11 @@ hours ran on runners of this fleet. So the jobs that ended while no controller r
 ## The last 24 hours
 
 The charts show the VMs, the running and waiting jobs, the longest wait for a runner, the VM hours, and the two limits. A point covers
-10 minutes and is the highest value in them. The history is in the memory of the controller, so it begins again when that restarts.
+10 minutes and is the highest value in them. The switch above the charts shows the last 6 hours or the last hour instead, with a point for
+every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so it stays when the page is new and can be a bookmark.
+
+The history is in the memory of the controller, so it begins again when that restarts. Only the waits come back from GitHub, for the jobs
+that ended in the last 24 hours.
 
 If a Prometheus collects the metrics below, the controller can read the time before its start back from there. It needs no database then:
 
@@ -60,6 +64,14 @@ status:
 - The history is only for the page. No decision depends on it. The limit of VM hours is counted from what the cloud says.
 - A [dry run](dry-run.md) does not read it.
 
+## The page during an update
+
+A small script gets the new content every 10 seconds. While the controller does not answer, or a proxy in front of it answers with an error, the
+last content stays, with a note of when it is from. The page tries again every 5 seconds and goes on by itself. Without scripts the browser loads the
+whole page again, and then a failure ends in its error page.
+
+How to have hardly any gap at all is in [setup](setup.md#update).
+
 ## Metrics
 
 | Name | Labels | Meaning |
@@ -67,7 +79,7 @@ status:
 | `runner_fleet_active` | | 1 if this controller has the session with GitHub, knows the VMs and decides |
 | `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
 | `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned: `waiting`, `running`, or `missing`, whose runner is gone |
-| `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job |
+| `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job. GitHub is asked for it, so it comes some seconds after the start |
 | `runner_fleet_job_run_seconds` | `repository`, `profile` | Histogram: from then until the job ended |
 | `runner_fleet_job_wait_recent_max_seconds` | | The longest wait of the jobs that got a runner in the last 10 minutes |
 | `runner_fleet_jobs_finished_total` | `repository`, `profile`, `result` | Jobs that ended |

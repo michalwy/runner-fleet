@@ -91,6 +91,11 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 		})
 	}
 	c.jobs.Fill(jobs)
+	for _, j := range ended {
+		if !j.Started.IsZero() && c.begun[j.Runner] == nil {
+			c.know(j.Runner, j.Started, j.Waited())
+		}
+	}
 	c.log.Info("jobs that ended before the start", "repository", repo.Name, "jobs", len(jobs))
 }
 
