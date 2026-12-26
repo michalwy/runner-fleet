@@ -47,7 +47,7 @@
     <tr>
       <td>{{.Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
         {{- if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}</td>
-      <td class="n big">{{.Waiting}}</td><td class="n big">{{.Running}}</td>
+      <td class="n big">{{.AllWaiting}}</td><td class="n big">{{.Running}}</td>
     </tr>
     {{end}}
     </tbody>
@@ -87,7 +87,7 @@
 </div>
 
 <section>
-  <h2>Jobs that ended in the last 24 hours</h2>
+  <h2>Jobs of the last 24 hours</h2>
   <div class="ended">
   <div>
     <div class="wide"><table>
@@ -101,14 +101,14 @@
       {{end}}
       </tbody>
     </table></div>
-    <p class="quiet">Waited for a runner and ran: on average. A lost job had its VM taken away. GitHub calls it failed, and it is repeated.
+    <p class="quiet">Only those that ended. Waited for a runner and ran: on average. A lost job had its VM taken away. GitHub calls it failed, and it is repeated.
       {{with .EndedGap}}<br><span class="bad">▲ {{.}}</span>{{end}}</p>
     {{if .Ended}}<div class="charts">{{template "chart" .EndedChart}}</div>{{end}}
   </div>
   <div>
-    {{if .Ended}}
-    {{template "jobs" .LastEnded}}
-    <p class="quiet"><a href="jobs{{.Period.Query}}">All {{len .Ended}} of them</a></p>
+    {{if or .Ended .Current}}
+    {{with .LastJobs}}{{template "jobs" .}}
+    <p class="quiet">{{with .More}}Not in the list: {{.}}. {{end}}<a href="jobs{{.Period.Query}}">All jobs</a></p>{{end}}
     {{else}}<p class="quiet">None yet.</p>{{end}}
   </div>
   </div>
@@ -152,11 +152,11 @@
 </html>
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>Ended, UTC</th><th>Result</th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
+  <thead><tr><th>Time, UTC</th><th>State</th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
   <tbody>
-  {{range .Ended}}
+  {{range .Rows}}
   <tr><td>{{$.When .Ended}}</td>
-    <td>{{if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
+    <td>{{if eq .Result "waiting"}}<span class="quiet">○ waiting</span>{{else if eq .Result "running"}}<span class="runs">● running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
       {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}</td>
     <td title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
     <td title="{{.Repository}}">{{$.Short .Repository}}</td>

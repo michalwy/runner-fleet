@@ -187,7 +187,7 @@ func (s *Source) ScaleSet(_ context.Context, profile string) (controller.ScaleSe
 	}
 	s.world.mu.Lock()
 	defer s.world.mu.Unlock()
-	q := &queue{world: s.world, source: s, label: label, runners: map[string]*runner{}, live: map[int64]github.Live{}}
+	q := &queue{world: s.world, source: s, profile: profile, label: label, runners: map[string]*runner{}, live: map[int64]github.Live{}}
 	s.world.queues = append(s.world.queues, q)
 	return q, nil
 }
@@ -218,12 +218,39 @@ func (s *Source) RepeatJob(context.Context, int64) error { return errDry }
 // RepeatFailed is part of controller.Source.
 func (s *Source) RepeatFailed(context.Context, int64) error { return errDry }
 
+// Live is part of controller.Source. A real job runs on an imagined runner or waits for one, whatever it does in reality.
+func (s *Source) Live(ctx context.Context) ([]github.Live, error) {
+	live, _, err := s.jobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	live = slices.Clone(live)
+	s.world.mu.Lock()
+	defer s.world.mu.Unlock()
+	for i := range live {
+		l := &live[i]
+		l.Runner, l.Started = "", time.Time{}
+		for _, q := range s.world.queues {
+			if q.source != s || !slices.Contains(l.Labels, q.label) {
+				continue
+			}
+			l.Labels = append(slices.Clone(l.Labels), q.profile)
+			for name, r := range q.runners {
+				if r.job == l.ID && !r.done {
+					l.Runner, l.Started = name, r.since
+				}
+			}
+		}
+	}
+	return live, nil
+}
+
 // jobs returns those that wait or run, and when GitHub said so.
 func (s *Source) jobs(ctx context.Context) ([]github.Live, time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if now := time.Now(); s.asked.IsZero() || now.Sub(s.asked) >= askEvery {
-		live, err := s.Live(ctx)
+		live, err := s.Repository.Live(ctx)
 		if err != nil {
 			return nil, now, err
 		}
@@ -233,9 +260,10 @@ func (s *Source) jobs(ctx context.Context) ([]github.Live, time.Time, error) {
 }
 
 type queue struct {
-	world  *World
-	source *Source
-	label  string
+	world   *World
+	source  *Source
+	profile string
+	label   string
 
 	// The lock of the world guards the rest.
 	runners  map[string]*runner

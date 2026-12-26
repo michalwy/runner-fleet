@@ -58,7 +58,9 @@ func (h *History) Add(now time.Time, points []Point) {
 		}
 		h.points[i].Join(p)
 	}
-	h.points = slices.DeleteFunc(h.points, func(p Point) bool { return now.Sub(p.Start) >= Remembered+spare })
+	for len(h.points) > 0 && now.Sub(h.points[0].Start) >= Remembered+spare {
+		h.points = h.points[1:]
+	}
 }
 
 // See adds the state of the fleet.

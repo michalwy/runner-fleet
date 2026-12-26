@@ -447,6 +447,9 @@ second provider.
   the port may read it.
 - **The page is for one look:** jobs and VMs first, side by side on a wide screen. Charts, decisions and definitions are below. A VM that is
   broken or goes says why and since when.
+- **Jobs that wait or run** are in the same list as those that ended. The messages do not name jobs for which there is no room, and tell a new
+  controller nothing about the jobs that run already. So the controller asks the REST API, only while there is something it does not know, with
+  a pause after each answer that grows with the number of calls. No decision depends on it.
 - **Jobs that ended in the last 24 hours:** results, losses and repeats for each repository, average waiting and running time, and a list with
   links. A new controller asks GitHub for them, because GitHub is the only one who knows the jobs that ended while none ran. It recognises
   its own by the names of their runners, which no other job ever had, so none counts twice. Names of jobs do not go into metrics: each

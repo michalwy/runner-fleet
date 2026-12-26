@@ -81,6 +81,9 @@ func TestDryRun(t *testing.T) {
 		all.queue(6)
 		time.Sleep(3 * time.Minute)
 		want(2, 0, 4) // the limit is a brake: GitHub would keep the other two
+		if s := c.Status(); s.Queues[0].Held != 2 || len(s.Current) != 6 || s.Current[0].Name != "job-5" && s.Current[0].Name != "job-6" || s.Current[5].Runner == "" {
+			t.Errorf("held back: %d, %+v", s.Queues[0].Held, s.Current)
+		}
 		all.end(3)
 		time.Sleep(3 * time.Minute)
 		want(2, 0, 3)

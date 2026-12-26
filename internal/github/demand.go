@@ -14,6 +14,9 @@ type Live struct {
 	Job
 	Labels []string // in runs-on
 	Queued time.Time
+
+	Runner  string    // that has it; empty while it waits
+	Started time.Time // zero while it waits
 }
 
 // pageSize is GitHub's maximum.
@@ -53,6 +56,8 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 					Status  string    `json:"status"`
 					Labels  []string  `json:"labels"`
 					Created time.Time `json:"created_at"`
+					Started time.Time `json:"started_at"`
+					Runner  string    `json:"runner_name"`
 				} `json:"jobs"`
 			}
 			path := fmt.Sprintf("/actions/runs/%d/jobs?per_page=%d&page=%d", run, pageSize, page)
@@ -60,9 +65,15 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 				return nil, fmt.Errorf("jobs of run %d of %s: %w", run, r.name, err)
 			}
 			for _, j := range reply.Jobs {
-				if j.Status == "queued" || j.Status == "in_progress" {
-					live = append(live, Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Labels: j.Labels, Queued: j.Created})
+				one := Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Labels: j.Labels, Queued: j.Created}
+				switch j.Status {
+				case "in_progress":
+					one.Runner, one.Started = j.Runner, j.Started
+				case "queued": // GitHub gives it a time of start all the same
+				default:
+					continue
 				}
+				live = append(live, one)
 			}
 			if len(reply.Jobs) < pageSize {
 				break

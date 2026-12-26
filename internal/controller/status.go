@@ -21,6 +21,7 @@ func (c *Controller) Status() status.Fleet {
 	f := c.status(time.Now())
 	f.History, f.Starts, f.LongestWait = c.history.Points(), c.history.Starts(), c.history.LongestWait(f.Now)
 	c.addEnded(&f)
+	c.addCurrent(&f)
 	return f
 }
 
@@ -59,7 +60,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()
 		}
 		for _, r := range v.runners {
-			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.job.Name, URL: c.runURL(r.Repository, r.job.Run)}
+			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.known().Name, URL: c.runURL(r.Repository, r.known().Run)}
 			if r.busy {
 				busy[r.queue]++
 				one.IdleSince = time.Time{}

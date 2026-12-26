@@ -72,8 +72,10 @@ type runner struct {
 	cloud.Runner        // without an ID it is not registered at GitHub yet
 	queue        *queue // nil if its repository or profile is not in the configuration any more
 	busy         bool
-	stopping     bool       // nobody needs it, so it is taken away from GitHub
-	job          github.Job // empty if it began before the controller
+	stopping     bool        // nobody needs it, so it is taken away from GitHub
+	job          github.Job  // empty if it began before the controller
+	live         github.Live // the same from GitHub's REST API, for the status only
+	since        time.Time   // when the controller learned that it is busy
 }
 
 func newVM(ref cloud.Ref, profile, variant string, created time.Time) *vm {
