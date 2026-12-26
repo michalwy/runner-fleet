@@ -12,7 +12,7 @@ only been tested against a pretended GitHub and a pretended Google Cloud. There 
 - **Spot VMs with a way out.** You list machine types and zones in order, and the next one is tried when one is not to be had.
 - **A job that is lost with a Spot VM starts again**, and a job that failed by itself does not.
 - **Every job has a container and a Docker daemon of its own**, under [Sysbox](https://github.com/nestybox/sysbox), so `docker build`,
-  Compose and service containers work.
+  Compose and service containers work. It finds some tools that jobs expect from GitHub's own machines, such as `gh` and Node.js.
 - **One small program, one file of settings.** It needs no open port, no webhook and no database, and running jobs do not notice when
   it restarts.
 

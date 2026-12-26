@@ -45,6 +45,8 @@ docker exec --user runner "$name" docker run --detach --name web --network servi
 docker exec --user runner "$name" curl --silent --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:8080
 docker exec --user runner "$name" docker run --rm --network services docker.io/library/busybox:1.38 wget -q -O - http://web
 
+docker image inspect --format 'the job image takes {{.Size}} bytes of the disk' runner-fleet-job
+
 # How long the start of a job takes, as far as it is ours: from the order to Docker until the runner has started and ended again, because it
 # has no configuration. Once with nothing in memory, as on a new VM, and once more.
 echo 3 > /proc/sys/vm/drop_caches
@@ -88,11 +90,3 @@ for _ in $(seq 60); do
 done
 test -e /run/hung-once
 systemctl is-active runner-fleet-agent sysbox docker
-
-# Temporary: sizes.
-systemctl stop runner-fleet-agent
-docker info --format '{{.Driver}} {{.DriverStatus}}'
-docker images; docker system df
-du -xsm /var/lib/docker /var/lib/containerd /var/lib/containerd/* /opt/containerd /usr/bin/docker* /usr/bin/sysbox* /usr/local/bin/runner-fleet-agent /usr/libexec/docker || true
-docker rmi runner-fleet-job; docker images --all
-du -xsm /var/lib/docker /var/lib/containerd /var/lib/containerd/* || true

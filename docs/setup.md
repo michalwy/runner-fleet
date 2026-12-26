@@ -39,8 +39,11 @@ creates one VM for some minutes, which costs some cents. The storage of the imag
 
 Build it again now and then: a VM installs no updates by itself, and GitHub refuses runners that are too old.
 
-If your jobs need more than GitHub's plain runner image, add it to `images/job/Dockerfile` in a fork, and set
-`RUNNER_FLEET_REPOSITORY` for `build.sh`.
+A job finds GitHub's plain runner image with `git`, `curl`, `jq`, `unzip`, `sudo` without a password, and Docker with buildx, and in
+addition Compose, `gh`, `zstd` (which `actions/cache` needs to share its entries with GitHub's own machines), the current LTS of Node.js
+with npm, and the system libraries and fonts of Chromium. All of it takes about 1.9 GB of the VM's disk. GitHub's own machines have much
+more. What is missing, a job can install, or you add it to `images/job/Dockerfile` in a fork and set `RUNNER_FLEET_REPOSITORY` for
+`build.sh`.
 
 ## 3. GitHub App
 
