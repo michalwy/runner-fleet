@@ -6,7 +6,7 @@ import (
 )
 
 func TestChanges(t *testing.T) {
-	file := Settings{MaxVMs: 8, Profiles: map[string]Profile{
+	file := Settings{MaxVMs: 8, SoftMaxWait: 15 * time.Minute, Profiles: map[string]Profile{
 		"fleet": {IdleTimeout: 5 * time.Minute, WaitForSlot: Forever}, "release": {IdleTimeout: 90 * time.Second},
 	}}
 	const idle, wait = "profiles.fleet.idle_timeout", "profiles.fleet.wait_for_slot"
@@ -14,6 +14,15 @@ func TestChanges(t *testing.T) {
 		name, value, want string
 		works             bool
 	}{
+		{"limits.soft_max_vms", "2", "2", true},
+		{"limits.soft_max_vms", "8", "8", true},
+		{"limits.soft_max_vms", "0", "", true},
+		{"limits.soft_max_vms", "9", "", false}, // the hard limit stays
+		{"limits.soft_max_vms", "-1", "", false},
+		{"limits.soft_max_vms", "two", "", false},
+		{"limits.soft_max_wait", "10m", "10m", true},
+		{"limits.soft_max_wait", "15m", "", true},
+		{"limits.soft_max_wait", "-1m", "", false},
 		{idle, "2m", "2m", true},
 		{idle, "120s", "2m", true},
 		{idle, "12h", "12h", true},

@@ -402,9 +402,9 @@ deployed must exclude its `data`, or the tool undoes every switch.
 
 ### Settings that change while the fleet runs
 
-The settings that weigh cost against waiting can be changed on the status page: `idle_timeout` and `wait_for_slot` of each profile
-([manual](settings.md)). They are kept in the same store, below `setting.` and their place in the configuration, such as
-`setting.profiles.fleet.idle_timeout: 2m`. No profile can have such a name, so stores of older versions stay valid, and an older version
+The settings that weigh cost against waiting can be changed on the status page: `soft_max_vms` and `soft_max_wait` of the
+fleet, `idle_timeout` and `wait_for_slot` of each profile ([manual](settings.md)). They are kept in the same store, below `setting.` and
+their place in the configuration, such as `setting.profiles.fleet.idle_timeout: 2m`. No profile can have such a name, so stores of older versions stay valid, and an older version
 warns about these keys and leaves them alone.
 
 - **The configuration stays the default.** Only what differs is stored, so everything else follows the configuration.
@@ -477,7 +477,8 @@ second provider. It also needs a name and an icon for the status page, which mar
   after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job. Jobs with
   production keys should run in such a profile or elsewhere.
 - **The status page can change two things: the active variant, and the settings in section 5.** The worst that somebody can do with them is
-  to choose another variant from the configuration, to let VMs stay idle, or to let jobs wait, all within the same hard limits. It is off until access to it is configured (section 8).
+  to choose another variant from the configuration, to let VMs stay idle, or to let jobs wait, all within the same hard limits. It is off
+  until access to it is configured (section 8).
 - **Public repositories are refused** at the start and checked again every hour. If one becomes public, its scale sets are paused, and the
   other repositories go on. A repository that is public from the start gets no scale set. If all are public, the controller ends.
 

@@ -5,6 +5,8 @@ configuration and without a restart:
 
 | Setting | What it does |
 |---|---|
+| `limits.soft_max_vms` | With this many VMs or more, jobs wait for a slot. `0` is no soft limit. It cannot be more than `max_vms` |
+| `limits.soft_max_wait` | After this time, such as `15m`, a job may get a VM above the soft limit, up to `max_vms` |
 | `profiles.<name>.idle_timeout` | How long a VM stays without a job, such as `90s` or `5m` |
 | `profiles.<name>.wait_for_slot` | How long jobs that would not fill a new VM wait for a slot of the others: `10m`, `0s` for not at all, or `forever` |
 

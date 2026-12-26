@@ -670,7 +670,7 @@ func (c *Controller) decide(ctx context.Context) {
 		}
 		if d.Soft[i] > 0 && q.soft == 0 {
 			c.log.Info("wait at the soft limit", "repository", q.repo.Name, "profile", q.profile, "jobs", d.Soft[i],
-				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", c.settings.Policy.SoftMaxVMs, c.settings.Policy.SoftMaxWait))
+				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", rules.SoftMaxVMs, rules.SoftMaxWait))
 		}
 		q.held, q.soft = d.Held[i], d.Soft[i]
 		if q.repo.public {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,14 +16,37 @@ type Setting struct {
 	Value string // as it is written there
 }
 
-// knob reads and writes one setting of a profile.
-type knob struct {
+// knob reads and writes one setting of the fleet or of a profile.
+type knob[T any] struct {
 	name string
-	get  func(Profile) string
-	set  func(*Profile, string) error
+	get  func(T) string
+	set  func(*T, string) error
 }
 
-var profileKnobs = []knob{
+var fleetKnobs = []knob[Settings]{
+	{
+		"limits.soft_max_vms",
+		func(s Settings) string { return strconv.Itoa(s.SoftMaxVMs) },
+		func(s *Settings, value string) error {
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 || n > s.MaxVMs {
+				return fmt.Errorf("need a number from 0 to %d, which is max_vms", s.MaxVMs)
+			}
+			s.SoftMaxVMs = n
+			return nil
+		},
+	},
+	{
+		"limits.soft_max_wait",
+		func(s Settings) string { return text(s.SoftMaxWait) },
+		func(s *Settings, value string) (err error) {
+			s.SoftMaxWait, err = duration(value, time.Second)
+			return err
+		},
+	},
+}
+
+var profileKnobs = []knob[Profile]{
 	{
 		"idle_timeout",
 		func(p Profile) string { return text(p.IdleTimeout) },
@@ -78,6 +102,9 @@ func inProfile(profile, name string) string { return "profiles." + profile + "."
 // Changeable lists what can be changed, with the values of now.
 func (s Settings) Changeable() []Setting {
 	var all []Setting
+	for _, k := range fleetKnobs {
+		all = append(all, Setting{k.name, k.get(s)})
+	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
 		for _, k := range profileKnobs {
 			all = append(all, Setting{inProfile(name, k.name), k.get(s.Profiles[name])})
@@ -91,9 +118,12 @@ func (s Settings) With(changes map[string]string) (changed Settings, wrong map[s
 	wrong = map[string]error{}
 	s.Profiles = maps.Clone(s.Profiles)
 	for name, value := range changes {
-		if err := s.set(name, value); err != nil {
+		next := s
+		if err := next.set(name, value); err != nil {
 			wrong[name] = err
+			continue
 		}
+		s = next
 	}
 	return s, wrong
 }
@@ -101,6 +131,11 @@ func (s Settings) With(changes map[string]string) (changed Settings, wrong map[s
 var errNoSetting = errors.New("the configuration has no such setting that could be changed")
 
 func (s *Settings) set(name, value string) error {
+	for _, k := range fleetKnobs {
+		if name == k.name {
+			return k.set(s, value)
+		}
+	}
 	for profile, p := range s.Profiles {
 		for _, k := range profileKnobs {
 			if name != inProfile(profile, k.name) {

@@ -25,7 +25,7 @@ func TestChanges(t *testing.T) {
 			t.Fatalf("%d VMs before the change", n)
 		}
 		const idle = "profiles.fleet.idle_timeout"
-		changes.Store(map[string]string{idle: "10m", "profiles.fleet.wait_for_slot": "soon", "profiles.gone.idle_timeout": "1m"})
+		changes.Store(map[string]string{idle: "10m", "profiles.fleet.wait_for_slot": "soon", "profiles.gone.idle_timeout": "1m", "limits.soft_max_vms": "1"})
 		f.tell()
 		time.Sleep(3 * time.Minute)
 		if n := len(f.world.Google.VMs()); n != 0 {
@@ -47,6 +47,9 @@ func TestChanges(t *testing.T) {
 		}
 		if p := s.Profiles[0]; p.Name != "fleet" || p.IdleTimeout != 10*time.Minute {
 			t.Errorf("%+v", p)
+		}
+		if s.SoftMaxVMs != 1 {
+			t.Errorf("the soft limit is %d", s.SoftMaxVMs)
 		}
 
 		changes.Store(map[string]string{})
