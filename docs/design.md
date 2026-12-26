@@ -621,6 +621,10 @@ from the image while it is read), the reasons EC2 gives for a VM that was taken 
 - **Dry run:** `run -dry-run` is the real controller with an imagined cloud and imagined runners ([manual](dry-run.md)). A scale set has only
   one session, and creating one changes the repository, so the demand comes from GitHub's REST API: the jobs that wait or run and have a
   label. An imagined runner keeps its job until the real one ends. It needs only the right to read, and no account in the cloud.
+- **Images:** CI publishes the controller image of every commit on `main` whose checks passed to `ghcr.io/michalwy/runner-fleet`
+  (linux/amd64), tagged `0.0.<number of the CI run>` and with the full commit SHA, and labelled with that SHA and the repository. No tag is
+  ever moved, also not by a second run. Releases get higher numbers, from 0.1.0. A fleet may follow the newest tag by itself, so a commit
+  on `main` has to work with the VM images that are already in use.
 - **Update:** replace the controller at any time. Running jobs go on, because the VMs do not need it. The new one may start
   before the old one stops, because of the lock in section 3.
 - **If it fails**, jobs wait at GitHub. The way back is the label: `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}`. Jobs that

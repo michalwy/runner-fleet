@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older run. Every commit on main gets its own run, so that each one is tested and published.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -54,3 +55,23 @@ jobs:
       # What needs a VM of the fleet, such as the proof what a job cannot reach. Changes the firewall and the routes of the CI machine,
       # so it is the last step.
       - run: go test -count=1 -v -run '^TestVM' -exec 'sudo env RUNNER_FLEET_TEST_VM=1' ./internal/agent
+
+  # The controller image of each commit on main that passed, as 0.0.<number of this run> and as the full commit SHA.
+  publish:
+    needs: [test, images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - run: images/controller/publish.sh "ghcr.io/$GITHUB_REPOSITORY" "0.0.$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+      - run: docker logout ghcr.io
+        if: always()

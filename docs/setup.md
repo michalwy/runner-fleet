@@ -57,10 +57,17 @@ Save a private key as a file for the controller.
 
 ## 4. Controller
 
+Every commit on `main` that passed CI is published as `ghcr.io/michalwy/runner-fleet`, for linux/amd64 only, with two tags:
+`0.0.<number of the CI run>`, which grows with time, and the full commit SHA. A published tag is never moved. These are not releases:
+whoever follows the newest one gets every change without a further check. The VM image is not published; you build it (section 2), and it
+has to fit the controller.
+
 Copy [`config.example.yaml`](../config.example.yaml) and change it. Then:
 
 ```bash
-docker build --file images/controller/Dockerfile --tag runner-fleet .
+docker pull ghcr.io/michalwy/runner-fleet:<tag>
+docker tag ghcr.io/michalwy/runner-fleet:<tag> runner-fleet
+# or build it yourself: docker build --file images/controller/Dockerfile --tag runner-fleet .
 docker run --rm --volume "$PWD/runner-fleet.yaml:/etc/runner-fleet/runner-fleet.yaml:ro" runner-fleet \
   check -config /etc/runner-fleet/runner-fleet.yaml
 docker run --detach --name runner-fleet --restart always \
