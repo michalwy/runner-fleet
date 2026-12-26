@@ -26,6 +26,7 @@ p { margin: 0 0 8px; }
 ul, ol { margin: 0 0 8px; padding-left: 24px; }
 small, .quiet { color: var(--quiet); font-size: 13px; }
 a { color: var(--fill); }
+.notice { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--fill); border-radius: 8px; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; }

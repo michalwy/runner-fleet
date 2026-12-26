@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
+	"github.com/michalwy/runner-fleet/internal/dryrun"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/status"
 	"github.com/michalwy/runner-fleet/internal/web"
@@ -30,6 +32,16 @@ import (
 func runController(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	path := flags.String("config", "runner-fleet.yaml", "configuration `file`")
+	dry := flags.Bool("dry-run", false, "follow the real jobs with imagined VMs and runners; create and change nothing")
+	labels := map[string]string{}
+	flags.Func("label", "with -dry-run: `profile=label`, to count the jobs that have this label in runs-on now", func(s string) error {
+		profile, label, ok := strings.Cut(s, "=")
+		if !ok || profile == "" || label == "" {
+			return errors.New("need profile=label")
+		}
+		labels[profile] = label
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -37,20 +49,30 @@ func runController(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	for profile := range labels {
+		if _, known := c.Profiles[profile]; !known || !*dry {
+			return fmt.Errorf("-label %s: need -dry-run and a profile of the configuration", profile)
+		}
+	}
 	key, err := os.ReadFile(c.GitHub.PrivateKeyFile)
 	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	tokens, err := googleTokens(ctx)
-	if err != nil {
+	log := slog.New(slog.NewJSONHandler(out, nil))
+	to := outside{
+		github: github.Public, google: "https://compute.googleapis.com/compute/v1",
+		// Google answers a question for the end of an operation after two minutes at the latest.
+		client: &http.Client{Timeout: 3 * time.Minute},
+	}
+	if *dry {
+		to.imagined, to.labels = dryrun.New(), labels
+		log = log.With("dry_run", true)
+	} else if to.tokens, err = googleTokens(ctx); err != nil {
 		return err
 	}
-	// Google answers a question for the end of an operation after two minutes at the latest.
-	client := &http.Client{Timeout: 3 * time.Minute}
-	at := places{github: github.Public, google: "https://compute.googleapis.com/compute/v1"}
-	return serve(ctx, c, key, at, client, tokens, slog.New(slog.NewJSONHandler(out, nil)))
+	return serve(ctx, c, key, to, log)
 }
 
 // googleTokens takes what GOOGLE_APPLICATION_CREDENTIALS names, a key or another identity to exchange, or the service account of a VM at
@@ -63,20 +85,43 @@ func googleTokens(ctx context.Context) (oauth2.TokenSource, error) {
 	return credentials.TokenSource, nil
 }
 
-type places struct {
+// outside is what the controller talks to.
+type outside struct {
+	client *http.Client
 	github github.Address
 	google string
+	tokens oauth2.TokenSource // for Google
+
+	imagined *dryrun.World     // for a dry run, in place of Google; GitHub is only asked then
+	labels   map[string]string // for a dry run
+}
+
+func (o outside) source(r *github.Repository) controller.Source {
+	if o.imagined != nil {
+		return o.imagined.Source(r, o.labels)
+	}
+	return controller.GitHub(r)
+}
+
+func (o outside) cloud(c *config.Config, zones []string) cloud.Provider {
+	if o.imagined != nil {
+		return o.imagined
+	}
+	g := c.Provider.Google
+	return google.New(google.Settings{
+		Fleet: c.Fleet, Project: g.Project, Subnet: g.Subnet, Image: g.Image, DiskGB: g.DiskGB, Zones: zones,
+	}, o.google, o.client, o.tokens)
 }
 
 // serve runs the fleet of a checked configuration.
-func serve(ctx context.Context, c *config.Config, key []byte, at places, client *http.Client, tokens oauth2.TokenSource, log *slog.Logger) error {
+func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *slog.Logger) error {
 	lines := status.NewLog(log.Handler())
 	log = slog.New(lines)
 	app := github.App{ID: c.GitHub.AppID, Key: key}
 	if err := app.Check(); err != nil {
 		return err
 	}
-	settings := controller.Settings{Fleet: c.Fleet, GitHubURL: at.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}}
+	settings := controller.Settings{Fleet: c.Fleet, GitHubURL: to.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}}
 	var zones []string
 	for name, p := range c.Profiles {
 		settings.Profiles[name] = controller.Profile{}
@@ -93,19 +138,14 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 		settings.Repositories = append(settings.Repositories, controller.Repository{
 			Name: r.Name, Profiles: r.Profiles, Priority: r.Priority,
 			Open: func(ctx context.Context) (controller.Source, error) {
-				repo, err := github.Open(ctx, at.github, app, r.Name, client, log)
+				repo, err := github.Open(ctx, to.github, app, r.Name, to.client, log)
 				if err != nil {
 					return nil, err
 				}
-				return controller.GitHub(repo), nil
+				return to.source(repo), nil
 			},
 		})
 	}
-	g := c.Provider.Google
-	provider := google.New(google.Settings{
-		Fleet: c.Fleet, Project: g.Project, Subnet: g.Subnet, Image: g.Image, DiskGB: g.DiskGB, Zones: zones,
-	}, at.google, client, tokens)
-
 	log.Info("starting", "fleet", c.Fleet, "repositories", len(c.Repositories), "profiles", len(c.Profiles))
 	var fleet *controller.Controller
 	keeper, err := keep(c, func() { fleet.Tell() }, log)
@@ -115,13 +155,17 @@ func serve(ctx context.Context, c *config.Config, key []byte, at places, client 
 	if keeper != nil {
 		settings.Choices = chosen(keeper)
 	}
-	fleet = controller.New(settings, provider, log)
+	fleet = controller.New(settings, to.cloud(c, zones), log)
 	if keeper != nil {
 		defer beside(ctx, keeper.Run)()
 	}
 	if c.Status != nil {
-		server := web.New(fleet.Status, lines, version())
-		if c.Status.PasswordFile != "" {
+		server := web.New(func() status.Fleet {
+			f := fleet.Status()
+			f.DryRun = to.imagined != nil
+			return f
+		}, lines, version())
+		if c.Status.PasswordFile != "" && to.imagined == nil {
 			if server.Password, err = readPassword(c.Status.PasswordFile); err != nil {
 				return err
 			}

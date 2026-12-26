@@ -78,6 +78,17 @@ type Job struct {
 // in tells whether the job waits in a scale set.
 func (j *Job) in(s *set) bool { return j.Repo == s.repo && j.Label == s.name }
 
+// shown is the state in the REST API.
+func (j *Job) shown() string {
+	switch j.Status {
+	case "running":
+		return "in_progress"
+	case "completed":
+		return "completed"
+	}
+	return "queued"
+}
+
 // NewGitHub returns one without scale sets and jobs. It must get its URL before the first request.
 func NewGitHub() *GitHub {
 	return &GitHub{public: map[string]bool{}, last: 100, sets: map[int64]*set{}, runners: map[int64]*ghRunner{}}
@@ -296,6 +307,22 @@ func (g *GitHub) Handler() http.Handler {
 		return 201, map[string]any{"token": "installation", "expires_at": soon()}
 	})
 	answer("GET "+repo, func(r *http.Request) (int, any) { return 200, map[string]any{"private": !g.public[name(r)]} })
+	// Every job is a run of its own, with its place in the list as the number.
+	answer("GET "+repo+"/actions/runs", func(r *http.Request) (int, any) {
+		runs := []any{}
+		for i, j := range g.jobs {
+			if j.Repo == name(r) && j.shown() == r.FormValue("status") {
+				runs = append(runs, map[string]any{"id": i + 1})
+			}
+		}
+		return 200, map[string]any{"workflow_runs": runs}
+	})
+	answer("GET "+repo+"/actions/runs/{run}/jobs", func(r *http.Request) (int, any) {
+		j := g.jobs[number(r, "run")-1]
+		return 200, map[string]any{"jobs": []any{map[string]any{
+			"id": number(r, "run"), "name": j.Name, "status": j.shown(), "labels": []string{j.Label}, "created_at": j.Queued,
+		}}}
+	})
 	answer("POST "+repo+"/actions/runners/registration-token", func(*http.Request) (int, any) {
 		return 201, map[string]any{"token": "registration", "expires_at": soon()}
 	})

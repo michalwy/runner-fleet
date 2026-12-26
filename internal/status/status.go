@@ -15,6 +15,7 @@ type Fleet struct {
 	// Active means that this controller has a session with GitHub and knows the VMs. Without it nothing is decided: it starts,
 	// another controller works, or GitHub or the cloud does not answer.
 	Active        bool      `json:"active"`
+	DryRun        bool      `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
 	MaxVMs        int       `json:"max_vms"`
 	VMHours       float64   `json:"vm_hours_last_24h"` // since the start of the controller, and of the VMs that existed then
 	MaxVMHours    float64   `json:"max_vm_hours_per_day"`

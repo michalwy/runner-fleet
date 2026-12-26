@@ -1,15 +1,34 @@
 # runner-fleet
 
-Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several jobs per VM, scale to zero.
+Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several jobs per VM, scale to zero. For private repositories, on
+Google Cloud, without Kubernetes.
 
-**Not yet tried with real VMs.** The first version is complete and tested against a pretended GitHub and a pretended Google Cloud. It
-serves several private repositories of a personal account, which share the VMs and the limits.
+**Not yet tried with real VMs.** It is complete enough to use and tested against a pretended GitHub and a pretended Google Cloud, but
+no real job has run on it. There is no release yet: you build it yourself.
 
-- [Setting up a fleet](docs/setup.md), and what is missing
-- [Watching it](docs/watching.md): status page, metrics, MCP server
+- **Pays off for many short jobs.** A VM takes several jobs at once and stays for the next ones, so not every job waits for a VM to start.
+- **Nothing runs when nothing waits.** An idle VM goes after some minutes. Whatever the demand is, there are never more VMs at once
+  than you allow, and above the VM hours that you allow for a day no new one starts.
+- **Spot VMs with a way out.** You list machine types and zones in order, and the next one is tried when one is not to be had.
+- **Every job has a container and a Docker daemon of its own**, under [Sysbox](https://github.com/nestybox/sysbox), so `docker build`,
+  Compose and service containers work.
+- **One small program, one file of settings.** It needs no open port, no webhook and no database, and running jobs do not notice when
+  it restarts.
+
+It serves several repositories, which share the VMs and the limits. It is **not** for public repositories, where strangers could run code
+on your VMs, and it refuses them.
+
+## Start here
+
+1. [Dry run](docs/dry-run.md): follow your real jobs and see what the fleet would do, without a VM and without changing anything.
+2. [Setting up a fleet](docs/setup.md), and what is missing.
+3. [Every setting](config.example.yaml).
+
+## More
+
+- [Watching it](docs/watching.md): status page, metrics for Prometheus, MCP server for AI assistants
 - [Variants](docs/variants.md): a cheap fleet and a fast one, and a switch between them
-- [Trying settings before they cost anything](docs/simulate.md)
-- [Design](docs/design.md)
-- [Every setting](config.example.yaml)
+- [Simulator](docs/simulate.md): what other settings would have cost with your jobs of last month
+- [Design](docs/design.md): how it works and why, what was measured, and what is safe about it
 
 License: [Apache-2.0](LICENSE).

@@ -33,6 +33,8 @@ GitHub returns at most 1,000 runs for one search, so take a shorter time for a b
 
 With [variants](variants.md), `-variant fast` replays the jobs with that one. Without it the default variant counts.
 
+To follow the jobs of today instead, use the [dry run](dry-run.md).
+
 ## What it leaves out
 
 - A job takes as long as in the list, however many jobs share the VM. With more slots the real ones get slower (see the

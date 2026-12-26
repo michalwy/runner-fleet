@@ -25,6 +25,7 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 | Name | Labels | Meaning |
 |---|---|---|
 | `runner_fleet_active` | | 1 if this controller has the session with GitHub, knows the VMs and decides |
+| `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
 | `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned: `waiting`, `running`, or `missing`, whose runner is gone |
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job |
 | `runner_fleet_jobs_finished_total` | `repository`, `profile`, `result` | Jobs that ended |
