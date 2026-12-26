@@ -173,7 +173,6 @@ func TestLossAroundARestart(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := newFleet(t, nil)
-				f.world.Google.Secretive = test.secretive
 				stop := f.start()
 				broken := &pretend.Job{Name: "broken", Label: "fleet", Duration: time.Minute, Fails: true}
 				long := &pretend.Job{Name: "long", Label: "fleet", Duration: 30 * time.Minute}
@@ -182,6 +181,9 @@ func TestLossAroundARestart(t *testing.T) {
 				time.AfterFunc(5*time.Minute, f.machine(long).Preempt)
 				time.Sleep(5*time.Minute + test.stop)
 				_ = stop()
+				f.world.Google.Lock()
+				f.world.Google.Secretive = test.secretive
+				f.world.Google.Unlock()
 				time.Sleep(test.restart)
 				f.start()
 				f.check(2, 3*time.Hour)
