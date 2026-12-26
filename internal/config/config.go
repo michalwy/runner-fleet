@@ -54,11 +54,12 @@ type Limits struct {
 
 // Profile describes one kind of VM and how its jobs share it.
 type Profile struct {
-	Slots       int      `yaml:"slots"`
-	JobMemory   Size     `yaml:"job_memory"`
-	IdleTimeout Duration `yaml:"idle_timeout"`
-	MaxAge      Duration `yaml:"max_age"`
-	VMs         []VM     `yaml:"vms"`
+	Slots        int      `yaml:"slots"`
+	JobMemory    Size     `yaml:"job_memory"`
+	DockerMemory Size     `yaml:"docker_memory"` // part of JobMemory; 0: the data of Docker is on the disk
+	IdleTimeout  Duration `yaml:"idle_timeout"`
+	MaxAge       Duration `yaml:"max_age"`
+	VMs          []VM     `yaml:"vms"`
 }
 
 // VM is a candidate: one way to create a VM. The candidates of a profile are tried in order.
@@ -209,6 +210,8 @@ func (p Profile) check(k *checker, name string) {
 	k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
 	k.that(p.Slots >= 1 && p.Slots <= 32, "%s.slots: need 1 to 32", at)
 	k.that(p.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
+	k.that(p.DockerMemory == 0 || p.DockerMemory >= 256<<20 && p.DockerMemory <= p.JobMemory-256<<20,
+		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
 	k.that(p.IdleTimeout > 0, "%s.idle_timeout: need more than 0", at)
 	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
 	k.that(len(p.VMs) > 0, "%s.vms: need at least one", at)

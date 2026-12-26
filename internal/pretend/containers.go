@@ -49,7 +49,7 @@ func (c *Containers) List(context.Context) ([]string, error) {
 }
 
 // Start runs a runner.
-func (c *Containers) Start(_ context.Context, r cloud.Runner, _ int64) error {
+func (c *Containers) Start(_ context.Context, r cloud.Runner, _ cloud.JobLimits) error {
 	c.Lock()
 	defer c.Unlock()
 	if c.all[r.Name] != nil {

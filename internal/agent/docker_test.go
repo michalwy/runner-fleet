@@ -41,7 +41,7 @@ func TestDockerContainer(t *testing.T) {
 	d := needDocker(t)
 	const name = "runner-fleet-test-life"
 	script := `trap 'echo bye; exit 3' INT; echo "2026-12-01 12:00:00Z: Running job: test"; while :; do sleep 0.1; done`
-	if err := d.Start(t.Context(), cloud.Runner{Name: name, Config: script}, 64<<20); err != nil {
+	if err := d.Start(t.Context(), cloud.Runner{Name: name, Config: script}, cloud.JobLimits{Memory: 64 << 20}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Remove(context.Background(), name) })

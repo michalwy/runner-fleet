@@ -40,7 +40,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	f := &fleet{
 		t: t, world: pretend.NewWorld(t, trouble), log: slog.New(slog.DiscardHandler),
 		settings: controller.Settings{
-			Fleet: "example", Profile: "fleet", JobMemory: 6 << 30,
+			Fleet: "example", Profile: "fleet", Limits: cloud.JobLimits{Memory: 6 << 30},
 			Policy: policy.Settings{Slots: 2, MaxVMs: 4, MaxVMHours: 100, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour},
 			Machines: []cloud.Machine{
 				{Type: "n4d-standard-4", Zone: "europe-west1-b", Spot: true, DiskType: "hyperdisk-balanced"},

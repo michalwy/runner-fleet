@@ -93,13 +93,18 @@ func (d *Docker) List(ctx context.Context) ([]string, error) {
 }
 
 // Start runs the job image with the configuration of one runner.
-func (d *Docker) Start(ctx context.Context, r cloud.Runner, memory int64) error {
-	limit := strconv.FormatInt(memory, 10)
+func (d *Docker) Start(ctx context.Context, r cloud.Runner, limits cloud.JobLimits) error {
+	memory := strconv.FormatInt(limits.Memory, 10)
 	// The configuration is a secret. In the environment of the docker command no other user of the VM can see it.
-	_, err := run(ctx, []string{"ACTIONS_RUNNER_INPUT_JITCONFIG=" + r.Config}, "docker", "run", "--detach",
+	args := []string{"run", "--detach",
 		"--name", r.Name, "--hostname", r.Name, "--label", runnerLabel, "--runtime", d.Runtime, "--network", d.Network,
-		"--memory", limit, "--memory-swap", limit, "--log-opt", "max-size=10m",
-		"--env", "ACTIONS_RUNNER_INPUT_JITCONFIG", d.Image)
+		"--memory", memory, "--memory-swap", memory, "--log-opt", "max-size=10m",
+		"--env", "ACTIONS_RUNNER_INPUT_JITCONFIG"}
+	if limits.DockerMemory > 0 {
+		// What is written there counts for the memory of the container. By default Docker lets nothing run from such a place.
+		args = append(args, "--tmpfs", "/var/lib/docker:exec,suid,dev,mode=710,size="+strconv.FormatInt(limits.DockerMemory, 10))
+	}
+	_, err := run(ctx, []string{"ACTIONS_RUNNER_INPUT_JITCONFIG=" + r.Config}, "docker", append(args, d.Image)...)
 	return err
 }
 
