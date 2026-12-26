@@ -2,7 +2,12 @@
 
 Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several jobs per VM, scale to zero.
 
-**Not usable yet.** The first version is being built. The design is in [`docs/design.md`](docs/design.md), the configuration in
-[`config.example.yaml`](config.example.yaml).
+**Not yet tried with real VMs.** The first version is complete and tested against a pretended GitHub and a pretended Google Cloud. It
+serves one private repository.
+
+- [Setting up a fleet](docs/setup.md), and what is missing
+- [Trying settings before they cost anything](docs/simulate.md)
+- [Design](docs/design.md)
+- [Every setting](config.example.yaml)
 
 License: [Apache-2.0](LICENSE).

@@ -1,6 +1,6 @@
 # runner-fleet: design
 
-Status: **draft**. Milestone 1 is being built. Milestone 0 tried the assumptions with a real repository and a real VM; section 10
+Status: **draft**. Milestone 1 is built, but has not run on a real VM. Milestone 0 tried the assumptions with a real repository and a real VM; section 10
 has the measurements. A point marked *to verify* is still an assumption.
 
 ## 1. What it is
@@ -167,7 +167,8 @@ something halfway. Such jobs belong in a profile without Spot.
 - A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
 - Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us: `max_age` and
   6 hours, which is how long a job may take by GitHub's default.
-- An agent without a job and without a sign of the controller for 30 minutes shuts its VM down.
+- An agent without a job and without a sign of the controller for 30 minutes shuts its VM down. The cloud keeps a VM that shut itself
+  down, with its disk, until the next controller deletes it.
 
 ## 5. Configuration
 
@@ -362,6 +363,8 @@ Each one ends with something that can be shown.
 
 1. Does the scale set client stay stable enough? It worked without a problem in the trial, so milestone 1 starts with it and
    keeps the REST fallback as an idea.
-2. Does Sysbox run everything that real workflows do, on the newest Ubuntu it supports?
-3. How does somebody else get the VM image: a build script for their own project (planned), or a public image?
+2. Does Sysbox run everything that real workflows do? CI installs the VM image's software on Ubuntu 24.04 and runs a container inside
+   of a job container, but no real workflow.
+3. How does somebody else get the VM image? For now with a build script for their own project (`images/vm/build.sh`). A public image
+   would be easier for them.
 4. How does the controller still know which jobs were lost when it restarts before it repeated them? It has no database (section 4).
