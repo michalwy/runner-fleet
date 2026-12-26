@@ -20,8 +20,8 @@ func (f *fleet) variants(chosen func() (variant string, known bool)) {
 	})
 	own := f.settings.Profiles["fleet"]
 	f.settings.Profiles["fleet"] = controller.Profile{"cheap": own[""], "fast": {
-		Limits:   cloud.JobLimits{Memory: 24 << 30},
-		Machines: []cloud.Machine{{Type: "c4d-standard-8", Zone: "europe-west1-c", DiskType: "hyperdisk-balanced"}},
+		Limits:     cloud.JobLimits{Memory: 24 << 30},
+		Candidates: []controller.Candidate{{Tier: 1, Machine: cloud.Machine{Type: "c4d-standard-8", Zone: "europe-west1-c", DiskType: "hyperdisk-balanced"}}},
 	}}
 	f.settings.Choices = func() (map[string]policy.Choice, bool) {
 		variant, known := chosen()

@@ -26,7 +26,6 @@ var functions = template.FuncMap{
 	"clock":    func(t time.Time) string { return t.UTC().Format("15:04:05 UTC") },
 	"hours":    func(h float64) string { return fmt.Sprintf("%.1f", h) },
 	"day":      func(t time.Time) string { return t.UTC().Format("Mon 2 Jan, 15:04 UTC") },
-	"inc":      func(i int) int { return i + 1 },
 	"span":     span,
 	"plain":    strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace, // a duration within a text
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },

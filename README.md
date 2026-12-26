@@ -10,6 +10,7 @@ only been tested against a pretended GitHub and a pretended Google Cloud. There 
 - **Nothing runs when nothing waits.** An idle VM goes after some minutes. Whatever the demand is, there are never more VMs at once
   than you allow, and above the VM hours that you allow for a day no new one starts.
 - **Spot VMs with a way out.** You list machine types and zones in order, and the next one is tried when one is not to be had.
+  Similar ones can share a place in the order, and each new VM is one of them at random.
 - **A job that is lost with a Spot VM starts again**, and a job that failed by itself does not.
 - **Every job has a container and a Docker daemon of its own**, under [Sysbox](https://github.com/nestybox/sysbox), so `docker build`,
   Compose and service containers work. It finds some tools that jobs expect from GitHub's own machines, such as `gh` and Node.js.

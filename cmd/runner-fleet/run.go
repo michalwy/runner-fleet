@@ -130,8 +130,10 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		settings.Profiles[name], settings.MaxRetries[name] = controller.Profile{}, *p.MaxRetries
 		for variant, v := range p.All() {
 			own := controller.Variant{Limits: cloud.JobLimits{Memory: int64(v.JobMemory), DockerMemory: int64(v.DockerMemory)}}
-			for _, m := range v.VMs {
-				own.Machines = append(own.Machines, cloud.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType})
+			for tier, m := range v.Candidates() {
+				own.Candidates = append(own.Candidates, controller.Candidate{
+					Tier: tier, Machine: cloud.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot, DiskType: m.DiskType},
+				})
 				zones = append(zones, m.Zone)
 			}
 			settings.Profiles[name][variant] = own

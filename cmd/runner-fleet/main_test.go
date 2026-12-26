@@ -108,7 +108,7 @@ func TestChosenVariant(t *testing.T) {
 	c.Status = nil
 	p := c.Profiles["fleet"]
 	fast := p.Variant
-	fast.VMs = fast.VMs[2:]
+	fast.VMs = fast.VMs[1:]
 	p.Variants, p.DefaultVariant, p.Variant = map[string]config.Variant{"cheap": p.Variant, "fast": fast}, "cheap", config.Variant{}
 	c.Profiles["fleet"] = p
 	place := choices.File{Path: filepath.Join(t.TempDir(), "choices")}

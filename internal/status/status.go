@@ -170,6 +170,11 @@ type Variant struct {
 	VMHours      float64     `json:"vm_hours_last_24h"`
 }
 
+// Draws tells whether there is a tier with several candidates, of which one is drawn.
+func (v Variant) Draws() bool {
+	return len(v.Candidates) > 0 && v.Candidates[len(v.Candidates)-1].Tier < len(v.Candidates)
+}
+
 // Forever tells whether jobs wait for a slot without a limit.
 func (p Profile) Forever() bool { return p.WaitForSlot == policy.Forever }
 
@@ -186,6 +191,8 @@ func (p Profile) Now() Variant {
 // Candidate is one way to create a VM.
 type Candidate struct {
 	Machine
+	// Tier is its place in the order, from 1 on. For a new VM one of those with the same number is drawn.
+	Tier int `json:"tier"`
 	// AloneUntil is when it may be tried again after a failure.
 	AloneUntil time.Time `json:"left_alone_until,omitzero"`
 	Reason     string    `json:"left_alone_because,omitempty"`

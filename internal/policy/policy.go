@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"time"
 )
@@ -84,8 +85,10 @@ type State struct {
 	VMHours float64
 	// AssumedHours stand for a part of these 24 hours of which nobody knows which VMs existed. They count for the limit too.
 	AssumedHours float64
-	// Candidates of all profiles. Those of one variant are tried in this order.
+	// Candidates of all profiles. Those of one variant are tried in this order, tier by tier.
 	Candidates []Candidate
+	// Seed decides which candidate of a tier is drawn. The same state with the same seed gives the same decision.
+	Seed uint64
 	// Choices of variants, by profile. If they are not known, the default is active, but no VM goes because of its variant.
 	Choices        map[string]Choice
 	ChoicesUnknown bool
@@ -144,6 +147,7 @@ type CandidateID struct {
 // Candidate is one way to create a VM.
 type Candidate struct {
 	ID      CandidateID
+	Tier    int       // one of the same tier is drawn at random; the next tier comes only when none of this one can be tried
 	Spot    bool      // the cloud can take it back
 	Blocked time.Time // until then it must be left alone
 }
@@ -217,6 +221,7 @@ type Start struct {
 type Create struct {
 	Candidate CandidateID
 	Reason    string
+	Choice    string // why this candidate
 }
 
 // Delete a VM.
@@ -259,6 +264,7 @@ type plan struct {
 	Decision
 	settings   Settings
 	now        State
+	random     *rand.Rand
 	active     map[string]string // variant of each profile
 	slots      map[string]int    // of a new VM of each profile
 	demands    []demand
@@ -278,7 +284,7 @@ type plan struct {
 
 func newPlan(s Settings, now State) *plan {
 	p := &plan{
-		settings: s, now: now, demands: demands(now), underLimit: now.VMHours+now.AssumedHours < s.MaxVMHours,
+		settings: s, now: now, random: rand.New(rand.NewPCG(now.Seed, 0)), demands: demands(now), underLimit: now.VMHours+now.AssumedHours < s.MaxVMHours,
 		failed: map[CandidateID]bool{}, coming: map[string]int{}, count: map[string]int{}, started: map[string]int{}, claimed: map[string]string{},
 		stopped: map[string]bool{}, unserved: map[string]bool{}, turns: make([]int, len(now.Queues)),
 		active: map[string]string{}, slots: map[string]int{},
@@ -393,8 +399,8 @@ func (p *plan) serve(q int, missing []int) bool {
 	if p.takeBack(q) {
 		return true
 	}
-	candidate := p.candidate(p.now.Queues[q])
-	if !p.underLimit || candidate < 0 {
+	candidates := p.candidates(p.now.Queues[q])
+	if !p.underLimit || len(candidates) == 0 {
 		return false
 	}
 	if p.atSoftLimit() && p.waited(q) < p.settings.SoftMaxWait {
@@ -407,7 +413,8 @@ func (p *plan) serve(q int, missing []int) bool {
 	}
 	switch {
 	case len(p.now.VMs)+len(p.Create) < p.settings.MaxVMs:
-		p.Create = append(p.Create, Create{p.now.Candidates[candidate].ID, p.reason(q)})
+		drawn := candidates[p.random.IntN(len(candidates))]
+		p.Create = append(p.Create, Create{drawn.ID, p.reason(q), p.choice(drawn, len(candidates))})
 	case p.room > 0:
 		p.room-- // a VM is going; the new one comes when it is gone
 	case !p.claim(q, missing):
@@ -444,21 +451,39 @@ func (p *plan) holds(q int, missing []int) bool {
 		}))
 }
 
-// candidate finds the first one that can be tried, or -1.
-func (p *plan) candidate(q Queue) int {
-	first := -1
-	for i, c := range p.now.Candidates {
+// candidates returns those of which one is drawn for a new VM: all of the first tier that has any that can be tried. A queue that asks for
+// ordinary VMs gets the first tier that has one, if there is any, and only the ordinary ones of it.
+func (p *plan) candidates(q Queue) []Candidate {
+	var all, ordinary []Candidate
+	for _, c := range p.now.Candidates {
 		if c.ID.Profile != q.Profile || c.ID.Variant != p.active[q.Profile] || p.now.Now.Before(c.Blocked) || p.failed[c.ID] {
 			continue
 		}
-		if !q.Ordinary || !c.Spot {
-			return i
+		if len(all) == 0 || c.Tier == all[0].Tier {
+			all = append(all, c)
 		}
-		if first < 0 {
-			first = i // better than none
+		if !c.Spot && (len(ordinary) == 0 || c.Tier == ordinary[0].Tier) {
+			ordinary = append(ordinary, c)
 		}
 	}
-	return first
+	if q.Ordinary && len(ordinary) > 0 {
+		return ordinary
+	}
+	return all
+}
+
+// choice says for the log how a candidate was found.
+func (p *plan) choice(drawn Candidate, from int) string {
+	tier := 0
+	for _, c := range p.now.Candidates {
+		if c.ID.Profile == drawn.ID.Profile && c.ID.Variant == drawn.ID.Variant && c.Tier == drawn.Tier {
+			tier++
+		}
+	}
+	if tier == 1 {
+		return fmt.Sprintf("the only one of tier %d", drawn.Tier)
+	}
+	return fmt.Sprintf("drawn from %d of the %d in tier %d", from, tier, drawn.Tier)
 }
 
 func (p *plan) reason(q int) string {
