@@ -41,4 +41,8 @@ jobs:
         with:
           persist-credentials: false
       - run: git ls-files '*.sh' | xargs shellcheck
-      - run: docker build images/job
+      - run: docker build --file images/controller/Dockerfile --tag controller .
+      - run: docker run --rm --volume "$PWD/config.example.yaml:/config.yaml:ro" controller check -config /config.yaml
+      # The CI machine becomes a VM of the fleet, but its agent is not started.
+      - run: sudo images/vm/install.sh
+      - run: sudo images/vm/test.sh

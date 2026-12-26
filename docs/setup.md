@@ -1,0 +1,96 @@
+# Setting up a fleet
+
+**Not yet tried with real VMs.** Until now it has only run against a pretended GitHub and a pretended Google Cloud.
+Read [what is missing](#what-is-missing) first.
+
+You need a **private** repository, a Google Cloud project, and a place where one small container runs all the time. That place
+needs no open port.
+
+## 1. Google Cloud
+
+Take a project for this alone: the controller may delete VMs in it.
+
+- A custom network with one subnet, in the region of your VMs. **Create no firewall rule that allows incoming connections.** The VMs
+  have public addresses, because they reach the internet through them.
+- A service account for the controller, with a custom role of these permissions:
+
+  ```
+  compute.instances.create          compute.instances.setMetadata         compute.disks.create
+  compute.instances.delete          compute.instances.setLabels           compute.disks.setLabels
+  compute.instances.get             compute.instances.getGuestAttributes  compute.images.useReadOnly
+  compute.instances.list            compute.subnetworks.use               compute.zoneOperations.get
+                                    compute.subnetworks.useExternalIp
+  ```
+
+  The VMs themselves have no service account.
+- A quota that fits `max_vms`, and a budget alert. The limits of runner-fleet do not replace it.
+
+## 2. VM image
+
+`images/vm/build.sh <project> <zone> <subnet>` builds the image `runner-fleet` in your project, with your own `gcloud` account. It
+creates one VM for some minutes, which costs some cents. The storage of the image costs a little every month.
+
+Build it again now and then: a VM installs no updates by itself, and GitHub refuses runners that are too old.
+
+If your jobs need more than GitHub's plain runner image, add it to `images/job/Dockerfile` in a fork, and set
+`RUNNER_FLEET_REPOSITORY` for `build.sh`.
+
+## 3. GitHub App
+
+Create a GitHub App without a webhook and install it **only for the repository of the fleet**. Repository permissions:
+
+- *Administration: read and write*, to register runners. It is a powerful permission, so keep the key away from the job VMs.
+- *Metadata: read*.
+
+Save a private key as a file for the controller.
+
+## 4. Controller
+
+Copy [`config.example.yaml`](../config.example.yaml) and change it. Then:
+
+```bash
+docker build --file images/controller/Dockerfile --tag runner-fleet .
+docker run --rm --volume "$PWD/runner-fleet.yaml:/etc/runner-fleet/runner-fleet.yaml:ro" runner-fleet \
+  check -config /etc/runner-fleet/runner-fleet.yaml
+docker run --detach --name runner-fleet --restart always \
+  --volume "$PWD/runner-fleet.yaml:/etc/runner-fleet/runner-fleet.yaml:ro" \
+  --volume "$PWD/github-app.pem:/run/secrets/github-app.pem:ro" \
+  --volume "$PWD/google.json:/run/secrets/google.json:ro" --env GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/google.json \
+  runner-fleet
+```
+
+The user of the container (65532) must be able to read the files. Where the container runs at Google, leave out `google.json` and give
+the machine the service account.
+
+- **It must start again when it ends**, as `--restart always` does. It ends with an error when something is wrong at the start or when
+  another controller took over.
+- Stop it with SIGTERM. Running jobs go on, and the next controller takes over.
+- Only one controller for each fleet. A second one waits.
+
+## 5. Workflows
+
+```yaml
+jobs:
+  test:
+    runs-on: fleet    # the name of the profile
+```
+
+With `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}` a variable of the repository switches between the fleet and GitHub's runners.
+
+## Watching it
+
+The log has one JSON line for each decision, with its reason. `delete VM` must follow every `create VM`. To be sure, look at the
+cloud itself:
+
+```bash
+gcloud compute instances list --filter labels.runner-fleet=example
+```
+
+To remove a fleet, stop the controller and delete these VMs. Without the controller, a VM that has no job shuts itself down after 30
+minutes, but **its disk stays and costs money** until a controller or you delete it.
+
+## What is missing
+
+- Jobs that are lost with a Spot VM are not repeated yet. Repeat them by hand, or set `spot: false`.
+- No test proves yet that a job cannot reach the VM, other jobs and the metadata server. Use the fleet only for code that you trust.
+- One repository with one profile.
