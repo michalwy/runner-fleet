@@ -21,8 +21,10 @@ type Fleet struct {
 	// AssumedHours count for the limit too. They stand for a time of which nobody knows which VMs existed.
 	AssumedHours float64 `json:"vm_hours_assumed,omitempty"`
 	// HoursProblem says why VMHours may lack some, or nothing if they are complete.
-	HoursProblem  string    `json:"vm_hours_incomplete_because,omitempty"`
-	MaxVMHours    float64   `json:"max_vm_hours_per_day"`
+	HoursProblem string  `json:"vm_hours_incomplete_because,omitempty"`
+	MaxVMHours   float64 `json:"max_vm_hours_per_day"`
+	// NoVariant is the part of VMHours that is in no variant, because nobody knows of which variant the VMs were.
+	NoVariant     float64   `json:"vm_hours_of_unknown_variant,omitempty"`
 	CloudAnswered time.Time `json:"cloud_answered,omitzero"` // the last list of the VMs
 	Queues        []Queue   `json:"queues"`
 	Profiles      []Profile `json:"profiles"`

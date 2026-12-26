@@ -72,6 +72,8 @@ status:
     selector: job="runner-fleet"    # labels of this fleet; needed if Prometheus knows more than one
 ```
 
+- It also tells how many VMs of each variant there were, so the VM hours of the variants survive a restart. Without it, the hours of VMs that
+  were gone before the start are only in the total, and the page says how many these are.
 - The controller asks at its start and every 10 minutes, with `GET /api/v1/query_range` only and without a password.
 - Nothing waits for Prometheus. While it does not answer, the log says so and the charts show what is in memory.
 - It should collect at least once a minute. What it did not collect stays a gap.
@@ -105,7 +107,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_vm_hours`, `runner_fleet_vm_hours_limit` | | VM hours of the last 24 hours, and `max_vm_hours_per_day` |
 | `runner_fleet_vm_hours_assumed` | | Hours that count for the limit too, for a time before the start of which nothing is known. 0 if the VM hours are complete |
 | `runner_fleet_variant_active` | `profile`, `variant` | 1 if new VMs are of this [variant](variants.md) |
-| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours, without VMs that were deleted before the start |
+| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours. VMs that were deleted before the start are in it only if [Prometheus is read](#the-last-24-hours) |
 | `runner_fleet_slots` | `profile`, `state` | Slots of the VMs that are ready: `busy` or `free` |
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
 | `runner_fleet_cloud_answered_timestamp_seconds` | | When the cloud last listed the VMs. It is asked every 30 seconds, and every 10 while a VM is being deleted |

@@ -35,6 +35,8 @@ func TestHistory(t *testing.T) {
 		}
 		answer := nothing
 		switch {
+		case strings.Contains(q, "by (profile, variant)"):
+			answer = strings.Replace(matrix(noon, 1.5), `"metric":{}`, `"metric":{"profile":"fleet","variant":"fast"}`, 1)
 		case strings.Contains(q, "runner_fleet_vms{"):
 			answer = matrix(noon.Add(-20*time.Minute), 3, noon, 5)
 		case strings.Contains(q, "waiting"):
@@ -45,13 +47,16 @@ func TestHistory(t *testing.T) {
 		fmt.Fprint(w, answer)
 	}))
 	defer s.Close()
-	got, err := Server{s.URL + "/prefix/", `job="fleet"`, s.Client()}.History(t.Context(), noon.Add(30*time.Second))
+	got, parts, err := Server{s.URL + "/prefix/", `job="fleet"`, s.Client()}.History(t.Context(), noon.Add(30*time.Second))
 	want := []status.Point{
 		{Start: noon.Add(-21 * time.Minute), VMs: 3},
 		{Start: noon.Add(-time.Minute), VMs: 5, Waiting: 2, VMHours: 1.5},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v", got, err)
+	}
+	if want := []status.Share{{Start: noon.Add(-time.Minute), Profile: "fleet", Variant: "fast", VMs: 1.5}}; !reflect.DeepEqual(parts, want) {
+		t.Errorf("variants: %+v", parts)
 	}
 }
 
@@ -70,12 +75,12 @@ func TestErrors(t *testing.T) {
 		{200, "<html>a page to sign in</html>", "not JSON"},
 	} {
 		code, answer = test.code, test.answer
-		if _, err := (Server{s.URL, "", s.Client()}).History(t.Context(), noon); err == nil || !strings.Contains(err.Error(), test.want) {
+		if _, _, err := (Server{s.URL, "", s.Client()}).History(t.Context(), noon); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: %v", test.answer, err)
 		}
 	}
 	s.Close()
-	if _, err := (Server{s.URL, "", s.Client()}).History(t.Context(), noon); err == nil || strings.Contains(err.Error(), "query=") {
+	if _, _, err := (Server{s.URL, "", s.Client()}).History(t.Context(), noon); err == nil || strings.Contains(err.Error(), "query=") {
 		t.Errorf("no server: %v", err)
 	}
 }
@@ -101,7 +106,7 @@ func TestFollow(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		go func() {
 			defer close(done)
-			Server{"http://prometheus", "", client}.Follow(ctx, func([]status.Point) { added = append(added, time.Since(begin)) },
+			Server{"http://prometheus", "", client}.Follow(ctx, func([]status.Point, []status.Share) { added = append(added, time.Since(begin)) },
 				func(err error) { reports = append(reports, err) })
 		}()
 		time.Sleep(20 * time.Minute)

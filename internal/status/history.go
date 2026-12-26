@@ -31,6 +31,13 @@ func (p *Point) Join(o Point) {
 	p.VMHours = max(p.VMHours, o.VMHours)
 }
 
+// Share is how many VMs of a variant there were on average within one step.
+type Share struct {
+	Start            time.Time
+	Profile, Variant string
+	VMs              float64
+}
+
 // Start is a job that got a runner.
 type Start struct {
 	At     time.Time

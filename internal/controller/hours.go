@@ -10,6 +10,7 @@ import (
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 const (
@@ -143,6 +144,54 @@ func (c *Controller) pastProblem(now time.Time) string {
 	default:
 		return "The cloud does not remember which VMs existed before " + at + "."
 	}
+}
+
+// kind is a variant of a profile.
+type kind struct{ profile, variant string }
+
+// rounding is which part of the VM hours without a variant is not worth a word: what others remember is a sample.
+const rounding = 0.05
+
+// hoursOf returns the VM hours of each variant in the last 24 hours, and those of which the variant is not known. The cloud's past does not
+// name the variant. If somebody else remembers how many VMs of each there were, these hours are divided like that. The lock must be held.
+func (c *Controller) hoursOf(now time.Time) (hours map[kind]float64, unknown float64) {
+	hours, before := map[kind]float64{}, map[kind]float64{} // before is what of it was before the start
+	for _, s := range c.spans {
+		k, one := kind{s.Profile, s.Variant}, *s
+		if s.Profile == "" {
+			unknown += policy.Hours([]policy.Span{one}, now)
+			continue
+		}
+		hours[k] += policy.Hours([]policy.Span{one}, now)
+		if one.Until.IsZero() || one.Until.After(c.past.start) {
+			one.Until = c.past.start
+		}
+		before[k] += policy.Hours([]policy.Span{one}, now)
+	}
+	if unknown == 0 {
+		return hours, 0
+	}
+	remembered, sum := map[kind]float64{}, 0.0
+	for _, s := range c.shares {
+		if !s.Start.Before(now.Add(-day)) && !s.Start.Add(status.Step).After(c.past.start) {
+			remembered[kind{s.Profile, s.Variant}] += s.VMs * status.Step.Hours()
+		}
+	}
+	for k := range remembered {
+		remembered[k] = max(0, remembered[k]-before[k])
+		sum += remembered[k]
+	}
+	if sum == 0 {
+		return hours, unknown
+	}
+	part := min(1, unknown/sum) // the cloud knows it better
+	for k, more := range remembered {
+		hours[k] += more * part
+	}
+	if rest := unknown - sum*part; rest > rounding*unknown {
+		return hours, rest
+	}
+	return hours, 0
 }
 
 // replace forgets what the cloud's past says about a VM that is in its list all the same. The lock must be held.

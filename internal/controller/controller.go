@@ -136,6 +136,7 @@ type Controller struct {
 	past          past
 	blocks        map[policy.CandidateID]*block
 	history       status.History
+	shares        []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs          status.Jobs
 	waits         map[string]wait      // of jobs that got a runner, by its name
 	begun         map[string]*begun    // runners whose job waited nobody knows how long yet

@@ -2,12 +2,15 @@ package controller_test
 
 import (
 	"math"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // used adds up the real VM hours of the last 24 hours.
@@ -58,6 +61,91 @@ func TestHoursAfterRestart(t *testing.T) {
 			t.Errorf("%d VMs above the limit after the second restart", n)
 		}
 		f.succeeded(f.check(6, 24*time.Hour))
+	})
+}
+
+// TestVariantAfterRestart has VMs of two variants that are gone when the next controller starts.
+func TestVariantAfterRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		var active atomic.Value
+		active.Store("cheap")
+		f.variants(func() (string, bool) { return active.Load().(string), true })
+		stop := f.start()
+		var shares []status.Share
+		work := func(d time.Duration) {
+			for range int(d / time.Minute) {
+				time.Sleep(time.Minute)
+				for _, v := range f.status().VMs {
+					shares = append(shares, status.Share{Start: time.Now().Add(-time.Minute), Profile: v.Profile, Variant: v.Variant, VMs: 1})
+				}
+			}
+		}
+		f.queue(2, time.Hour)
+		work(2 * time.Hour)
+		active.Store("fast")
+		f.queue(1, 3*time.Hour)
+		work(4 * time.Hour)
+		both := func() (cheap, fast, neither, all float64) {
+			s := f.status()
+			return s.Profiles[0].Variants[0].VMHours, s.Profiles[0].Variants[1].VMHours, s.NoVariant, s.VMHours
+		}
+		cheap, fast, neither, all := both()
+		if len(f.world.Google.VMs()) > 0 || cheap < 1 || fast < 3 || neither != 0 || math.Abs(cheap+fast-all) > 0.01 {
+			t.Fatalf("before the restart: %.2f, %.2f and %.2f of %.2f", cheap, fast, neither, all)
+		}
+
+		_ = stop()
+		f.start()
+		time.Sleep(time.Minute)
+		if c, q, n, a := both(); c != 0 || q != 0 || n != a || math.Abs(a-all) > 0.05 {
+			t.Errorf("nobody knows the variants: %.2f, %.2f and %.2f of %.2f", c, q, n, a)
+		}
+		f.remember(shares)
+		if c, q, n, a := both(); math.Abs(c-cheap) > 0.1 || math.Abs(q-fast) > 0.1 || n != 0 || c+q > a+0.001 {
+			t.Errorf("all is remembered: %.2f, %.2f and %.2f of %.2f", c, q, n, a)
+		}
+		f.remember(slices.DeleteFunc(slices.Clone(shares), func(s status.Share) bool { return s.Variant == "fast" }))
+		if c, q, n, a := both(); math.Abs(c-cheap) > 0.1 || q != 0 || math.Abs(c+n-a) > 0.001 {
+			t.Errorf("a part is remembered: %.2f, %.2f and %.2f of %.2f", c, q, n, a)
+		}
+
+		// A VM that this controller knows counts once.
+		f.remember(shares)
+		f.queue(1, time.Hour)
+		time.Sleep(2 * time.Hour)
+		if c, q, _, a := both(); math.Abs(c-cheap) > 0.1 || q < fast+0.9 || math.Abs(c+q-a) > 0.1 {
+			t.Errorf("one more VM: %.2f and %.2f of %.2f", c, q, a)
+		}
+		time.Sleep(26 * time.Hour)
+		if c, q, n, a := both(); c != 0 || q != 0 || n != 0 || a != 0 {
+			t.Errorf("a day later: %.2f, %.2f and %.2f of %.2f", c, q, n, a)
+		}
+	})
+}
+
+// TestVariantOfLivingVM has a VM that lives through a restart, so both the controller and somebody else know its hours.
+func TestVariantOfLivingVM(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.variants(func() (string, bool) { return "cheap", true })
+		stop := f.start()
+		f.queue(1, 10*time.Minute)
+		time.Sleep(time.Hour)
+		f.queue(1, 5*time.Hour)
+		time.Sleep(2 * time.Hour)
+		var shares []status.Share
+		for i := range 180 {
+			shares = append(shares, status.Share{Start: time.Now().Add(-time.Duration(i+1) * time.Minute), Profile: "fleet", Variant: "cheap", VMs: 1})
+		}
+		_ = stop()
+		f.start()
+		time.Sleep(time.Hour)
+		f.remember(shares) // too much, but the total is known better
+		s := f.status()
+		if v := s.Profiles[0].Variants[0]; len(s.VMs) != 1 || s.VMHours < 3 || math.Abs(v.VMHours-s.VMHours) > 0.001 || s.NoVariant != 0 {
+			t.Errorf("%.2f hours and %.2f without a variant, of %.2f", v.VMHours, s.NoVariant, s.VMHours)
+		}
 	})
 }
 

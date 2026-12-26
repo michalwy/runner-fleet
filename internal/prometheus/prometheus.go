@@ -45,36 +45,57 @@ var questions = []question{
 	{peak("runner_fleet_vm_hours"), func(p *status.Point, v float64) { p.VMHours = v }},
 }
 
+// shares is how many VMs of each variant there were on average in a step.
+const shares = "avg_over_time(max by (profile, variant) (sum by (instance, profile, variant) (runner_fleet_vms{%s}))[1m:30s]) > 0"
+
 // askEvery is how often Follow asks.
 const askEvery = 10 * time.Minute
 
 func whole(v float64) int { return int(math.Round(v)) }
 
-// History returns the last 24 hours, without the step that goes on now.
-func (s Server) History(ctx context.Context, now time.Time) ([]status.Point, error) {
+// History returns the last 24 hours, without the step that goes on now: the numbers of the charts, and the VMs of each variant.
+func (s Server) History(ctx context.Context, now time.Time) ([]status.Point, []status.Share, error) {
 	end := now.UTC().Truncate(status.Step)
+	begin := end.Add(status.Step - status.Remembered)
 	points := map[time.Time]*status.Point{}
 	for _, q := range questions {
-		values, err := s.ask(ctx, fmt.Sprintf(q.query, s.Selector), end.Add(status.Step-status.Remembered), end)
+		found, err := s.ask(ctx, fmt.Sprintf(q.query, s.Selector), begin, end)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		for at, v := range values {
-			start := at.Add(-status.Step)
-			if points[start] == nil {
-				points[start] = &status.Point{Start: start}
+		for _, one := range found { // at most
+			for at, v := range one.values {
+				start := at.Add(-status.Step)
+				if points[start] == nil {
+					points[start] = &status.Point{Start: start}
+				}
+				q.put(points[start], v)
 			}
-			q.put(points[start], v)
 		}
 	}
 	var all []status.Point
 	for _, start := range slices.SortedFunc(maps.Keys(points), time.Time.Compare) {
 		all = append(all, *points[start])
 	}
-	return all, nil
+	found, err := s.ask(ctx, fmt.Sprintf(shares, s.Selector), begin, end)
+	if err != nil {
+		return nil, nil, err
+	}
+	var parts []status.Share
+	for _, one := range found {
+		for at, v := range one.values {
+			parts = append(parts, status.Share{Start: at.Add(-status.Step), Profile: one.labels["profile"], Variant: one.labels["variant"], VMs: v})
+		}
+	}
+	return all, parts, nil
 }
 
-func (s Server) ask(ctx context.Context, query string, start, end time.Time) (map[time.Time]float64, error) {
+type series struct {
+	labels map[string]string
+	values map[time.Time]float64
+}
+
+func (s Server) ask(ctx context.Context, query string, start, end time.Time) ([]series, error) {
 	form := url.Values{
 		"query": {query}, "start": {strconv.FormatInt(start.Unix(), 10)}, "end": {strconv.FormatInt(end.Unix(), 10)},
 		"step": {strconv.Itoa(int(status.Step.Seconds()))},
@@ -97,7 +118,8 @@ func (s Server) ask(ctx context.Context, query string, start, end time.Time) (ma
 		Error  string `json:"error"`
 		Data   struct {
 			Result []struct {
-				Values [][2]any `json:"values"` // seconds, and the number as text
+				Metric map[string]string `json:"metric"`
+				Values [][2]any          `json:"values"` // seconds, and the number as text
 			} `json:"result"`
 		} `json:"data"`
 	}
@@ -107,26 +129,28 @@ func (s Server) ask(ctx context.Context, query string, start, end time.Time) (ma
 	if reply.Status != "success" {
 		return nil, fmt.Errorf("prometheus: status %d: %s", resp.StatusCode, reply.Error)
 	}
-	values := map[time.Time]float64{}
-	for _, series := range reply.Data.Result { // each query gives one at most
-		for _, pair := range series.Values {
+	var all []series
+	for _, result := range reply.Data.Result {
+		values := map[time.Time]float64{}
+		for _, pair := range result.Values {
 			at, _ := pair[0].(float64)
 			text, _ := pair[1].(string)
 			if v, err := strconv.ParseFloat(text, 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 				values[time.Unix(int64(at), 0).UTC()] = v
 			}
 		}
+		all = append(all, series{result.Metric, values})
 	}
-	return values, nil
+	return all, nil
 }
 
 // Follow gives the history to add, now and every 10 minutes, until the context ends. While Prometheus does not answer it asks every
 // minute, and nobody waits for it. It reports the first of several failures, and nil when Prometheus answers again.
-func (s Server) Follow(ctx context.Context, add func([]status.Point), report func(error)) {
+func (s Server) Follow(ctx context.Context, add func([]status.Point, []status.Share), report func(error)) {
 	for works := true; ; {
 		pause := askEvery
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
-		points, err := s.History(call, time.Now())
+		points, parts, err := s.History(call, time.Now())
 		cancel()
 		switch {
 		case ctx.Err() != nil:
@@ -141,7 +165,7 @@ func (s Server) Follow(ctx context.Context, add func([]status.Point), report fun
 				report(nil)
 			}
 			works = true
-			add(points)
+			add(points, parts)
 		}
 		select {
 		case <-ctx.Done():
