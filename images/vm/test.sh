@@ -20,6 +20,29 @@ done
 docker exec "$name" docker run --rm docker.io/library/busybox:1.38 echo "Docker works in the job" ||
   { docker exec "$name" tail -n 40 /var/log/dockerd.log; exit 1; }
 
+# Compose, as the user of the runner: one service waits for the health of another and finds it by name.
+docker exec --interactive --user runner "$name" docker compose --project-name test --file - up --wait --quiet-pull << 'END'
+services:
+  web:
+    image: docker.io/library/busybox:1.38
+    command: sh -c 'mkdir /www && echo "the service answers" > /www/index.html && exec httpd -f -h /www'
+    ports: ["8080:80"]
+    healthcheck: { test: wget -q -O - http://localhost, interval: 1s }
+  client:
+    image: docker.io/library/busybox:1.38
+    command: sh -c 'wget -q -O - http://web && exec sleep 600'
+    init: true
+    depends_on: { web: { condition: service_healthy } }
+END
+docker exec --user runner "$name" docker compose --project-name test logs client | grep "the service answers"
+docker exec --user runner "$name" docker compose --project-name test down --timeout 1
+# What the runner does for the service containers of a job: a network, a name and a port of the job itself.
+docker exec --user runner "$name" docker network create services > /dev/null
+docker exec --user runner "$name" docker run --detach --name web --network services --network-alias web --publish 8080:80 \
+  docker.io/library/busybox:1.38 sh -c 'mkdir /www && echo "the service answers" > /www/index.html && exec httpd -f -h /www' > /dev/null
+docker exec --user runner "$name" curl --silent --fail --retry 10 --retry-all-errors --retry-delay 1 http://localhost:8080
+docker exec --user runner "$name" docker run --rm --network services docker.io/library/busybox:1.38 wget -q -O - http://web
+
 inside=$(docker exec "$name" id --user)
 outside=$(ps -o uid= -p "$(docker inspect --format '{{.State.Pid}}' "$name")" | tr -d ' ')
 echo "the user $inside in the job is $outside on the VM"
