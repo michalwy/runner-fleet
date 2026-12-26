@@ -277,7 +277,7 @@ func endedChart(f status.Fleet) chart {
 		most = max(most, b.good+b.bad)
 	}
 	highest := round(float64(most))
-	c := d.chart("Per hour", highest, func(v float64) string { return fmt.Sprintf("%g", v) })
+	c := d.chart("Jobs that ended, per hour", highest, func(v float64) string { return fmt.Sprintf("%g", v) })
 	if most == 1 {
 		c.Ticks = slices.Delete(c.Ticks, 1, 2) // there is no half job
 	}
