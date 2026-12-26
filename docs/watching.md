@@ -12,6 +12,7 @@ status:
 | `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that wait, run and have ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 10 seconds ([more](#the-page-during-an-update)) |
 | `/jobs` | All jobs that wait or run, and those that ended in the last 24 hours |
 | `/log` | The last 200 decisions, warnings and errors |
+| `/statistics` | Statistics of up to a year, only with a database: [manual](statistics.md) |
 | `/history` | The numbers of the charts as a table |
 | `/metrics` | Metrics for Prometheus |
 | `/mcp` | MCP server for AI assistants (streamable HTTP) |

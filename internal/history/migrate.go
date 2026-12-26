@@ -74,7 +74,7 @@ func (p *Postgres) migrate(ctx context.Context, all []step) error {
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("tables of the history: %w", err)
+			return p.written(fmt.Errorf("tables of the history: %w", err))
 		}
 		if done {
 			return nil

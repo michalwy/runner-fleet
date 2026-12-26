@@ -220,15 +220,38 @@ func TestSaveAgain(t *testing.T) {
 
 func TestNoDatabase(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "url")
-	for _, bad := range []string{"", "a-secret", "postgresql://me:a-secret@[host/x", "postgresql://me:a-secret@host:port/x"} {
-		_ = os.WriteFile(file, []byte(bad), 0o600)
-		if _, err := history.OpenPostgres(t.Context(), "example", file); err == nil || strings.Contains(err.Error(), "a-secret") {
+	p := open(t, "example", file) // the fleet starts all the same
+	if err := p.Migrate(t.Context()); err == nil || !strings.Contains(err.Error(), file) {
+		t.Errorf("without the file: %v", err)
+	}
+	for _, bad := range []string{"", "a-secret", "postgresql://me:a-secret@[host/x", "postgresql://me:a-secret@host:port/x", "postgresql://me:a-secret@127.0.0.1:1/x"} {
+		if err := os.WriteFile(file, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Migrate(t.Context()); err == nil || strings.Contains(err.Error(), "a-secret") {
+			t.Errorf("%q: %v", bad, err)
+		}
+		if _, err := p.Report(t.Context(), month()); err == nil || strings.Contains(err.Error(), "a-secret") {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
-	_ = os.WriteFile(file, []byte("postgresql://me:a-secret@127.0.0.1:1/x"), 0o600)
-	p := open(t, "example", file) // the fleet starts all the same
-	if err := p.Migrate(t.Context()); err == nil || strings.Contains(err.Error(), "a-secret") {
-		t.Error(err)
+}
+
+// The file comes, or becomes right, while the controller runs.
+func TestLateFile(t *testing.T) {
+	right := database(t)
+	file := filepath.Join(t.TempDir(), "url")
+	p := open(t, "example", file)
+	if err := p.Migrate(t.Context()); err == nil {
+		t.Fatal("there is no file")
 	}
+	at, err := os.ReadFile(right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, at, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	migrate(t, p)
+	one(t, p, 0)
 }
