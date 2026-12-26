@@ -176,3 +176,36 @@ line.limit { stroke: var(--quiet); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .column.second { fill: var(--second); }
 .spot { fill: transparent; }
 .spot:hover { fill: var(--quiet); fill-opacity: 0.2; }
+.pages { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+header:has(.pages) { align-items: center; }
+.pages a { padding: 3px 12px; border-radius: 6px; color: var(--quiet); font-size: 13px; text-decoration: none; }
+.pages a:hover { color: var(--ink); }
+.pages a[aria-current] { background: var(--action); color: #ffffff; }
+.filters, .filters form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+.filters { margin: 16px 0; }
+.filters label { display: grid; gap: 2px; color: var(--quiet); font-size: 13px; }
+.filters select { min-height: 36px; max-width: 260px; padding: 4px 10px; border-color: var(--line); font-size: 14px; }
+.filters select.set { border-color: var(--fill); }
+.filters nav { padding: 3px; background: var(--card); }
+.filters nav a { padding: 4px 12px; }
+.filters form > a { padding-bottom: 6px; }
+@media (scripting: enabled) { .scriptless { display: none; } }
+.crumb { margin: 0 0 4px; }
+.subject { font-size: 20px; }
+.subject small { font-weight: normal; }
+.statistics .figures small { display: block; min-height: 20px; font-size: 13px; }
+.statistics .axis { width: 48px; }
+.statistics .charts { margin-bottom: 0; }
+.list th, .list td { padding: 6px 0 6px 20px; white-space: nowrap; }
+.list tr > :first-child { padding-left: 0; }
+.list th a { color: inherit; text-decoration: none; }
+.list th a:hover, .list th[aria-sort] a { color: var(--ink); }
+.list .name { width: 30%; min-width: 200px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.list .spark { width: 140px; }
+.spark svg { display: block; width: 120px; height: 20px; margin-left: auto; }
+.spark .line { stroke-width: 1.5; }
+.list .bars { width: 40%; min-width: 160px; }
+.bars svg { display: block; width: 100%; height: 14px; margin-top: 4px; }
+.bars .key { margin-right: 12px; }
+.statistics .pair > section { height: auto; }
+.statistics .pair .name { min-width: 90px; }

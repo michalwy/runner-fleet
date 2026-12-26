@@ -39,6 +39,8 @@ var functions = template.FuncMap{
 	"iso":      iso,
 	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
 	"money":    money,
+	"changed":  changed,
+	"part1":    func(v float64) string { return fmt.Sprintf("%.1f %%", 100*v) },
 	"part":     func(v float64) string { return fmt.Sprintf("%.0f %%", 100*v) },
 	"percent":  func(v float64) string { return fmt.Sprintf("%.3g %%", 100*v) },
 	"duration": took,
@@ -125,6 +127,7 @@ type overview struct {
 	Trouble    []entry
 	CanSwitch  bool
 	CanSet     bool
+	HasPast    bool
 	Prometheus bool
 	Period     period
 }
@@ -361,7 +364,7 @@ func entries(lines []status.Line, now time.Time) []entry {
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	f := s.fleet()
 	o := overview{
-		Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), CanSwitch: s.Switch != nil, CanSet: s.Set != nil, Prometheus: s.Prometheus, Period: periodOf(r),
+		Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), CanSwitch: s.Switch != nil, CanSet: s.Set != nil, HasPast: s.Past != nil, Prometheus: s.Prometheus, Period: periodOf(r),
 	}
 	if len(o.Log) > shown {
 		for _, e := range o.Log[shown:] {

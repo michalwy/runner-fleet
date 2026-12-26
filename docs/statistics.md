@@ -1,6 +1,7 @@
 # Statistics of more than a day
 
-The controller itself remembers 24 hours. With a PostgreSQL database it keeps every job and every VM for as long as you want:
+The [status page](watching.md) is about 24 hours, because the controller remembers no more. With a PostgreSQL database it keeps every job and every VM for as long
+as you want, and the page **Statistics** shows them:
 
 ```yaml
 history:
@@ -25,6 +26,25 @@ and only while the VM exists.
 version works with the newer tables.
 
 A dry run writes nothing.
+
+## The page
+
+- **Choose** the time (24 hours to a year), a repository, a job, a kind of machine, a cloud or a result. Everything on the page follows. The choice is in the address, so you can
+  send a link to it.
+- **By job, repository or machine:** a table of all of them. A click on the title of a column sorts by it, a second one turns the order round. A click on a name leads to its own numbers.
+- **A job** has the same numbers, how it does on each kind of machine, and its slowest and last runs with links to GitHub. The parts of a matrix, like `test (1/4)`, count as one job.
+
+| Number | Meaning |
+|---|---|
+| Ran, waited | The middle value: half of the jobs took longer. A single extreme one does not change it. Only jobs that succeeded count for the run time |
+| Slowest 10 % | One of ten jobs took longer than this |
+| Change | Of the run time, against as much time before. Each job is compared only with itself on the same kind of machine, so a cheaper or a faster machine does not count as a change of the job. Less than 5 % is shown as ±0 |
+| VM lost | The VM was taken away while the job ran. This is also a result to choose |
+| Cost | An estimate, not the bill: [how](watching.md#what-it-costs) |
+| Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |
+| Job time | Of a machine: how long the same jobs take on it, compared with the machine that has most jobs. Next to it is `job_time` from the configuration. If they differ much, change it: [choice by cost](cost.md) |
+
+Days are those of UTC. The page is new every minute.
 
 ## What is kept
 

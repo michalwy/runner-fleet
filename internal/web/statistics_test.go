@@ -1,0 +1,200 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/history"
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
+)
+
+// past is a pretended database. It answers every question with the same jobs.
+type past struct {
+	asked history.Query
+	err   error
+	empty bool
+}
+
+func (p *past) Report(_ context.Context, q history.Query) (*history.Report, error) {
+	p.asked = q
+	if p.err != nil || p.empty {
+		return &history.Report{}, p.err
+	}
+	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // only pretended jobs
+	r := &history.Report{Since: now.AddDate(0, 0, -20), Change: 1.12, VMCost: 21, Unpriced: 3, Repositories: []string{"example/app", "example/shop"},
+		Clouds: []string{"aws", "google"}, MachineTypes: []string{"c4d-standard-8", "m8g.2xlarge", "n4d-standard-8"}}
+	for i := range int(q.To.Sub(q.From)/q.Step) + 1 {
+		n := 20 + random.IntN(40)
+		failed := random.IntN(6)
+		if i%7 == 5 {
+			continue // nobody works
+		}
+		ran := 240 + 20*random.Float64() + 2*float64(i)
+		r.Steps = append(r.Steps, history.Step{Start: q.From.Add(time.Duration(i) * q.Step), Numbers: history.Numbers{Jobs: n, Succeeded: n - failed, Failed: failed,
+			Waited: 45 + 20*random.Float64(), LongWait: 90 + 60*random.Float64(), Ran: ran, LongRun: 2.4 * ran, Cost: 0.012 * float64(n), Priced: n}})
+	}
+	r.Now = history.Numbers{Jobs: 1042, Succeeded: 980, Failed: 47, Lost: 6, Waited: 52, LongWait: 118, Ran: 262, LongRun: 640, Cost: 12.5, Priced: 1030}
+	r.Before = history.Numbers{Jobs: 900, Succeeded: 860, Failed: 30, Lost: 2, Waited: 50, LongWait: 120, Ran: 240, LongRun: 610, Cost: 11.2, Priced: 900}
+	for i, name := range []string{"test", "build <image>", "lint", "browser tests of the whole shop with every payment", "deploy"} {
+		id := history.JobID{Repository: r.Repositories[i%2], Workflow: "CI", Name: name}
+		r.Jobs = append(r.Jobs, id)
+		n := 400 - 90*i
+		g := history.Group{JobID: id, Change: []float64{1.31, 0.88, 1.01, 0, 1.06}[i], Numbers: history.Numbers{Jobs: n, Succeeded: n - 5*i, Failed: 5 * i, Lost: i % 3,
+			Waited: 40 + 3*float64(i), Ran: 100 + 90*float64(i), LongRun: 190 + 140*float64(i), Cost: 1 + float64((i*3)%5), Priced: n}}
+		for j := range 30 {
+			g.Trend = append(g.Trend, g.Ran*(1+0.3*math.Sin(float64(i+j)/4)))
+		}
+		r.Groups = append(r.Groups, g)
+		r.Last = append(r.Last, history.Job{Machine: "n4d-standard-8", Cost: 0.013, Job: status.Job{Repository: id.Repository, Workflow: "CI", Name: name, Cloud: "google",
+			Result: []string{"succeeded", "failed"}[i%2], Ended: now.Add(-time.Duration(i*i*20+2) * time.Minute), Waited: 40 * time.Second, Ran: 200 * time.Second, URL: fmt.Sprintf("https://github.com/example/app/actions/runs/%d", i)}})
+	}
+	for i, m := range r.MachineTypes {
+		r.Machines = append(r.Machines, history.Group{Machine: m, Cloud: []string{"google", "aws", "google"}[i], JobTime: 1 + 0.1*float64(i), Measured: 1 + 0.15*float64(i), Change: 1,
+			Numbers: history.Numbers{Jobs: 100 + i, Succeeded: 100, Failed: i, Waited: 40, Ran: 200 + 40*float64(i), LongRun: 420 + 60*float64(i), Cost: 1.2, Priced: 100}})
+	}
+	switch {
+	case q.Job != history.JobID{}:
+		r.Slowest = r.Last
+	case q.By == history.ByMachine:
+		r.Groups, r.Machines = slices.Concat(r.Machines, []history.Group{{Numbers: history.Numbers{Jobs: 3}}}), nil
+	case q.By == history.ByRepository:
+		r.Groups[0].JobID, r.Groups[1].JobID, r.Groups = history.JobID{Repository: "example/app"}, history.JobID{Repository: "example/shop"}, r.Groups[:2]
+	}
+	return r, nil
+}
+
+func withPast(p *past) *web.Server {
+	f, log := full()
+	h := web.New(func() status.Fleet { return f }, log, "test")
+	h.Past = p
+	return h
+}
+
+func TestStatistics(t *testing.T) {
+	p := &past{}
+	h := withPast(p)
+	job := url.QueryEscape("example/app|CI|test")
+	for name, path := range map[string]string{
+		"statistics": "/statistics", "repositories": "/statistics?by=repository", "machines": "/statistics?by=machine", "job": "/statistics?job=" + job, "day": "/statistics?last=24h", "year": "/statistics?last=1y",
+	} {
+		code, page := get(t, h, path)
+		if code != 200 || !strings.HasSuffix(strings.TrimSpace(page), "</html>") {
+			t.Fatalf("%s: status %d: %s", path, code, page)
+		}
+		if strings.Contains(page, "NaN") || strings.Contains(page, "Inf") || strings.Contains(page, "ZgotmplZ") {
+			t.Errorf("%s: a number or a link is broken", path)
+		}
+		if n := strings.Count(page, "<figure>"); n != 4 {
+			t.Errorf("%s: %d charts", path, n)
+		}
+		if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+			_ = os.WriteFile(dir+"/"+name+".html", []byte(page), 0o600)
+		}
+	}
+	_, page := get(t, h, "/statistics")
+	for _, want := range []string{
+		"The history begins on 11 Nov 2026", "build &lt;image&gt;", "4.5 %", "▲ +12 %", "▲ +31 %", "▼ −12 %", "$12.50", "40 % of $21.00 in all", "Without the cost of 12 jobs, which is not known. Without 3 VMs", "4m22s",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if _, page := get(t, h, "/"); !strings.Contains(page, `<a href="statistics">Statistics</a>`) {
+		t.Error("the first page has no link to the statistics")
+	}
+}
+
+func TestStatisticsQuery(t *testing.T) {
+	p := &past{}
+	h := withPast(p)
+	today := now.UTC().Truncate(24 * time.Hour)
+	for query, want := range map[string]history.Query{
+		"":                             {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob},
+		"last=7d":                      {From: today.AddDate(0, 0, -6), Step: 24 * time.Hour, By: history.ByJob},
+		"last=24h":                     {From: now.UTC().Truncate(time.Hour).Add(-23 * time.Hour), Step: time.Hour, By: history.ByJob},
+		"last=no&by=no&sort=no&job=no": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob},
+		"by=machine&cloud=aws&machine=m8g.2xlarge&result=lost": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByMachine, Cloud: "aws", Machine: "m8g.2xlarge", Result: "lost"},
+		"job=example%2Fapp%7CCI%7Ca%7Cb":                       {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob, Job: history.JobID{Repository: "example/app", Workflow: "CI", Name: "a|b"}},
+		// Another repository was chosen after the job.
+		"job=example%2Fapp%7CCI%7Ca&repository=example/shop": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob, Repository: "example/shop"},
+	} {
+		if code, _ := get(t, h, "/statistics?"+query); code != 200 {
+			t.Errorf("%q: status %d", query, code)
+		}
+		want.To = now.UTC()
+		if p.asked != want {
+			t.Errorf("%q asks\n%+v, want\n%+v", query, p.asked, want)
+		}
+	}
+}
+
+func TestStatisticsSort(t *testing.T) {
+	h := withPast(&past{})
+	names := regexp.MustCompile(`class="name"><a href="[^"]*" title="([^"]{4})`)
+	order := func(query string) (all []string) {
+		_, page := get(t, h, "/statistics?"+query)
+		for _, m := range names.FindAllStringSubmatch(page, -1) {
+			all = append(all, m[1])
+		}
+		return all
+	}
+	for query, want := range map[string][]string{
+		"":                   {"brow", "buil", "depl", "lint", "test"}, // by cost; 5, 4, 3, 2, 1
+		"sort=cost&dir=up":   {"test", "lint", "depl", "buil", "brow"},
+		"sort=jobs":          {"test", "buil", "lint", "brow", "depl"},
+		"sort=name":          {"brow", "buil", "depl", "lint", "test"},
+		"sort=name&dir=down": {"test", "lint", "depl", "buil", "brow"},
+		"sort=change":        {"test", "depl", "lint", "brow", "buil"},
+	} {
+		if got := order(query); len(got) != 5 || query != "" && !slices.Equal(got, want) {
+			t.Errorf("%q gives %v, want %v", query, got, want)
+		}
+	}
+	// A second click turns the order round, and a third one back.
+	link := regexp.MustCompile(`id="sort-jobs" href="statistics\?([^"]*)"`)
+	query, seen := "", []string{}
+	for range 3 {
+		_, page := get(t, h, "/statistics?"+query)
+		query = strings.ReplaceAll(link.FindStringSubmatch(page)[1], "&amp;", "&")
+		seen = append(seen, query)
+	}
+	if want := []string{"sort=jobs", "dir=up&sort=jobs", "sort=jobs"}; !slices.Equal(seen, want) {
+		t.Errorf("clicks lead to %v, want %v", seen, want)
+	}
+}
+
+func TestStatisticsWithoutAnswer(t *testing.T) {
+	p := &past{err: errors.New("the reason is secret")}
+	h := withPast(p)
+	for range 2 {
+		if code, page := get(t, h, "/statistics"); code != 200 || !strings.Contains(page, "The database does not answer.") || strings.Contains(page, "secret") {
+			t.Errorf("status %d: %s", code, page)
+		}
+	}
+	p.err, p.empty = nil, true
+	if _, page := get(t, h, "/statistics"); !strings.Contains(page, "No job has ended yet") {
+		t.Error("an empty database is not explained")
+	}
+	f, log := full()
+	h = web.New(func() status.Fleet { return f }, log, "test")
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, httptest.NewRequestWithContext(t.Context(), "GET", "/statistics", nil))
+	if r.Code != 404 {
+		t.Errorf("without a database: status %d", r.Code)
+	}
+	if _, page := get(t, h, "/"); strings.Contains(page, `href="statistics"`) {
+		t.Error("a link to a page that is not there")
+	}
+}

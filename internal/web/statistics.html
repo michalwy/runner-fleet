@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistics · {{.Name}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+<script>{{script}}</script>
+</head>
+<body class="full statistics" data-seen="{{clock .Fleet.Now}}" data-now="{{iso .Fleet.Now}}" data-every="60">
+<header>
+  <h1>{{.Fleet.Name}}</h1>
+  <p class="pages"><a href="./">Now</a><a href="statistics" aria-current="page">Statistics</a></p>
+  {{with .Gap}}<p class="quiet">{{.}}</p>{{end}}
+</header>
+{{template "clouds"}}
+<main>
+<p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
+  when the controller answers. <a href="">Try now</a></p>
+<div class="filters">
+  <nav aria-label="Time">{{range .Eras}}<a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav>
+  <form action="statistics" class="live">
+    {{with .View}}<input type="hidden" name="last" value="{{.Last}}"><input type="hidden" name="by" value="{{.By}}"><input type="hidden" name="sort" value="{{.Sort}}"><input type="hidden" name="dir" value="{{.Dir}}">{{end}}
+    {{range .Filters}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>
+    {{end}}<button class="scriptless">Show</button>
+    {{if .Filtered}}<a href="{{.View.All}}">Clear</a>{{end}}
+  </form>
+</div>
+{{if .Job.Name}}<p class="crumb"><a href="{{.AllJobs}}">All jobs</a></p>
+<h2 class="subject">{{.Job.Name}} <small>{{.Short .Job.Repository}}{{with .Job.Workflow}}, {{.}}{{end}}</small></h2>{{end}}
+{{if .Failed}}<p class="notice"><b class="bad">▲ The database does not answer.</b> Only the statistics need it. Jobs and VMs go on, and what ends now is added later. The reason is in the log.</p>
+{{else if not .Report.Now.Jobs}}<section><p class="quiet">{{if .Since.IsZero}}No job has ended yet since the history is kept.{{else}}No job fits.{{end}}</p></section>
+{{else}}
+{{$now := .Report.Now}}{{$before := .Report.Before}}
+<section class="figures">
+  <div><h2>Jobs</h2><p>{{$now.Jobs}}</p><small>{{.Against (.Whole $now.Jobs) (.Whole $before.Jobs) true}}</small></div>
+  <div><h2>Failed</h2><p>{{part1 $now.FailedPart}}</p>{{if $before.Jobs}}<small>before: {{part1 $before.FailedPart}}</small>{{end}}</div>
+  <div><h2>VMs lost under jobs</h2><p>{{$now.Lost}}</p>{{if $before.Jobs}}<small>before: {{$before.Lost}}</small>{{end}}</div>
+  <div title="The middle value of the jobs that succeeded. The change compares each job only on the same kind of machine"><h2>Run time, middle</h2><p>{{average $now.Ran}}</p><small>{{changed .Change false}}</small></div>
+  <div><h2>Waited, middle</h2><p>{{average $now.Waited}}</p><small>slowest 10 %: {{average $now.LongWait}}</small></div>
+  {{if $now.Priced}}
+  <div title="An estimate, not the bill: {{template "estimate"}}"><h2>Cost, estimated</h2><p>{{money $now.Cost}}</p><small>{{.Against $now.Cost $before.Cost true}}</small></div>
+  <div><h2>Cost of a job</h2><p>{{money $now.Each}}</p><small>{{.Against $now.Each $before.Each false}}</small></div>
+  {{if .VMCost}}<div title="Empty slots, and VMs while they had no job"><h2>Unused</h2><p>{{money .Idle}}</p><small>{{part .IdlePart}} of {{money .VMCost}} in all</small></div>{{end}}
+  {{end}}
+</section>
+<section><div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div></section>
+{{if .Job.Name}}
+<section>
+  <h2>The same job on each machine</h2>
+  <div class="wide"><table class="list">
+    <thead><tr><th>Machine</th><th class="n">Jobs</th><th class="n">Failed</th><th class="bars"><span class="key first">Middle</span> <span class="key second">Slowest 10 %</span></th><th class="n">Ran</th><th class="n">Slowest 10 %</th>{{if $now.Priced}}<th class="n">Cost each</th>{{end}}</tr></thead>
+    <tbody>
+    {{range .Machines}}<tr><td>{{template "machine" .}}</td><td class="n">{{.Numbers.Jobs}}</td><td class="n">{{template "failed" .}}</td>
+      <td class="bars"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><rect class="column" y="3" width="{{$.Bar .Ran}}" height="8"/><rect class="column second" x="{{$.Bar .LongRun}}" width="4" height="14"/></svg></td>
+      <td class="n">{{average .Ran}}</td><td class="n">{{average .LongRun}}</td>{{if $now.Priced}}<td class="n">{{money .Each}}</td>{{end}}</tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</section>
+<div class="pair">
+<section><h2>Slowest</h2><div class="scroll" id="slowest" tabindex="0" role="region" aria-label="Slowest jobs">{{template "past" (.Rows .Slowest)}}</div></section>
+<section><h2>Last</h2><div class="scroll" id="last" tabindex="0" role="region" aria-label="Last jobs">{{template "past" (.Rows .Last)}}</div></section>
+</div>
+{{else}}
+<section>
+  <div class="title"><h2>By</h2><nav aria-label="Groups">{{range .Bys}}<a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav></div>
+  <div class="wide"><table class="list">
+    <thead><tr>{{range .Columns}}<th class="{{.Class}}"{{with .Help}} title="{{.}}"{{end}}{{if .Sort.Now}} aria-sort="{{if .Down}}descending{{else}}ascending{{end}}"{{end}}><a id="sort-{{.Name}}" href="{{.Sort.Link}}">{{.Title}}{{if .Sort.Now}} {{if .Down}}↓{{else}}↑{{end}}{{end}}</a></th>{{end}}<th class="n">Run time</th></tr></thead>
+    <tbody>
+    {{range $g := .Groups}}<tr>
+      {{- range $.Columns}}
+      {{- if eq .Name "name"}}<td class="name">{{if $g.Name}}<a href="{{$.Into $g}}" title="{{$g.Name}}">{{$g.Name}}</a> <small>{{$g.Workflow}}</small>{{else if $g.Machine}}{{template "cloud" $g.Cloud}} <a href="{{$.Into $g}}">{{$g.Machine}}</a>{{else}}<span class="quiet">not known</span>{{end}}</td>
+      {{- else if eq .Name "repository"}}<td title="{{$g.Repository}}">{{if $g.Name}}{{$.Short $g.Repository}}{{else}}<a href="{{$.Into $g}}">{{$.Short $g.Repository}}</a>{{end}}</td>
+      {{- else}}<td class="n">
+        {{- if eq .Name "job_time"}}{{if $g.Measured}}{{printf "%.2f" $g.Measured}}{{else}}–{{end}}{{if $g.JobTime}} <small>set: {{$g.JobTime}}</small>{{end}}
+        {{- else if eq .Name "jobs"}}{{$g.Numbers.Jobs}}
+        {{- else if eq .Name "failed"}}{{template "failed" $g}}
+        {{- else if eq .Name "lost"}}{{template "count" $g.Lost}}
+        {{- else if eq .Name "waited"}}{{average $g.Waited}}
+        {{- else if eq .Name "ran"}}{{average $g.Ran}}
+        {{- else if eq .Name "long"}}{{average $g.LongRun}}
+        {{- else if eq .Name "change"}}{{changed $g.Change false}}
+        {{- else if eq .Name "each"}}{{money $g.Each}}
+        {{- else}}{{money $g.Cost}}{{end}}</td>
+      {{- end}}{{end}}<td class="spark"><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path class="line first" d="{{$.Spark $g}}"/></svg></td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</section>
+<section><h2>Last jobs</h2>{{template "past" (.Rows .Last)}}</section>
+{{end}}
+{{with .CostGap}}<p class="quiet">{{.}}</p>{{end}}
+{{end}}
+</main>
+</body>
+</html>
+{{define "machine"}}{{if .Machine}}{{template "cloud" .Cloud}} {{.Machine}}{{else}}<span class="quiet">not known</span>{{end}}{{end}}
+{{define "failed"}}{{if .Numbers.Failed}}{{part1 .FailedPart}}{{else}}{{template "count" 0}}{{end}}{{end}}
+{{define "past"}}
+<div class="wide"><table class="jobs">
+  <thead><tr><th>When (UTC)</th><th>State</th><th>Machine</th><th>{{if .One}}Name{{else}}Job{{end}}</th>{{if not .One}}<th>Repository</th>{{end}}<th class="n">Waited</th><th class="n">Ran</th><th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th></tr></thead>
+  <tbody>
+  {{range .Jobs}}
+  <tr>{{when .Ended $.At}}
+    <td>{{template "result" .Job}}</td><td>{{template "machine" .}}</td>
+    <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
+    {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td><td class="n">{{money .Cost}}</td></tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{end}}

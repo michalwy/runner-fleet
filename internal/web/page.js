@@ -4,6 +4,7 @@
 "use strict";
 (() => {
   const every = 10_000, soon = 5_000, patience = 15_000; // milliseconds
+  const pause = () => 1000 * document.body.dataset.every || every; // some pages are new less often
   let timer, turn = 0, lost = false, shown = Date.now();
 
   // Times are written as how far away they are, and get older while the page is open, also without a connection. The clock of this
@@ -65,7 +66,16 @@
         tell();
       }
     }
-    timer = setTimeout(load, lost ? soon : every);
+    timer = setTimeout(refresh, lost ? soon : pause());
+  }
+
+  // An open list to choose from would close when the page changes.
+  function refresh() {
+    if (document.activeElement?.tagName === "SELECT") {
+      timer = setTimeout(refresh, soon);
+    } else {
+      load();
+    }
   }
 
   function show(next) {
@@ -81,19 +91,26 @@
       document.getElementById(id)?.scrollTo(left, top);
     }
     scrollTo(x, y);
-    if (focused) {
+    if (area && document.getElementById(area)) {
+      document.getElementById(area).focus({ preventScroll: true });
+    } else if (focused) {
       [...document.links].find((a) => a.getAttribute("href") === focused)?.focus({ preventScroll: true });
-    } else if (area) {
-      document.getElementById(area)?.focus({ preventScroll: true });
     }
   }
 
-  // The time of the charts changes in place too. Without a connection the choice waits for it.
+  // The time of the charts, the order of a table and what is chosen in a list change in place too. Without a connection the choice waits for it.
   document.addEventListener("click", (event) => {
-    const link = event.target.closest?.("nav a");
-    if (link && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    const link = event.target.closest?.("nav a, th a");
+    if (link && document.body.dataset.seen && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       history.replaceState(null, "", link.href);
+      load();
+    }
+  });
+  document.addEventListener("change", (event) => {
+    const form = event.target.closest?.("form.live");
+    if (form) {
+      history.replaceState(null, "", `${form.getAttribute("action")}?${new URLSearchParams([...new FormData(form)].filter(([, value]) => value))}`);
       load();
     }
   });
@@ -109,7 +126,7 @@
   addEventListener("load", align);
   addEventListener("DOMContentLoaded", () => {
     if (document.body.dataset.seen) {
-      timer = setTimeout(load, every);
+      timer = setTimeout(refresh, pause());
     }
     setInterval(() => document.hidden || tell(), 1000);
   });

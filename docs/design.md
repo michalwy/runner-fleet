@@ -666,6 +666,8 @@ What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
     machine of a job is that of its VM, whose name is within the name of its runner. GitHub does not know it, so what happened before the database was there has none.
   - **Statistics are calculated by the database,** so the controller needs little memory for a year of jobs. A changed run time is found by comparing a job
     only with itself on the same kind of machine: otherwise a faster machine would look like a faster job.
+  - **The page of the statistics** exists only with a database. It is written by the controller like the others, and each choice is an address. It has the middle value and not the average,
+    because a few very slow jobs would hide what is usual.
   - **The address with the password** is in a file, and never in the log or in an error.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is a metric for each VM, which the controller reads back from
