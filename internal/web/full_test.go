@@ -31,6 +31,9 @@ func full() (status.Fleet, *status.Log) {
 			}},
 		},
 	}}
+	f.SoftMaxVMs, f.SoftMaxWait = 6, 15*time.Minute
+	f.Profiles[0].WaitForSlot = 10 * time.Minute
+	f.Settings = []status.Setting{{Name: "profiles.fleet.idle_timeout", Value: "5m", Configuration: "2m"}}
 	f.Queues = nil
 	for i, name := range []string{"example/app", "example/shop-frontend", "example/release-tools"} {
 		f.Queues = append(f.Queues, status.Queue{
@@ -142,7 +145,7 @@ func TestFullPage(t *testing.T) {
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
-		"○ waiting</span>", "<td>15s ago</td>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
+		"○ waiting</span>", "<td>15s ago</td>", "<td>58m ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", "● running</span>", "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
 	} {
 		if !strings.Contains(untimed(page), want) {
 			t.Errorf("the page lacks %q", want)
@@ -162,6 +165,8 @@ func TestFullPage(t *testing.T) {
 	}
 	if code, all := get(t, h, "/jobs"); code != 200 || strings.Count(all, "/actions/runs/") != len(f.Ended)+7+22 {
 		t.Errorf("status %d, %d jobs, %d of them ended", code, strings.Count(all, "/actions/runs/"), len(f.Ended))
+	} else if !strings.Contains(untimed(all), "<td>30 Nov, ") {
+		t.Error("the time of a job of yesterday lacks the date")
 	}
 	if jobs, vms := strings.Index(page, `id="jobs"`), strings.Index(page, `id="vms"`); jobs < 0 || vms < jobs { // the script keeps their scroll position
 		t.Error("the jobs and then the VMs should be in blocks that scroll")

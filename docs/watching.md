@@ -87,8 +87,9 @@ A small script gets the new content every 10 seconds. While the controller does 
 last content stays, with a note of when it is from. The page tries again every 5 seconds and goes on by itself. Without scripts the browser loads the
 whole page again, and then a failure ends in its error page.
 
-Times are written as how long ago they were. Point at one to see the time itself, in UTC. The script keeps them right while the page is open, also
-without a connection. The charts and their table have times in UTC.
+Times are written as how long ago they were. In the lists of jobs and decisions, those of more than an hour ago are the time itself, with the date
+if it was another day. Point at a time to see it to the second. The script keeps them right while the page is open, also without a connection. All
+times, those of the charts too, are in UTC.
 
 How to have hardly any gap at all is in [setup](setup.md#update).
 
