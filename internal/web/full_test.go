@@ -161,6 +161,17 @@ func TestFullPage(t *testing.T) {
 	if code, all := get(t, h, "/jobs"); code != 200 || strings.Count(all, "/actions/runs/") != len(f.Ended)+7+22 {
 		t.Errorf("status %d, %d jobs, %d of them ended", code, strings.Count(all, "/actions/runs/"), len(f.Ended))
 	}
+	if jobs, vms := strings.Index(page, `id="jobs"`), strings.Index(page, `id="vms"`); jobs < 0 || vms < jobs { // the script keeps their scroll position
+		t.Error("the jobs and then the VMs should be in blocks that scroll")
+	}
+	current := f.Current
+	for range 60 {
+		f.Current = append(f.Current, status.Current{Name: "more", Queued: now.Add(-time.Minute)}, status.Current{Name: "more", Started: now.Add(-time.Minute)})
+	}
+	if _, page := get(t, h, "/"); !strings.Contains(page, "Not in the list: 37 that wait, 32 that run.") {
+		t.Error("the page does not say that the list is not complete")
+	}
+	f.Current = current
 	f.VMs[0].Cloud = "other"
 	if _, page := get(t, h, "/"); !strings.Contains(page, `<small>other</small> n4d-standard-8`) {
 		t.Error("the page does not name a cloud without an icon")

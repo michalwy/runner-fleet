@@ -448,7 +448,9 @@ second provider. It also needs a name and an icon for the status page, which mar
 - **Status page:** on the internal port: queue, what keeps jobs waiting, VMs, what runs where, links to the jobs, the last decisions,
   the active variant of each profile and until when, VMs that are still drained after a switch, the VM hours of each variant in the last 24 hours, and whether the VM hours are complete. Everybody who reaches
   the port may read it.
-- **The page is for one look:** jobs and VMs first, side by side on a wide screen. Charts, decisions and definitions are below. A VM that is
+- **The page is for one look:** first one table of the repositories, with what waits and runs now and what ended in the last 24 hours, and the
+  jobs of each hour. Below, jobs and VMs are side by side on a wide screen, in blocks of the same fixed height that scroll within, so the page does not
+  jump when VMs come and go. Other charts, decisions and definitions follow. A VM that is
   broken or goes says why and since when.
 - **Jobs that wait or run** are in the same list as those that ended. The messages do not name jobs for which there is no room, and tell a new
   controller nothing about the jobs that run already. So the controller asks the REST API, only while there is something it does not know, with
