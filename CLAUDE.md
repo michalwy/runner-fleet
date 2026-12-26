@@ -17,6 +17,9 @@ Code, comments, documentation, commits, pull requests and issues are in English.
 ## How we work
 
 - Branch, pull request, green checks, squash merge.
+- **The configuration and the store of earlier versions keep working, unchanged and with the same meaning.** New fields are optional and off by
+  default. The same holds for older VM images and permissions: [the rule](docs/design.md#earlier-versions). `TestEarlierVersions` checks it; a new
+  field goes into its `all-fields.yaml`.
 - The policy stays a pure function: no network and no clock in it.
 - Tests use the pretended GitHub and the pretended cloud. **CI never creates a cloud resource.** Real VMs only by hand, and only
   after Michał said yes to the cost.
