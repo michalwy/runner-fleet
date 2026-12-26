@@ -116,6 +116,9 @@ func (k *Keeper) Switch(ctx context.Context, profile, variant string, until time
 	}
 	old, chosen := next.Profiles[profile], Choice{variant, until.UTC().Truncate(time.Second)}
 	next.Profiles[profile] = chosen
+	if old.Variant == "" {
+		old.Variant = v.Default
+	}
 	if variant == v.Default {
 		chosen.Until = time.Time{}
 		delete(next.Profiles, profile) // so it follows the configuration if the default changes there
