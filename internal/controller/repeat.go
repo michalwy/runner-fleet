@@ -162,7 +162,7 @@ func (c *Controller) recoverAll(ctx context.Context) {
 		}
 		if taken == nil {
 			c.persist(ctx, "VMs that the cloud took back", func(ctx context.Context) (err error) {
-				taken, err = c.cloud.Taken(ctx, since)
+				taken, err = c.taken(ctx, since)
 				return err
 			})
 			if len(taken) == 0 {

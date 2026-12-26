@@ -45,6 +45,7 @@ type Life struct{ From, Until time.Time }
 
 // Machine is what a candidate of a profile asks for.
 type Machine struct {
+	Cloud    string // the name of its provider in the configuration, like google
 	Type     string
 	Zone     string
 	Spot     bool

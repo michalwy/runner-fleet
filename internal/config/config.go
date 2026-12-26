@@ -43,12 +43,15 @@ type Provider struct {
 	Google *Google `yaml:"google"`
 }
 
-// Name is the short name of the cloud, as in the configuration.
-func (p Provider) Name() string {
+// CloudGoogle is the name of a cloud, as in the configuration.
+const CloudGoogle = "google"
+
+// Names returns the clouds that are configured.
+func (p Provider) Names() (names []string) {
 	if p.Google != nil {
-		return "google"
+		names = append(names, CloudGoogle)
 	}
-	return ""
+	return names
 }
 
 // Google says where in Google Cloud the VMs are created.
@@ -127,6 +130,14 @@ type VM struct {
 	Zone     string `yaml:"zone"`
 	Spot     bool   `yaml:"spot"`
 	DiskType string `yaml:"disk_type"`
+}
+
+// Cloud says by the zone which cloud a candidate belongs to: no two of them name their zones alike. It is empty for something else.
+func (v VM) Cloud() string {
+	if googleZone.MatchString(v.Zone) {
+		return CloudGoogle
+	}
+	return ""
 }
 
 // Repository is served by one scale set for each of its profiles.

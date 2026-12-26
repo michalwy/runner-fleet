@@ -29,11 +29,11 @@ type past struct {
 	since time.Time // the VMs before this are not known
 }
 
-// countPast asks the cloud which VMs existed before this controller, until it answers. After a day that does not matter any more.
+// countPast asks the clouds which VMs existed before this controller, until it answers. After a day that does not matter any more.
 func (c *Controller) countPast(ctx context.Context) {
 	for wait := failPause; ; wait = min(2*wait, countPause) {
 		call, cancel := context.WithTimeout(ctx, callTime)
-		lives, since, err := c.cloud.Lives(call)
+		lives, since, err := c.lives(call)
 		cancel()
 		if err == nil {
 			c.mu.Lock()
