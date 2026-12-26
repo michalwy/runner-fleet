@@ -102,7 +102,17 @@ On every change, and at least every 15 seconds:
    waited longest.
 4. **Drain.** A VM older than `max_age` gets no new job.
 5. **Delete.** A VM without a job for `idle_timeout` is deleted. It is not stopped: a stopped VM started no faster in our
-   test, and its disk costs money.
+   test, and its disk costs money. A drained VM goes as soon as its last job is done, a VM whose agent has not reported within
+   5 minutes at once.
+
+What makes these rules safe:
+
+- **A VM with a job is never deleted.** While jobs wait, a VM whose runner was started less than 5 minutes ago stays too, because
+  that runner is about to get one.
+- **Every VM counts for the limits until it is gone**, also while it starts and while it is being deleted.
+- **A lost job needs no new runner.** GitHub counts it as running for almost 10 more minutes, so the policy subtracts it.
+- A job that is done is sometimes still in GitHub's number, and then a runner too many starts. It does no harm: it takes the next
+  job, and does not keep its VM alive.
 
 **Slots, not CPUs, in the first version.** A profile says how many jobs fit on its VM. Each job has a memory limit and may
 use all CPUs that are free.
@@ -110,7 +120,8 @@ use all CPUs that are free.
 ### Where to create a VM
 
 A profile lists candidates in order: machine type, zone, Spot or ordinary. If the cloud has no capacity, the next one is
-tried and the failed one is left alone for some minutes.
+tried and the failed one is left alone for some minutes. The same happens after a VM that never reported or broke, so that a bad
+image does not create one VM after the other.
 
 ### Lost Spot VMs
 
@@ -259,7 +270,7 @@ second provider.
 | Policy | Table tests and random sequences: never above `max_vms`, no VM with a job is deleted, every waiting job gets a runner in the end, no VM lives forever |
 | Controller | Against a pretended GitHub and a pretended cloud that can be slow, fail, have no capacity and take VMs back; also restarts at every step |
 | Agent, isolation | On the CI machine itself: start jobs, and prove what a job can **not** reach |
-| Simulator | `runner-fleet simulate`: replays a list of real jobs through the policy and prints cost, waiting time and VM hours for different settings |
+| Simulator | `runner-fleet simulate`: replays a list of real jobs through the policy and prints cost, waiting time and VM hours for different settings ([how to](simulate.md)) |
 | Real cloud | Never in CI, because it costs money. A script for one manual run before a release |
 
 ## 10. What we measured
@@ -314,8 +325,8 @@ Each one ends with something that can be shown.
 0. **Try the assumptions.** *Done, December 2026.* A throwaway program and one VM: the scale set client with a repository of a
    personal account, how long GitHub waits for a runner, the delay of the mailbox, repeating one job. The results are in section 10.
 1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
-   restart. Policy tests and simulator. *Done when* a real repository has used it for a week without a VM left behind.
-2. **Losses and releases.** Repeating lost jobs, falling back to other candidates, several profiles, isolation tests.
+   restart, falling back to other candidates. Policy tests and simulator. *Done when* a real repository has used it for a week without a VM left behind.
+2. **Losses and releases.** Repeating lost jobs, several profiles, isolation tests.
 3. **Several repositories.** Sharing, priorities, metrics, status page, MCP server, documentation for others, first tagged release.
 4. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
 

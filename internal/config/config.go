@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/michalwy/runner-fleet/internal/policy"
 )
 
 // Config is the whole file. Secrets are not in it, only the paths of their files.
@@ -214,5 +216,14 @@ func (p Profile) check(k *checker, name string) {
 		k.that(googleName.MatchString(v.Type), "%s.vms[%d].type: need a machine type", at, i)
 		k.that(googleZone.MatchString(v.Zone), "%s.vms[%d].zone: need a zone like europe-west1-b", at, i)
 		k.that(googleName.MatchString(v.DiskType), "%s.vms[%d].disk_type: need a disk type", at, i)
+	}
+}
+
+// Policy returns the settings that the decisions for a profile depend on.
+func (c *Config) Policy(profile string) policy.Settings {
+	p := c.Profiles[profile]
+	return policy.Settings{
+		Slots: p.Slots, MaxVMs: c.Limits.MaxVMs, MaxVMHours: c.Limits.MaxVMHoursPerDay,
+		IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),
 	}
 }

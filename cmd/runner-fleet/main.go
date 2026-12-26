@@ -14,6 +14,7 @@ const usage = `usage: runner-fleet <command> [options]
 
 commands:
   check     read the configuration file and say what is wrong with it
+  simulate  replay a list of jobs with pretended VMs and print cost and waiting time
 `
 
 func main() {
@@ -31,6 +32,8 @@ func start(args []string, out io.Writer) error {
 	switch command {
 	case "check":
 		return check(args, out)
+	case "simulate":
+		return runSimulate(args, out)
 	default:
 		return fmt.Errorf("unknown command %q\n%s", command, usage)
 	}
