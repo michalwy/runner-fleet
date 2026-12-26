@@ -56,7 +56,8 @@ hours ran on runners of this fleet. So the jobs that ended while no controller r
 
 The charts show the VMs, the running and waiting jobs, the longest wait for a runner, the VM hours, and the two limits. A point covers
 10 minutes and is the highest value in them. The switch above the charts shows the last 6 hours or the last hour instead, with a point for
-every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so it stays when the page is new and can be a bookmark.
+every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so it stays when the page is new and can be a bookmark. The VM hours
+are always the sum of the 24 hours before each point, because that is what the daily limit counts.
 
 The history is in the memory of the controller, so it begins again when that restarts. Only the waits come back from GitHub, for the jobs
 that ended in the last 24 hours.

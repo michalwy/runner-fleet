@@ -134,7 +134,7 @@ func charts(f status.Fleet, p period) []chart {
 		d.lines("VMs", number, limit{"max_vms", float64(f.MaxVMs)}, vms),
 		d.lines("Jobs", number, limit{}, running, waiting),
 		d.waits("Longest wait for a runner"),
-		d.lines("VM hours in 24 hours", number, limit{"max_vm_hours_per_day", f.MaxVMHours}, hours),
+		d.lines("VM hours, rolling 24 hours", number, limit{"max_vm_hours_per_day", f.MaxVMHours}, hours),
 	}
 }
 
