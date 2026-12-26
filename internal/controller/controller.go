@@ -807,7 +807,8 @@ func (c *Controller) list(ctx context.Context) error {
 		if !found.Stopped {
 			v.seen = began
 		}
-		if found.Stopped && !v.guarded {
+		// While its creation goes on, build finds out why it has stopped: the cloud lists a VM without capacity like that for a moment.
+		if found.Stopped && !v.guarded && !v.exists.IsZero() {
 			c.log.Warn("the VM has stopped", "vm", v.Name)
 			c.lose(v)
 			v.turn(policy.Deleting, "it has stopped")

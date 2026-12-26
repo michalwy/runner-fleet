@@ -309,6 +309,33 @@ func TestNextCandidate(t *testing.T) {
 	})
 }
 
+// TestListBeforeNoCapacity: the cloud lists a VM without capacity as one that stops, a moment before it says why. That must not start
+// another one of the same kind. The list comes every 30 seconds, so the job comes at any second in between.
+func TestListBeforeNoCapacity(t *testing.T) {
+	for second := range 30 {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFleet(t, nil)
+			tries := 0
+			f.world.Google.Full = func(_, _ string, spot bool) bool {
+				if spot {
+					tries++
+				}
+				return spot
+			}
+			f.start()
+			time.Sleep(time.Minute + time.Duration(second)*time.Second)
+			f.queue(1, 10*time.Second)
+			time.Sleep(50 * time.Second)
+			f.world.Google.Lock()
+			if tries != 1 {
+				t.Errorf("second %d: the first kind of VM was tried %d times", second, tries)
+			}
+			f.world.Google.Unlock()
+			f.succeeded(f.check(1, 30*time.Minute))
+		})
+	}
+}
+
 func TestBadImage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newFleet(t, nil)
