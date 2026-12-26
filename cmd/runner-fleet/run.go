@@ -43,14 +43,24 @@ func runController(args []string, out io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	credentials, err := googleauth.FindDefaultCredentials(ctx, google.Scope)
+	tokens, err := googleTokens(ctx)
 	if err != nil {
-		return fmt.Errorf("google: %w", err)
+		return err
 	}
 	// Google answers a question for the end of an operation after two minutes at the latest.
 	client := &http.Client{Timeout: 3 * time.Minute}
 	at := places{github: github.Public, google: "https://compute.googleapis.com/compute/v1"}
-	return serve(ctx, c, key, at, client, credentials.TokenSource, slog.New(slog.NewJSONHandler(out, nil)))
+	return serve(ctx, c, key, at, client, tokens, slog.New(slog.NewJSONHandler(out, nil)))
+}
+
+// googleTokens takes what GOOGLE_APPLICATION_CREDENTIALS names, a key or another identity to exchange, or the service account of a VM at
+// Google.
+func googleTokens(ctx context.Context) (oauth2.TokenSource, error) {
+	credentials, err := googleauth.FindDefaultCredentials(ctx, google.Scope)
+	if err != nil {
+		return nil, fmt.Errorf("google: %w", err)
+	}
+	return credentials.TokenSource, nil
 }
 
 type places struct {

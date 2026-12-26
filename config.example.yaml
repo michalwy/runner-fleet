@@ -11,7 +11,7 @@ provider:
     project: my-ci-project
     subnet: ci                   # its name; it must exist in the region of every VM below
     image: projects/my-ci-project/global/images/family/runner-fleet
-    disk_gb: 50                  # default 50
+    disk_gb: 50                  # default 50, at least 20; the jobs of a VM share what the image leaves free
 
 limits:                          # both are required
   max_vms: 8

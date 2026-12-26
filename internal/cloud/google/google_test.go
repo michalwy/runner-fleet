@@ -102,6 +102,41 @@ func TestRequest(t *testing.T) {
 	})
 }
 
+// TestRegions has VMs of one fleet on two continents.
+func TestRegions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		g := google.New(google.Settings{
+			Fleet: "example", Project: "my-ci-project", Subnet: "ci", DiskGB: 50, Zones: []string{"europe-west1-b", "us-central1-a"},
+			Image: "projects/my-ci-project/global/images/family/runner-fleet",
+		}, w.URL+"/compute/v1", w.Client, w.Tokens())
+		far := spec("example-2")
+		far.Machine.Zone = "us-central1-a"
+		for _, s := range []cloud.Spec{spec("example-1"), far} {
+			if err := g.Create(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		network := w.Google.All()[1].Body["networkInterfaces"].([]any)[0].(map[string]any)
+		if network["subnetwork"] != "projects/my-ci-project/regions/us-central1/subnetworks/ci" {
+			t.Errorf("network: %v", network)
+		}
+		vms, err := g.List(t.Context())
+		if err != nil || len(vms) != 2 {
+			t.Fatalf("want both, got %+v, %v", vms, err)
+		}
+		for _, vm := range vms {
+			if err := g.Delete(t.Context(), vm.Ref); err != nil {
+				t.Errorf("delete %s: %v", vm.Name, err)
+			}
+		}
+		time.Sleep(time.Minute)
+		if left := w.Google.VMs(); len(left) > 0 {
+			t.Errorf("still there: %v", left)
+		}
+	})
+}
+
 func TestNoCapacity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)

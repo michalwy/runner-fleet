@@ -59,8 +59,17 @@ docker run --detach --name runner-fleet --restart always \
   runner-fleet
 ```
 
-The user of the container (65532) must be able to read the files. Where the container runs at Google, leave out `google.json` and give
-the machine the service account.
+The user of the container (65532) must be able to read the files. Two ways need no key of Google:
+
+- Where the container runs at Google, leave out `google.json` and give the machine the service account.
+- Elsewhere, `google.json` can be the configuration of a
+  [workload identity federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation), of the type `external_account`.
+  The controller then exchanges another identity, for example the token of a Kubernetes service account, for short-lived ones of
+  Google. Mount the file with that identity too; it may be replaced while the controller runs.
+
+The VMs of a profile may be in several regions. Each region needs a subnet with the name in `provider.google.subnet`. Google keeps the
+image in one place, near the zone in which it was built. Build it near the VMs that are tried first (or choose with
+`gcloud compute images create --storage-location`), and look at the first bills for the transfer of the image to other regions.
 
 - **It must start again when it ends**, as `--restart always` does. It ends with an error when something is wrong at the start or when
   another controller took over.
