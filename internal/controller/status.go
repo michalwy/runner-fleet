@@ -72,7 +72,7 @@ func (c *Controller) profile(name string, known policy.State) status.Profile {
 	if _, exists := rules.Variants[choice.Variant]; !exists && choice.Variant != "" {
 		p.Problem = fmt.Sprintf("Somebody chose %q, but the configuration has no such variant.", choice.Variant)
 	}
-	if p.Active == choice.Variant {
+	if p.Active == choice.Variant && p.Active != p.Default {
 		p.Until = choice.Until
 	}
 	if known.ChoicesUnknown && len(rules.Variants) > 0 {
