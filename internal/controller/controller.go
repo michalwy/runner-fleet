@@ -81,6 +81,9 @@ type Source interface {
 	RepeatJob(ctx context.Context, id int64) error
 	RepeatFailed(ctx context.Context, run int64) error
 
+	// Live returns the jobs that wait or run, with one call for each workflow run that goes on.
+	Live(ctx context.Context) ([]github.Live, error)
+
 	// Queued says when the jobs of a run were queued that have got a runner, by the name of the runner.
 	Queued(ctx context.Context, run int64) (map[string]time.Time, error)
 	// Ended returns the jobs that ended since then and whose runner is wanted, and since when they are complete.
@@ -152,6 +155,7 @@ type repository struct {
 	asked   bool          // the jobs that ended before the start are known
 	from    time.Time     // since when all jobs that ended are known; zero: since the start
 	problem string        // why not longer
+	current current       // the jobs that wait or run
 }
 
 // queue is one scale set: the jobs of a repository for a profile.
@@ -162,6 +166,7 @@ type queue struct {
 	settled bool     // it listens, or the start does not wait for it
 	heard   bool     // there is a session with GitHub
 	wanted  int
+	room    int // the capacity that GitHub was told
 	served  time.Time
 	// ordinary is until when a new VM should not be a Spot VM, because a job was lost too often.
 	ordinary time.Time
@@ -295,6 +300,7 @@ func (c *Controller) work(ctx context.Context) error {
 	c.workers.Go(func() {
 		every(ctx, waitTick, func() { c.askWaits(ctx) })
 	})
+	c.workers.Go(func() { c.watchJobs(ctx) })
 	c.workers.Go(func() {
 		every(ctx, repeatTick, func() { c.repeatLost(ctx) })
 	})
@@ -527,6 +533,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	if c.since.IsZero() {
 		c.since = now
 	}
+	q.repo.current.changed = true
 	c.begin()
 	for _, s := range u.Started {
 		c.started(q, s)
@@ -581,7 +588,10 @@ func (c *Controller) runner(name string) (*vm, *runner) {
 
 func (c *Controller) gotJob(v *vm, r *runner) {
 	if !r.busy {
-		r.busy, r.stopping = true, false
+		r.busy, r.stopping, r.since = true, false, time.Now()
+		if r.job.Name == "" && r.queue != nil {
+			r.queue.repo.current.changed = true
+		}
 		c.log.Info("job started", "vm", v.Name, "repository", r.Repository, "runner", r.Name)
 		delete(c.blocks, v.candidate) // it works
 	}
@@ -641,7 +651,8 @@ func (c *Controller) decide(ctx context.Context) {
 			d.Capacity[i] = 0
 		}
 		if q.set != nil {
-			q.set.SetCapacity(d.Capacity[i])
+			q.room = d.Capacity[i]
+			q.set.SetCapacity(q.room)
 		}
 	}
 	c.history.See(c.status(now))

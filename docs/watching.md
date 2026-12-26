@@ -9,8 +9,8 @@ status:
 
 | Path | What |
 |---|---|
-| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 10 seconds ([more](#the-page-during-an-update)) |
-| `/jobs` | All jobs that ended in the last 24 hours |
+| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that wait, run and have ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 10 seconds ([more](#the-page-during-an-update)) |
+| `/jobs` | All jobs that wait or run, and those that ended in the last 24 hours |
 | `/log` | The last 200 decisions, warnings and errors |
 | `/history` | The numbers of the charts as a table |
 | `/metrics` | Metrics for Prometheus |
@@ -25,6 +25,17 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 
 A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
+
+## Jobs that wait or run
+
+They are at the top of the list of jobs, with the time that they have waited or run so far. When a job ends it moves down to the others.
+
+GitHub's messages do not name every job, so the controller asks for the names: at most every few seconds, and only while something waits or a
+name is missing. New jobs can be in the numbers some seconds before they are in the list. The question costs one call for each workflow run that
+goes on, and all repositories together take at most 1800 of the 5000 calls that GitHub allows in an hour.
+
+If the fleet is full or at a limit, GitHub keeps the other jobs back and does not count them. The page finds them within a minute and counts them
+as waiting.
 
 ## Jobs that ended
 
@@ -78,7 +89,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 |---|---|---|
 | `runner_fleet_active` | | 1 if this controller has the session with GitHub, knows the VMs and decides |
 | `runner_fleet_dry_run` | | 1 if the VMs and the runners are only imagined ([dry run](dry-run.md)) |
-| `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned: `waiting`, `running`, or `missing`, whose runner is gone |
+| `runner_fleet_jobs` | `repository`, `profile`, `state` | Jobs that GitHub has assigned, without those that it keeps back at a limit: `waiting`, `running`, or `missing`, whose runner is gone |
 | `runner_fleet_job_wait_seconds` | `repository`, `profile` | Histogram: from the queue at GitHub until a runner had the job. GitHub is asked for it, so it comes some seconds after the start |
 | `runner_fleet_job_run_seconds` | `repository`, `profile` | Histogram: from then until the job ended |
 | `runner_fleet_job_wait_recent_max_seconds` | | The longest wait of the jobs that got a runner in the last 10 minutes |

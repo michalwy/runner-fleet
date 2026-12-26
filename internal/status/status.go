@@ -27,6 +27,9 @@ type Fleet struct {
 	Queues        []Queue   `json:"queues"`
 	Profiles      []Profile `json:"profiles"`
 	VMs           []VM      `json:"vms"`
+	// Current are the jobs that wait or run now: first those that wait, and of both the newest first. GitHub tells the names of waiting jobs
+	// only when it is asked, so some may be missing for a while.
+	Current []Current `json:"current_jobs"`
 	// LongestWait is that of the jobs that got a runner in the last 10 minutes.
 	LongestWait time.Duration `json:"-"`
 	History     []Point       `json:"-"` // the oldest first
@@ -41,7 +44,7 @@ type Fleet struct {
 // Jobs counts those of all queues.
 func (f Fleet) Jobs() (waiting, running int) {
 	for _, q := range f.Queues {
-		waiting += q.Waiting
+		waiting += q.AllWaiting()
 		running += q.Running
 	}
 	return waiting, running
@@ -55,12 +58,29 @@ type Queue struct {
 	Listening  bool   `json:"listening"` // to GitHub
 	Paused     bool   `json:"paused"`    // because the repository is public
 	Waiting    int    `json:"waiting"`   // jobs that GitHub has assigned and that do not run yet
-	Running    int    `json:"running"`
+	// Held are more jobs that wait. GitHub keeps them back because the fleet has no room for them.
+	Held    int `json:"held_back"`
+	Running int `json:"running"`
 	// Missing are jobs whose runner is gone. GitHub still believes for some minutes that they run.
 	Missing  int       `json:"missing"`
 	Answered time.Time `json:"github_answered,omitzero"`
 	Totals   Totals    `json:"totals"`
 	Day      Count     `json:"last_24h"`
+}
+
+// AllWaiting counts the jobs that wait, whether GitHub has assigned them or not.
+func (q Queue) AllWaiting() int { return q.Waiting + q.Held }
+
+// Current is a job that waits or runs.
+type Current struct {
+	Name       string        `json:"name,omitempty"` // empty if GitHub has not said it yet
+	Repository string        `json:"repository"`
+	Profile    string        `json:"profile"`
+	Runner     string        `json:"runner,omitempty"`
+	URL        string        `json:"url,omitempty"` // of the workflow run
+	Queued     time.Time     `json:"queued,omitzero"`
+	Started    time.Time     `json:"started,omitzero"` // zero while it waits
+	Waited     time.Duration `json:"-"`                // until it started; 0 if it is not known
 }
 
 // Totals count since the start of the controller.
@@ -219,7 +239,7 @@ func (f Fleet) Obstacles() []string {
 		case !q.Listening:
 			say("There is no session with GitHub for %s (%s).", q.Repository, q.Profile)
 		default:
-			waiting[q.Profile] += q.Waiting
+			waiting[q.Profile] += q.AllWaiting()
 		}
 	}
 	if !f.Active {

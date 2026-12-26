@@ -1,0 +1,205 @@
+package controller
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+const (
+	currentTick = 5 * time.Second
+	// callPause is how long it takes until the next question about jobs, for each call that the last one needed. So all repositories
+	// together need at most 1800 of the 5000 calls that GitHub allows in an hour.
+	callPause = 2 * time.Second
+	// currentSoon is when to ask again if GitHub's API did not know all jobs yet, and currentEvery if nothing changes meanwhile.
+	currentSoon  = 15 * time.Second
+	currentEvery = time.Minute
+)
+
+// current is what GitHub's REST API says about the jobs of a repository that wait or run. Its messages do not name all of them: those for
+// which there is no room are not mentioned at all, and a new controller hears nothing about the jobs that run already.
+type current struct {
+	jobs    []github.Live
+	asked   time.Time // before the answer
+	changed bool      // since then
+	next    time.Time // when to ask even if nothing changes
+	fails   bool
+}
+
+// known returns the job of a runner. It is empty as long as GitHub has not said it.
+func (r *runner) known() github.Job {
+	if r.job.Name != "" {
+		return r.job
+	}
+	return r.live.Job
+}
+
+// waiting counts the jobs of a queue that GitHub has assigned and that do not run, and those that run without a name. The lock must be held.
+func (c *Controller) waiting(q *queue) (waiting, nameless int) {
+	waiting = q.wanted - len(q.lost)
+	for _, v := range c.vms {
+		for _, r := range v.runners {
+			if r.queue == q && r.busy {
+				waiting--
+				if r.known().Name == "" {
+					nameless++
+				}
+			}
+		}
+	}
+	return max(0, waiting), nameless
+}
+
+// full tells whether GitHub may keep jobs back.
+func (q *queue) full() bool { return q.heard && !q.repo.public && q.wanted >= q.room }
+
+// watchJobs asks for the names of the jobs that wait or run, one repository after the other. It is for the status only, so nobody waits for
+// it, and it asks only while there is something that the messages did not say.
+func (c *Controller) watchJobs(ctx context.Context) {
+	for pause(ctx, currentTick) {
+		repo, source := c.curious()
+		if repo == nil {
+			continue
+		}
+		asked := time.Now()
+		call, cancel := context.WithTimeout(ctx, callTime)
+		jobs, err := source.Live(call)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		runs := map[int64]bool{}
+		for _, j := range jobs {
+			runs[j.Run] = true
+		}
+		c.learn(repo, jobs, asked, err)
+		pause(ctx, callPause*time.Duration(2+len(runs)))
+	}
+}
+
+// curious returns the repository to ask next, or nil. It forgets the jobs of those that need no question.
+func (c *Controller) curious() (next *repository, source Source) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	need := map[*repository]bool{}
+	for _, q := range c.queues {
+		waiting, nameless := c.waiting(q)
+		need[q.repo] = need[q.repo] || q.heard && !q.repo.public && (waiting+nameless > 0 || q.full())
+	}
+	for _, r := range c.repos {
+		switch {
+		case !need[r]:
+			r.current = current{}
+		case r.source == nil || !r.current.changed && time.Now().Before(r.current.next):
+		case next == nil || r.current.asked.Before(next.current.asked):
+			next, source = r, r.source
+		}
+	}
+	return next, source
+}
+
+func (c *Controller) learn(repo *repository, jobs []github.Live, asked time.Time, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := &repo.current
+	if err != nil {
+		if !now.fails {
+			c.log.Warn("GitHub does not name the jobs that wait", "repository", repo.Name, "error", err)
+		}
+		now.asked, now.changed, now.next, now.fails = asked, false, time.Now().Add(currentEvery), true
+		return
+	}
+	*now = current{jobs: jobs, asked: asked, next: time.Now().Add(currentEvery)}
+	for _, v := range c.vms {
+		for _, r := range v.runners {
+			if i := slices.IndexFunc(jobs, func(j github.Live) bool { return j.Runner == r.Name }); i >= 0 {
+				r.live = jobs[i]
+			}
+		}
+	}
+	for _, q := range c.queues {
+		if q.repo != repo {
+			continue
+		}
+		if waiting, nameless := c.waiting(q); nameless > 0 || len(c.waitingJobs(q)) < waiting {
+			now.next = time.Now().Add(currentSoon)
+		}
+	}
+}
+
+// waitingJobs returns the jobs of a queue that waited at the last question and did not start since. The lock must be held.
+func (c *Controller) waitingJobs(q *queue) (jobs []github.Live) {
+	started := map[github.Job]bool{}
+	for _, v := range c.vms {
+		for _, r := range v.runners {
+			if r.queue == q && r.busy {
+				started[r.known()] = true
+			}
+		}
+	}
+	for _, j := range q.repo.current.jobs {
+		if j.Runner == "" && slices.Contains(j.Labels, q.profile) && !started[j.Job] {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs
+}
+
+// addCurrent adds the jobs that wait or run to a status. The lock must be held.
+func (c *Controller) addCurrent(f *status.Fleet) {
+	ended := map[string]time.Time{}
+	for _, j := range f.Ended {
+		if key := j.URL + " " + j.Name; ended[key].IsZero() { // the newest one is first
+			ended[key] = j.Ended
+		}
+	}
+	var waiting, running []status.Current
+	for i, q := range c.queues {
+		n := 0
+		for _, j := range c.waitingJobs(q) {
+			url := c.runURL(q.repo.Name, j.Run)
+			if ended[url+" "+j.Name].After(q.repo.current.asked) {
+				continue
+			}
+			n++
+			waiting = append(waiting, status.Current{Name: j.Name, Repository: q.repo.Name, Profile: q.profile, URL: url, Queued: j.Queued})
+		}
+		if q.full() {
+			f.Queues[i].Held = max(0, n-f.Queues[i].Waiting)
+		}
+	}
+	for _, v := range c.vms {
+		for _, r := range v.runners {
+			if r.busy && r.queue != nil {
+				running = append(running, c.runs(r))
+			}
+		}
+	}
+	slices.SortFunc(waiting, func(a, b status.Current) int { return cmp.Or(b.Queued.Compare(a.Queued), cmp.Compare(a.Name, b.Name)) })
+	slices.SortFunc(running, func(a, b status.Current) int {
+		return cmp.Or(b.Started.Compare(a.Started), cmp.Compare(a.Runner, b.Runner))
+	})
+	f.Current = slices.Concat(waiting, running)
+}
+
+// runs describes the job of a busy runner.
+func (c *Controller) runs(r *runner) status.Current {
+	repo := r.queue.repo
+	job := status.Current{
+		Name: r.known().Name, Repository: repo.Name, Profile: r.queue.profile, Runner: r.Name, URL: c.runURL(repo.Name, r.known().Run), Started: r.since,
+	}
+	if !r.live.Started.IsZero() {
+		job.Queued, job.Started, job.Waited = r.live.Queued, r.live.Started, max(0, r.live.Started.Sub(r.live.Queued))
+	}
+	if b := c.begun[r.Name]; b != nil {
+		job.Started, job.Waited = b.at, max(job.Waited, b.atLeast)
+	}
+	if w, ok := c.waits[r.Name]; ok {
+		job.Started, job.Waited = w.at, w.waited
+	}
+	return job
+}

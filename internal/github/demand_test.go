@@ -37,7 +37,8 @@ func TestLive(t *testing.T) {
 		return map[string]any{"workflow_runs": runs}
 	})
 	job := func(id int, status, label string) any {
-		return map[string]any{"id": id, "name": fmt.Sprintf("job-%d", id), "status": status, "labels": []string{"other", label}, "created_at": queued}
+		return map[string]any{"id": id, "name": fmt.Sprintf("job-%d", id), "status": status, "labels": []string{"other", label}, "created_at": queued,
+			"started_at": queued.Add(time.Minute), "runner_name": map[string]string{"in_progress": "example-1"}[status]}
 	}
 	answer("/repos/example/app/actions/runs/1/jobs", func(r *http.Request) any { // two pages
 		jobs := []any{job(100, "queued", "fleet")}
@@ -63,7 +64,7 @@ func TestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := github.Live{ID: 100, Job: github.Job{Name: "job-100", Run: 1}, Labels: []string{"other", "fleet"}, Queued: queued}
-	if len(live) != 2 || !reflect.DeepEqual(live[0], want) || live[1].ID != 200 {
+	if len(live) != 2 || !reflect.DeepEqual(live[0], want) || live[1].ID != 200 || live[1].Runner != "example-1" || !live[1].Started.Equal(queued.Add(time.Minute)) {
 		t.Errorf("got %+v", live)
 	}
 }

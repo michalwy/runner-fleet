@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html/template"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,7 +17,9 @@ import (
 const (
 	shown   = 12
 	trouble = 5  // older warnings and errors
-	ended   = 12 // jobs
+	listed  = 20 // jobs, of which up to
+	waiting = 5  // wait
+	running = 10 // run
 )
 
 var functions = template.FuncMap{
@@ -104,10 +107,54 @@ func (o overview) Day() status.Count { return status.CountJobs(o.Ended) }
 
 func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
 
-// LastEnded is the same with only the last jobs.
-func (o overview) LastEnded() overview {
-	o.Ended = o.Ended[:min(len(o.Ended), ended)]
-	return o
+// The states of jobs that have no result yet.
+const (
+	jobWaits = "waiting"
+	jobRuns  = "running"
+)
+
+// jobRows are lines of the list of jobs.
+type jobRows struct {
+	overview
+	Rows []status.Job // Ended is since when they wait or run, if they have not ended
+	More string       // what is missing
+}
+
+// AllJobs lists the jobs that wait, run or have ended, in this order, and of each the newest first.
+func (o overview) AllJobs() jobRows { return o.jobs(math.MaxInt, math.MaxInt, math.MaxInt) }
+
+// LastJobs is the same without the older ones.
+func (o overview) LastJobs() jobRows { return o.jobs(listed, waiting, running) }
+
+func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
+	rows := jobRows{overview: o}
+	n := map[string]int{}
+	for _, j := range o.Current {
+		one := status.Job{Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, URL: j.URL, Result: jobRuns, Ended: j.Started, Waited: j.Waited}
+		one.Ran = max(1, o.Now.Sub(j.Started))
+		limit := mostRunning
+		if j.Started.IsZero() {
+			one.Result, one.Ended, one.Waited, one.Ran, limit = jobWaits, j.Queued, max(1, o.Now.Sub(j.Queued)), 0, mostWaiting
+		}
+		if n[one.Result]++; n[one.Result] <= limit {
+			rows.Rows = append(rows.Rows, one)
+		}
+	}
+	rows.Rows = append(rows.Rows, o.Ended[:min(len(o.Ended), max(0, most-len(rows.Rows)))]...)
+	var more []string
+	for _, m := range []struct {
+		n    int
+		text string
+	}{
+		{n[jobWaits] - mostWaiting, "%d that wait"}, {o.Waiting() - n[jobWaits], "%d that wait and whose names GitHub has not said yet"},
+		{n[jobRuns] - mostRunning, "%d that run"},
+	} {
+		if m.n > 0 {
+			more = append(more, fmt.Sprintf(m.text, m.n))
+		}
+	}
+	rows.More = strings.Join(more, ", ")
+	return rows
 }
 
 // EndedGap says which jobs that ended in the last 24 hours are missing.

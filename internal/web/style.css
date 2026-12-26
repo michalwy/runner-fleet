@@ -32,6 +32,7 @@ a { color: var(--fill); }
 .lost { position: fixed; top: 0; right: 20px; left: 20px; z-index: 1; max-width: 1100px; margin: 8px auto; border-color: var(--bad); background: var(--card); }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
+.runs { color: var(--fill); }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px 24px; }
 .figures h2 { margin: 0; font-size: 13px; font-weight: normal; color: var(--quiet); }
 .figures p { margin: 0; font-size: 30px; line-height: 1.3; }
