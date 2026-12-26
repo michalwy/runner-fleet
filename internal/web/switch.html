@@ -8,6 +8,7 @@
 </head>
 <body>
 <header><h1>Switch {{.Profile.Name}}</h1><p><a href="./">Back to {{.Fleet}}</a></p></header>
+{{template "clouds"}}
 <main>
 {{with .Failure}}<section role="alert"><p class="bad">▲ {{.}}</p></section>{{end}}
 <form method="post" action="switch">

@@ -14,6 +14,7 @@
   {{if .Active}}<p class="good">● Working</p>{{else}}<p class="bad">▲ Decides nothing now</p>{{end}}
   <p class="quiet">{{clock .Now}}, new every 10 seconds</p>
 </header>
+{{template "clouds"}}
 <main>
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
@@ -62,7 +63,7 @@
     {{range .Oldest}}
     <article>
       <h3>{{.Name}} <span>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{if or .Busy (eq .State "ready")}}, {{.Busy}} of {{.Slots}}{{end}}</span></h3>
-      <p class="quiet">{{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{if gt (len $.Profiles) 1}}{{.Profile}}, {{end}}{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
+      <p class="quiet">{{template "cloud" .Cloud}} {{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{if gt (len $.Profiles) 1}}{{.Profile}}, {{end}}{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
       <ul>
         {{- range .Runners}}
         {{- if .Busy}}
@@ -150,15 +151,20 @@
 </main>
 </body>
 </html>
+{{/* The icons of the clouds, once for each page. A cloud without one shows its name. The picture is from github.com/gilbarbara/logos, CC0. */}}
+{{define "clouds"}}<svg class="hidden" aria-hidden="true"><symbol id="google" viewBox="0 0 256 206"><path fill="#ea4335" d="m170.252 56.819l22.253-22.253l1.483-9.37C153.437-11.677 88.976-7.496 52.42 33.92C42.267 45.423 34.734 59.764 30.717 74.573l7.97-1.123l44.505-7.34l3.436-3.513c19.797-21.742 53.27-24.667 76.128-6.168z"/><path fill="#4285f4" d="M224.205 73.918a100.25 100.25 0 0 0-30.217-48.722l-31.232 31.232a55.52 55.52 0 0 1 20.379 44.037v5.544c15.35 0 27.797 12.445 27.797 27.796c0 15.352-12.446 27.485-27.797 27.485h-55.671l-5.466 5.934v33.34l5.466 5.231h55.67c39.93.311 72.553-31.494 72.864-71.424a72.3 72.3 0 0 0-31.793-60.453"/><path fill="#34a853" d="M71.87 205.796h55.593V161.29H71.87a27.3 27.3 0 0 1-11.399-2.498l-7.887 2.42l-22.409 22.253l-1.952 7.574c12.567 9.489 27.9 14.825 43.647 14.757"/><path fill="#fbbc05" d="M71.87 61.426C31.94 61.663-.237 94.227.001 134.158a72.3 72.3 0 0 0 28.222 56.88l32.248-32.246c-13.99-6.322-20.208-22.786-13.887-36.776s22.786-20.208 36.775-13.888a27.8 27.8 0 0 1 13.887 13.888l32.248-32.248A72.22 72.22 0 0 0 71.87 61.427"/></symbol></svg>{{end}}
+{{define "cloud"}}{{if eq . "google"}}<svg class="cloud" role="img" aria-label="Google Cloud"><title>Google Cloud</title><use href="#google"/></svg>{{else if .}}<small>{{.}}</small>{{end}}{{end}}
+
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>Time, UTC</th><th>State</th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
+  <thead><tr><th>Time, UTC</th><th>State</th><th><span class="hidden">Cloud</span></th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th></tr></thead>
   <tbody>
   {{range .Rows}}
   <tr><td>{{$.When .Ended}}</td>
     <td>{{if eq .Result "waiting"}}<span class="quiet">○ waiting</span>{{else if eq .Result "running"}}<span class="runs">● running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
       {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}</td>
-    <td title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
+    <td>{{template "cloud" .Cloud}}</td>
+    <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
     <td title="{{.Repository}}">{{$.Short .Repository}}</td>
     <td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td></tr>
   {{end}}
@@ -178,7 +184,7 @@
 {{end}}
 {{define "machines"}}
 <span class="machines">{{.Slots}} jobs per VM, {{size .JobMemory}} each{{if .DockerMemory}}, of which {{size .DockerMemory}} hold the data of Docker{{end}}. Tried in this order:
-{{range $i, $c := .Candidates}}<br>{{inc $i}}. {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock $c.AloneUntil}}</span>{{end}}{{end}}</span>
+{{range $i, $c := .Candidates}}<br>{{inc $i}}. {{template "cloud" $c.Cloud}} {{$c.Machine}}{{if not $c.AloneUntil.IsZero}} <span class="bad">▲ not tried until {{clock $c.AloneUntil}}</span>{{end}}{{end}}</span>
 {{end}}
 {{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 

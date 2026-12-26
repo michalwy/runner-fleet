@@ -87,7 +87,7 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 		}
 		jobs = append(jobs, status.Job{
 			Name: j.Name, Repository: repo.Name, Profile: c.queues[i].profile, Runner: j.Runner, URL: c.runURL(repo.Name, j.Run), Result: result,
-			Ended: j.Completed, Waited: j.Waited(), Ran: j.Ran(), Repeated: j.Repeated,
+			Ended: j.Completed, Waited: j.Waited(), Ran: j.Ran(), Repeated: j.Repeated, Cloud: c.settings.Cloud,
 		})
 	}
 	c.jobs.Fill(jobs)

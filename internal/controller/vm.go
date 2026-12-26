@@ -112,7 +112,7 @@ func (c *Controller) adopt(ctx context.Context, found cloud.VM) (*vm, error) {
 	if n, ok := c.settings.Policy.Profiles[v.profile].SlotsOf(v.variant); ok && n > 0 {
 		v.slots = n
 	}
-	v.machine = status.Machine{Type: found.Type, Zone: found.Zone, Spot: found.Spot}
+	v.machine = status.Machine{Cloud: c.settings.Cloud, Type: found.Type, Zone: found.Zone, Spot: found.Spot}
 	v.exists = time.Now()
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
 	for _, r := range found.Orders.Runners {

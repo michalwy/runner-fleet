@@ -77,7 +77,8 @@ type Current struct {
 	Repository string        `json:"repository"`
 	Profile    string        `json:"profile"`
 	Runner     string        `json:"runner,omitempty"`
-	URL        string        `json:"url,omitempty"` // of the workflow run
+	Cloud      string        `json:"cloud,omitempty"` // of the runner
+	URL        string        `json:"url,omitempty"`   // of the workflow run
 	Queued     time.Time     `json:"queued,omitzero"`
 	Started    time.Time     `json:"started,omitzero"` // zero while it waits
 	Waited     time.Duration `json:"-"`                // until it started; 0 if it is not known
@@ -164,9 +165,10 @@ type Candidate struct {
 
 // Machine says what a VM is made of.
 type Machine struct {
-	Type string `json:"type"`
-	Zone string `json:"zone"`
-	Spot bool   `json:"spot"`
+	Cloud string `json:"cloud"` // the name of the provider in the configuration, like google
+	Type  string `json:"type"`
+	Zone  string `json:"zone"`
+	Spot  bool   `json:"spot"`
 }
 
 func (m Machine) String() string {

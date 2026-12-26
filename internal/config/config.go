@@ -42,6 +42,14 @@ type Provider struct {
 	Google *Google `yaml:"google"`
 }
 
+// Name is the short name of the cloud, as in the configuration.
+func (p Provider) Name() string {
+	if p.Google != nil {
+		return "google"
+	}
+	return ""
+}
+
 // Google says where in Google Cloud the VMs are created.
 type Google struct {
 	Project string `yaml:"project"`

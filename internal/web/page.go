@@ -130,7 +130,10 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	rows := jobRows{overview: o}
 	n := map[string]int{}
 	for _, j := range o.Current {
-		one := status.Job{Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, URL: j.URL, Result: jobRuns, Ended: j.Started, Waited: j.Waited}
+		one := status.Job{
+			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL,
+			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
+		}
 		one.Ran = max(1, o.Now.Sub(j.Started))
 		limit := mostRunning
 		if j.Started.IsZero() {

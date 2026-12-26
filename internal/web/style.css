@@ -42,6 +42,8 @@ meter::-webkit-meter-inner-element { display: block; }
 meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; background: var(--track); }
 meter::-webkit-meter-optimum-value { border-radius: 3px; background: var(--fill); }
 meter::-moz-meter-bar { border-radius: 3px; background: var(--fill); }
+.cloud { width: 16px; height: 13px; vertical-align: -1px; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .wide { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 16px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -72,7 +74,7 @@ article ul + p { margin-top: 4px; }
 .ended .charts { margin-top: 12px; }
 .jobs { font-size: 14px; }
 .jobs th, .jobs td { padding: 4px 16px 4px 0; white-space: nowrap; }
-.jobs td:nth-child(3) { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jobs .name { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .variants { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px 32px; }
 @media (min-width: 1100px) {
   .now { grid-template-columns: minmax(330px, 1fr) minmax(0, 3fr); }

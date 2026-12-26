@@ -43,6 +43,7 @@ const (
 type Settings struct {
 	Fleet        string
 	GitHubURL    string // for links
+	Cloud        string // where the VMs are, for the status
 	Policy       policy.Settings
 	Profiles     map[string]Profile
 	MaxRetries   map[string]int // by profile: how often a job is repeated that was lost with its VM
@@ -571,7 +572,7 @@ func (c *Controller) finish(q *queue, f github.Finished) {
 	}
 	c.jobs.Finish(status.Job{
 		Name: f.Job.Name, Repository: q.repo.Name, Profile: q.profile, Runner: f.Runner, URL: c.runURL(q.repo.Name, f.Job.Run), Result: f.Result,
-		Ended: f.At, Waited: c.waitedAt(q, f), Ran: f.Ran,
+		Ended: f.At, Waited: c.waitedAt(q, f), Ran: f.Ran, Cloud: c.settings.Cloud,
 	})
 }
 
@@ -711,7 +712,7 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	variant := c.settings.Profiles[id.Profile][id.Variant]
 	m := variant.Machines[id.Index]
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, id.Profile, id.Variant, now)
-	v.machine = status.Machine{Type: m.Type, Zone: m.Zone, Spot: m.Spot}
+	v.machine = status.Machine{Cloud: c.settings.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.limits = id, variant.Limits
 	v.slots, _ = c.settings.Policy.Profiles[id.Profile].SlotsOf(id.Variant)
 	c.vms[v.Name] = v

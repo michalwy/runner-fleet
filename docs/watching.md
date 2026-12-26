@@ -23,6 +23,8 @@ you allow it.
 
 Without `status` nothing listens. The log says the same as the page, one JSON line for each decision.
 
+The small icon at VMs, kinds of VMs and jobs says in which cloud they are. A cloud without an icon shows its name.
+
 A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
 

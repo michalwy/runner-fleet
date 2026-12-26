@@ -123,7 +123,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		return err
 	}
 	settings := controller.Settings{
-		Fleet: c.Fleet, GitHubURL: to.github.Web, Policy: c.Policy(), Profiles: map[string]controller.Profile{}, MaxRetries: map[string]int{},
+		Fleet: c.Fleet, GitHubURL: to.github.Web, Cloud: c.Provider.Name(), Policy: c.Policy(), Profiles: map[string]controller.Profile{}, MaxRetries: map[string]int{},
 	}
 	var zones []string
 	for name, p := range c.Profiles {

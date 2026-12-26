@@ -22,6 +22,7 @@ type Job struct {
 	Repository string
 	Profile    string
 	Runner     string // only this job had it
+	Cloud      string // where the runner was
 	URL        string // of the workflow run
 	Result     string
 	Ended      time.Time
