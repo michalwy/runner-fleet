@@ -504,7 +504,7 @@ page, which marks everything with its cloud.
 
 ## 6a. AWS, and two clouds at once
 
-*Being built, December 2026.* Nothing of it has run at the real AWS yet; what only a trial can show is listed at the end. AWS EC2 does the same
+*Built in December 2026* ([manual](aws.md)). Nothing of it has run at the real AWS yet; what only a trial can show is listed at the end. AWS EC2 does the same
 as Google, but several things that Google gives have to be put together from other services:
 
 | Need | Google | AWS |
@@ -556,7 +556,8 @@ configuration any more is not asked. Its VMs end by their schedule.
 end. New jobs do not come from the notice on.
 
 **Local disks.** Some types of both clouds have an NVMe disk inside. The VM uses it by itself for the data of the jobs' Docker, which is what `docker_memory`
-does with memory. It is empty at the start and gone with the VM.
+does with memory. It is empty at the start and gone with the VM. The workspace of a job stays on the disk of the VM, beside the image of the job. Only the
+first local disk is used, and without one, or if it does not work, everything is on the disk of the VM.
 
 **amd64 only**, as before. The image and the job image would have to be built twice for arm64; nothing in the controller stands in the way.
 

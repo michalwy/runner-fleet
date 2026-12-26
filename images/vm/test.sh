@@ -6,7 +6,7 @@ name=runner-fleet-image-test
 cleanup() {
   docker rm --force "$name" > /dev/null || true
   systemctl stop runner-fleet-agent
-  systemctl revert sysbox-fs runner-fleet-agent
+  systemctl revert sysbox-fs runner-fleet-agent runner-fleet-disk
 }
 trap cleanup EXIT
 
@@ -66,12 +66,20 @@ echo "the user $inside in the job is $outside on the VM"
 [ "$inside" = 0 ] && [ "$outside" != 0 ]
 
 test -x /usr/local/bin/runner-fleet-agent
-systemctl is-enabled runner-fleet-agent
+systemctl is-enabled runner-fleet-agent runner-fleet-disk
+/usr/local/sbin/runner-fleet-disk | grep "no local disk"
 
-# The start of a VM on which Sysbox hangs the first time. Something else takes the place of the agent.
+# The start of a VM on which Sysbox hangs the first time. Something else takes the place of the agent, and a file the place of a local disk.
 docker rm --force "$name" > /dev/null
 systemctl stop docker.socket docker sysbox
-mkdir -p /run/systemd/system/sysbox-fs.service.d /run/systemd/system/runner-fleet-agent.service.d
+mkdir -p /run/systemd/system/{sysbox-fs,runner-fleet-agent,runner-fleet-disk}.service.d
+truncate --size 8G /var/tmp/local-disk
+loop=$(losetup --find --show /var/tmp/local-disk)
+cat > /run/systemd/system/runner-fleet-disk.service.d/test.conf << END
+[Service]
+ExecStart=
+ExecStart=/usr/local/sbin/runner-fleet-disk $loop
+END
 cat > /run/systemd/system/sysbox-fs.service.d/test.conf << 'END'
 [Service]
 ExecStart=
@@ -83,10 +91,29 @@ ExecStart=
 ExecStart=/bin/sleep infinity
 END
 systemctl daemon-reload
-systemctl start --no-block runner-fleet-agent
+systemctl start --no-block runner-fleet-disk runner-fleet-agent
 for _ in $(seq 60); do
   systemctl is-active --quiet runner-fleet-agent && break
   sleep 1
 done
 test -e /run/hung-once
 systemctl is-active runner-fleet-agent sysbox docker
+
+# The data of a job's Docker is on the local disk, and the job works as before.
+[ "$(findmnt --noheadings --output SOURCE /var/lib/sysbox)" = "$loop" ]
+used() { df --output=used --block-size 1M /var/lib/sysbox | tail -n 1; }
+before=$(used)
+docker run --rm --runtime sysbox-runc --memory 2g --entrypoint bash runner-fleet-job -c '
+  dockerd > /var/log/dockerd.log 2>&1 & until docker info > /dev/null 2>&1; do sleep 0.5; done
+  docker run --rm docker.io/library/busybox:1.38 echo "Docker works on the local disk"
+  dd if=/dev/zero of=/var/lib/docker/test bs=1M count=100 status=none && sync && sleep 5' &
+sleep 1
+most=$before
+while kill -0 $! 2> /dev/null; do
+  now=$(used)
+  [ "$now" -le "$most" ] || most=$now
+  sleep 1
+done
+wait $!
+echo "the job used $((most - before)) MB of the local disk"
+[ $((most - before)) -ge 100 ]

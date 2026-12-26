@@ -1,0 +1,12 @@
+[Unit]
+Description=Local disk for the jobs of runner-fleet
+# Only an order: if it fails, Sysbox starts all the same.
+Before=sysbox.service sysbox-mgr.service sysbox-fs.service docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/runner-fleet-disk
+
+[Install]
+WantedBy=multi-user.target
