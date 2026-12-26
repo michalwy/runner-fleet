@@ -134,6 +134,28 @@ A profile lists candidates in order: machine type, zone, Spot or ordinary. If th
 tried and the failed one is left alone for some minutes. The same happens after a VM that never reported or broke, so that a bad
 image does not create one VM after the other.
 
+### Variants: switching a profile to other VMs
+
+*Milestone 3, not built yet.* A profile can have several **variants**, for example a cheap one and a fast one, and exactly one of
+them is active. The status page switches between them (section 8). Workflows do not notice: the label in `runs-on` is the
+profile, whatever variant is active.
+
+- A variant has its own `vms`, `slots` and `job_memory`, and any later setting that depends on the machine. Everything else belongs
+  to the profile, and `limits` count the VMs of all variants together. A switch can never raise a limit.
+- **The configuration defines the variants, the status page only chooses one.** The choice is kept outside of the configuration
+  (section 5), so that a deployment does not undo it. The controller only reads the configuration. A wrong definition costs money
+  or stops jobs, and in a file every change can be reviewed and taken back.
+- A choice can have an end ("fast, for 4 hours"). Then the default variant is active again. The end is stored as a point in time, so
+  a restart does not prolong it.
+- **A switch counts for new VMs.** A VM of another variant is drained like one that is too old: it gets no new runner, its jobs
+  finish, then it goes. Until then it counts for the limits, so at `max_vms` the first VM of the new variant has to wait for it.
+- Whether a VM is drained for this reason is decided anew each time and not remembered. After switching back, the VMs that are still
+  there are used again.
+- Every VM has its variant as a label, and its orders keep the `job_memory` that it was created with. So a restart in the middle of
+  a switch changes nothing. A VM whose variant is not in the configuration any more is drained.
+
+The policy stays a pure function: the choice is one more input, and with the time, which it already gets, it knows the active variant.
+
 ### Lost Spot VMs
 
 1. The cloud takes the VM back with short notice (Google: up to 30 seconds). The agent waits for that notice, reports it, and
@@ -159,7 +181,8 @@ something halfway. Such jobs belong in a profile without Spot.
 ### Never forget a VM
 
 - Every VM carries the fleet's label. The cloud's list is the truth: the controller keeps no database, and rebuilds its
-  state from the cloud and from GitHub after a restart. The orders in the VM's metadata name its runners.
+  state from the cloud and from GitHub after a restart. The only thing it stores is the chosen variant (section 5), which is a
+  wish of a person and can be read nowhere else. The orders in the VM's metadata name its runners.
 - A VM whose creation failed for any reason but missing capacity may exist all the same. The controller deletes it, and counts it
   until it is missing in the cloud's list.
 - The VM hours of the last 24 hours are only in the controller's memory. After a restart it counts the VMs that exist, but not
@@ -174,7 +197,7 @@ something halfway. Such jobs belong in a profile without Spot.
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
 their files. [`config.example.yaml`](../config.example.yaml) shows what the current version understands: one repository with one
-profile, and not yet `max_retries` and `priority`. What it does not understand, it refuses. This is the goal:
+profile, and not yet `max_retries`, `priority`, `variants` and `choices`. What it does not understand, it refuses. This is the goal:
 
 ```yaml
 fleet: example
@@ -190,22 +213,33 @@ limits:                        # both are required
   max_vms: 8
   max_vm_hours_per_day: 100    # in the last 24 hours; above it: no new VM, and a metric to alert on
 profiles:
-  fleet:
-    slots: 2
-    job_memory: 6g
+  fleet:                       # with variants: slots, job_memory and vms are in each of them
     idle_timeout: 5m
     max_age: 12h
     max_retries: 3
-    vms:                       # tried in this order
-      - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
-      - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }
-      - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
-  fleet-release:
+    default_variant: cheap     # required with variants
+    variants:
+      cheap:
+        slots: 2
+        job_memory: 6g
+        vms:                   # tried in this order
+          - { type: e2-standard-4, zone: europe-west1-b, spot: true }
+          - { type: e2-standard-4, zone: europe-west1-c, spot: true }
+          - { type: e2-standard-4, zone: europe-west1-b, spot: false }
+      fast:
+        slots: 2
+        job_memory: 6g
+        vms:
+          - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
+          - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
+  fleet-release:               # without variants
     slots: 1
     job_memory: 12g
     idle_timeout: 2m
     vms:
       - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
+choices:                       # where the chosen variants are kept; without it nothing can be switched
+  kubernetes: { config_map: runner-fleet-choices }
 repositories:
   - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }
   - { name: example/api, profiles: [fleet] }
@@ -214,6 +248,44 @@ repositories:
 Not every machine type accepts every type of disk, so a candidate can name one; `pd-balanced` is the default.
 
 Profiles do not share VMs in the first version. That is simple and safe, and costs a little packing.
+
+### Where the chosen variant is kept
+
+*Milestone 3, not built yet.* The controller can move to another machine at any time, so a file beside it is not enough in a
+cluster. The first store is therefore a Kubernetes **ConfigMap**. The rest of the program does not know that. It sees only this:
+
+```go
+// Store keeps what a person chose. It decides nothing.
+type Store interface {
+    Load(ctx context.Context) (Choices, error)   // no error if nothing was ever saved
+    Save(ctx context.Context, c Choices) error   // ErrConflict: somebody else changed it since Load
+}
+
+type Choices struct {
+    Profiles map[string]Choice // a profile that is missing uses its default variant
+    Revision string            // of the store, for ErrConflict; without meaning for everybody else
+}
+
+type Choice struct {
+    Variant string
+    Until   time.Time // zero: until somebody changes it
+}
+```
+
+- **Another place is one more implementation and one more key below `choices`**, exactly one of which may be set. Checking names,
+  the end of a choice and the default are outside of the store, so no implementation repeats them. All implementations pass the
+  same tests, also the pretended one.
+- The second one is a file (`choices: { file: { path: ... } }`), for those who run the controller without Kubernetes.
+- **Save first, then switch.** If saving fails, the status page says so and nothing changes. It never shows a choice that a restart
+  would forget. After `ErrConflict` the controller loads the choices again and the person sees the new state.
+- **If the store does not answer**, the last known choice stays. After a start there is none yet: then the default variant is
+  used, no VM is drained because of its variant, and the controller keeps asking. Jobs do not wait for the store.
+- A choice of a variant that the configuration does not have counts as no choice. The log and the status page say so.
+
+The ConfigMap is in the controller's own namespace and has one key per profile. It holds nothing secret. The controller needs `get`
+and `update` for this one name. Kubernetes cannot limit `create` to a name, so there are two ways: allow `create` for ConfigMaps in the
+namespace, or create an empty one beforehand, which needs less permission. Whoever deploys it with a tool that restores what it
+deployed must exclude its `data`, or the tool undoes every switch.
 
 ## 6. Controller and VM without a connection
 
@@ -279,14 +351,23 @@ second provider.
 - **What stays:** one kernel for all jobs of a VM, and VMs are reused. A kernel exploit in one job can reach the jobs beside it and
   after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job. Jobs with
   production keys should run in such a profile or elsewhere.
+- **Switching a variant is the only thing that the status page can change.** The worst that somebody can do with it is to choose
+  another variant from the configuration, within the same limits. It is off until access to it is configured (section 8).
 - **Public repositories are refused** at the start and checked again every hour. If one becomes public, its scale sets are paused.
 
 ## 8. Operation
 
-- **Metrics** for Prometheus: waiting and running jobs per repository and profile, waiting time, VMs by state, VM hours, slots
-  used, jobs lost and repeated, errors by kind, time since GitHub and the cloud last answered.
+- **Metrics** for Prometheus: waiting and running jobs per repository and profile, waiting time, VMs by state, VM hours, the
+  active variant, slots used, jobs lost and repeated, errors by kind, time since GitHub and the cloud last answered.
 - **Log:** one JSON line per decision, with its reason ("create: 3 jobs, 1 free slot").
-- **Status page:** read-only, on the internal port: queue, VMs, what runs where, links to the jobs.
+- **Status page:** on the internal port: queue, VMs, what runs where, links to the jobs, the active variant of each profile and until
+  when, VMs that are still drained after a switch, and the VM hours of each variant in the last 24 hours. Everybody who reaches
+  the port may read it.
+- **Before switching** the page shows the whole definition of every variant: its candidates in their order, slots and memory per
+  job. It cannot edit them.
+- **Switching a variant** on the status page is its only action that changes something. It needs `choices` in the configuration and
+  a sign-in; without both, the page is read-only. Requests that another web page sends are refused. Every switch is a line in the log,
+  with the old and the new variant and the end. *Open:* which kind of sign-in (section 12).
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything.
 - **Dry run:** `--dry-run` decides and logs, and changes nothing. (Milestone 3: learning the demand needs a scale set and its only
@@ -359,7 +440,7 @@ Each one ends with something that can be shown.
 1. **Smallest useful version.** One repository, one profile, Google, Spot or not: scale up from zero, pack, reuse, delete, limits,
    restart, falling back to other candidates. Policy tests, simulator, isolation tests. *Done when* a real repository has used it for a week without a VM left behind.
 2. **Losses and releases.** Repeating lost jobs, several profiles.
-3. **Several repositories.** Sharing, priorities, metrics, status page, MCP server, dry run, documentation for others, first tagged release.
+3. **Several repositories.** Sharing, priorities, metrics, status page, variants and their store, MCP server, dry run, documentation for others, first tagged release.
 4. **Later, only if somebody needs it:** a second cloud, arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
@@ -371,3 +452,9 @@ Each one ends with something that can be shown.
 3. How does somebody else get the VM image? For now with a build script for their own project (`images/vm/build.sh`). A public image
    would be easier for them.
 4. How does the controller still know which jobs were lost when it restarts before it repeated them? It has no database (section 4).
+   The store for the chosen variant (section 5) could keep that too, but then everybody would need one.
+5. How does a person sign in to switch a variant? Proposal: a password from a file, like the other secrets, because it needs nothing
+   else. The alternative is a proxy in front of the page that signs people in and passes the name on; then the controller must be
+   sure that nobody reaches it around the proxy.
+6. Is one switch per profile right, or should one switch change all profiles together? Per profile is the proposal: a profile for
+   releases often needs no variants at all.
