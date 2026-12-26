@@ -32,7 +32,7 @@ var functions = template.FuncMap{
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
 	"until":    func(t time.Time, step time.Duration) string { return t.Add(step).UTC().Format("15:04") },
 	"script":   func() template.JS { return script },
-	"at":       func(v status.Variant, now time.Time) variantAt { return variantAt{v, now} },
+	"at":       func(v status.Variant, p status.Profile, now time.Time) variantAt { return variantAt{v, p, now} },
 	"stamp":    stamp,
 	"when":     when,
 	"iso":      iso,
@@ -51,11 +51,14 @@ var plain = strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace
 
 func brief(d time.Duration) string { return plain(d.String()) }
 
-// variantAt is a variant with the time of the page.
+// variantAt is a variant with its profile and the time of the page.
 type variantAt struct {
 	status.Variant
-	Now time.Time
+	Profile status.Profile
+	Now     time.Time
 }
+
+func (v variantAt) Active() bool { return v.Name != "" && v.Name == v.Profile.Active }
 
 func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 

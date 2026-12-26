@@ -41,7 +41,7 @@ func TestSwitch(t *testing.T) {
 		if path := os.Getenv("RUNNER_FLEET_TEST_FORM"); path != "" { // to look at it
 			_ = os.WriteFile(path, []byte(form), 0o600)
 		}
-		for _, want := range []string{`value="fast" required checked`, "e2-standard-4 in europe-west1-c", "4 GB hold the data of Docker", "active now", "default"} {
+		for _, want := range []string{`value="fast" required checked`, "<td>e2-standard-4</td><td>on demand</td>", "<dt>of which Docker's data</dt><dd>4 GB</dd>", "● active</b>", "default</span>"} {
 			if code != 200 || !strings.Contains(form, want) {
 				t.Errorf("the form (%d) lacks %q", code, want)
 			}

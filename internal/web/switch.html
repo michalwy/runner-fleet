@@ -6,7 +6,7 @@
 <title>Switch {{.Profile.Name}} · runner-fleet</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="full">
 <header><h1>Switch {{.Profile.Name}}</h1><p><a href="./">Back to {{.Fleet}}</a></p></header>
 {{template "clouds"}}
 <main>
@@ -15,13 +15,14 @@
 <input type="hidden" name="profile" value="{{.Profile.Name}}">
 <section>
   <h2>Variant</h2>
-  {{range .Profile.Variants}}
-  <label class="variant">
-    <input type="radio" name="variant" value="{{.Name}}" required{{if eq .Name $.Chosen}} checked{{end}}>
-    <span><b>{{.Name}}</b>{{if eq .Name $.Profile.Active}} · active now{{end}}{{if eq .Name $.Profile.Default}} · default{{end}}<br>
-    {{template "machines" (at . $.Now)}}</span>
-  </label>
-  {{end}}
+  <div class="variants">
+  {{range .Profile.Variants}}{{with at . $.Profile $.Now}}
+    <article class="choice">
+      <h3><label><input type="radio" name="variant" value="{{.Name}}" required{{if eq .Name $.Chosen}} checked{{end}}> {{.Name}}</label> {{template "state" .}}</h3>
+      {{template "variant" .}}
+    </article>
+  {{end}}{{end}}
+  </div>
 </section>
 <section>
   <h2>How long</h2>
