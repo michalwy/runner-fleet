@@ -151,6 +151,7 @@ the sum. The numbers come from the [database](statistics.md), so without one the
 | Column | What it says |
 |---|---|
 | Order | Which kind is taken for the next VM, as things are now. Those in grey at the end are not used now: see below |
+| Price, 30 days | What the VM costs for an hour, with `extra_price`, and a line of the last 30 days: the price at the end of each day in UTC, and today the one now. Point at the line for the numbers. The percentage compares now with the first day of the line. In a window below 1700 px the line is below the price, without the percentage. Each line has a scale of its own. Only Spot VMs whose price is from the cloud have one: [how far back](cost.md#earlier-prices) |
 | Price age | How long ago the price was read from the cloud, usually less than an hour. Point at it to see when that was, and since when the cloud has had this price (Verda does not say it). `▲`: it could not be read for longer than 90 minutes. "config": the price is from the configuration |
 | Created | VMs that the cloud began to create |
 | Taken away | VMs that the cloud took back, with a job or without |

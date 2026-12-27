@@ -19,6 +19,8 @@ type Store interface {
 	Save(ctx context.Context, jobs []status.Job, vms []VM) error
 	// SaveGone adds when the cloud took back VMs that are saved, and the VMs that it had no capacity for.
 	SaveGone(ctx context.Context, taken map[string]time.Time, refused []status.Refused) error
+	// SavePrices adds what Spot VMs cost. A price that is there already, or that is the same as the one before it, changes nothing.
+	SavePrices(ctx context.Context, lines map[status.Machine][]status.PriceChange) error
 	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
 	// Public corrects the jobs of a repository that an earlier version has saved without a look whether they were free.
 	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error
@@ -35,7 +37,7 @@ type Store interface {
 	Spent(ctx context.Context, from, to time.Time) (VMs, time.Time, error)
 	// Hourly returns what the VMs cost in each hour in UTC, without those hours that cost nothing.
 	Hourly(ctx context.Context, from, to time.Time) ([]Hour, error)
-	// Day returns what the page about now shows of the 24 hours before.
+	// Day returns what the page about now shows of the 24 hours before, and the prices that SavePrices has saved.
 	Day(ctx context.Context, now time.Time) (status.Past, error)
 }
 

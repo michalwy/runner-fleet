@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 const (
@@ -77,6 +78,7 @@ func (c *Controller) watchPrices(ctx context.Context, in string) {
 	if !ok || len(kinds) == 0 {
 		return
 	}
+	before, _ := from.(cloud.Historian) // nil once it has told everything
 	for wait := pricesSoon; ; {
 		call, cancel := context.WithTimeout(ctx, callTime)
 		found, err := from.SpotPrices(call, kinds)
@@ -85,6 +87,9 @@ func (c *Controller) watchPrices(ctx context.Context, in string) {
 			return
 		}
 		c.learnPrices(in, found, err)
+		if before != nil && len(found) > 0 && c.learnPast(ctx, in, before, kinds) {
+			before = nil
+		}
 		next := pricesEvery
 		if err == nil {
 			wait = pricesSoon
@@ -101,12 +106,66 @@ func (c *Controller) watchPrices(ctx context.Context, in string) {
 	}
 }
 
+// learnPast asks a cloud once for its earlier prices. They are only for people. It tells whether that is done.
+func (c *Controller) learnPast(ctx context.Context, in string, from cloud.Historian, kinds []cloud.Kind) bool {
+	ctx, cancel := context.WithTimeout(ctx, callTime)
+	defer cancel()
+	found, err := from.SpotHistory(ctx, kinds, time.Now().Add(-status.PricesFor))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, changes := range found {
+		line := make([]status.PriceChange, len(changes))
+		for i, one := range changes {
+			line[i] = status.PriceChange(one)
+		}
+		c.addPrices(k, time.Now(), line...)
+	}
+	if err != nil && ctx.Err() == nil {
+		c.log.Info("not all earlier prices can be read; the page shows those that are known, and everything else goes on", "cloud", in, "error", err)
+	}
+	return err == nil
+}
+
+// addPrices adds prices to those that are known. The lock must be held.
+func (c *Controller) addPrices(k cloud.Kind, now time.Time, more ...status.PriceChange) {
+	all := slices.Concat(c.past[k], more)
+	slices.SortStableFunc(all, func(a, b status.PriceChange) int { return a.At.Compare(b.At) })
+	all = slices.CompactFunc(all, func(a, b status.PriceChange) bool { return a.USD == b.USD })
+	from := now.Add(-status.PricesFor)
+	for len(all) > 1 && !all[1].At.After(from) {
+		all = all[1:]
+	}
+	c.past[k] = all
+}
+
+// priceLines returns the prices of the last 30 days for the status. The lock must be held.
+func (c *Controller) priceLines() map[status.Machine]status.PriceLine {
+	all := map[status.Machine]status.PriceLine{}
+	for in, from := range c.clouds {
+		_, tells := from.(cloud.Historian)
+		for _, k := range c.pricedKinds(in) {
+			if line := c.past[k]; len(line) > 0 {
+				all[status.Machine{Cloud: in, Type: k.Type, Zone: k.Zone, Spot: true}] = status.PriceLine{Changes: line, Own: !tells}
+			}
+		}
+	}
+	return all
+}
+
 func (c *Controller) learnPrices(in string, found map[cloud.Kind]cloud.Price, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
 	for k, p := range found {
 		c.prices[k] = price{p, now}
+		line := c.past[k]
+		if n := len(line); n == 0 || line[n-1].USD != p.USD {
+			at := p.Since
+			if at.IsZero() || n > 0 && !at.After(line[n-1].At) {
+				at = now
+			}
+			c.addPrices(k, now, status.PriceChange{At: at, USD: p.USD})
+		}
 	}
 	p := c.priceless[in]
 	if err == nil {

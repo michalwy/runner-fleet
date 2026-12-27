@@ -32,6 +32,7 @@ func (c *Controller) Status() status.Fleet {
 	c.addCosts(&f)
 	countEnded(&f)
 	c.refused = slices.DeleteFunc(c.refused, func(r status.Refused) bool { return f.Now.Sub(r.At) > day })
+	f.Prices = c.priceLines()
 	f.Taken, f.Refused = maps.Clone(c.taken), slices.Clone(c.refused)
 	return f
 }
@@ -54,6 +55,11 @@ func (c *Controller) Remember(p status.Past) {
 	for _, one := range p.Prices {
 		if c.paid[one.VM].USD == 0 {
 			c.paid[one.VM] = paid{one, now}
+		}
+	}
+	for k, line := range p.Lines {
+		if kind := (cloud.Kind{Type: k.Type, Zone: k.Zone}); slices.Contains(c.pricedKinds(k.Cloud), kind) {
+			c.addPrices(kind, now, line...)
 		}
 	}
 	c.history.Add(now, p.Points)
@@ -199,6 +205,7 @@ func (c *Controller) profile(name string, all policy.Settings, known policy.Stat
 			way := policy.Candidate{Tier: m.Tier, Slots: v.Of(candidate).Slots, JobTime: m.JobTime}
 			p := c.priceOf(m)
 			way.Price, candidate.PriceFrom, candidate.PriceSince = p.USD, p.read, p.Since
+			candidate.PriceExtra = m.Extra
 			candidate.JobTime, candidate.Price, candidate.Cost = m.JobTime, way.Price, way.Cost()
 			ways, v.Candidates = append(ways, way), append(v.Candidates, candidate)
 		}

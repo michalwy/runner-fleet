@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,16 +27,60 @@ type price struct {
 	} `json:"listPrice"`
 }
 
+// usd returns the price in USD.
+func (p price) usd() (float64, error) {
+	units := int64(0)
+	if p.List.Units != "" {
+		var err error
+		if units, err = strconv.ParseInt(p.List.Units, 10, 64); err != nil {
+			return 0, err
+		}
+	}
+	usd := float64(units) + float64(p.List.Nanos)/1e9
+	if p.List.Currency != "USD" || usd <= 0 {
+		return 0, fmt.Errorf("%g %s is not a price in USD", usd, p.List.Currency)
+	}
+	return usd, nil
+}
+
 // SpotPrices is part of cloud.Pricer. Google has one price for all zones of a region, and says it only in the beta of its API.
 func (g *Google) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]cloud.Price, error) {
+	return pricesOf(ctx, g, kinds, func(all []price) (cloud.Price, error) {
+		last := all[len(all)-1]
+		usd, err := last.usd()
+		return cloud.Price{USD: usd, Since: last.Interval.Start}, err
+	})
+}
+
+// SpotHistory is part of cloud.Historian. Google tells a year, whatever is asked for.
+func (g *Google) SpotHistory(ctx context.Context, kinds []cloud.Kind, since time.Time) (map[cloud.Kind][]cloud.Change, error) {
+	return pricesOf(ctx, g, kinds, func(all []price) (changes []cloud.Change, _ error) {
+		for i, p := range all {
+			if i+1 < len(all) && !all[i+1].Interval.Start.After(since) {
+				continue // the next one holds at that time
+			}
+			if usd, err := p.usd(); err == nil {
+				changes = append(changes, cloud.Change{At: p.Interval.Start, USD: usd})
+			}
+		}
+		return changes, nil
+	})
+}
+
+// pricesOf asks once for each machine and region, and makes something of the prices so far, the oldest first. There is at least one.
+func pricesOf[T any](ctx context.Context, g *Google, kinds []cloud.Kind, of func([]price) (T, error)) (map[cloud.Kind]T, error) {
 	type place struct{ machine, region string }
-	known, failed := map[place]cloud.Price{}, map[place]bool{}
-	all := map[cloud.Kind]cloud.Price{}
+	known, failed := map[place]T{}, map[place]bool{}
+	all := map[cloud.Kind]T{}
 	var errs []error
 	for _, k := range kinds {
 		at := place{k.Type, k.Zone[:strings.LastIndex(k.Zone, "-")]}
 		if _, ok := known[at]; !ok && !failed[at] {
-			price, err := g.spotPrice(ctx, at.machine, at.region)
+			prices, err := g.spotPrices(ctx, at.machine, at.region)
+			var one T
+			if err == nil {
+				one, err = of(prices)
+			}
 			if err != nil {
 				failed[at] = true
 				errs = append(errs, fmt.Errorf("price of %s in %s: %w", at.machine, at.region, err))
@@ -44,16 +89,16 @@ func (g *Google) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.
 				}
 				continue
 			}
-			known[at] = price
+			known[at] = one
 		}
-		if price, ok := known[at]; ok {
-			all[k] = price
+		if one, ok := known[at]; ok {
+			all[k] = one
 		}
 	}
 	return all, errors.Join(errs...)
 }
 
-func (g *Google) spotPrice(ctx context.Context, machine, region string) (cloud.Price, error) {
+func (g *Google) spotPrices(ctx context.Context, machine, region string) ([]price, error) {
 	var reply struct {
 		Prices []price `json:"priceHistory"`
 	}
@@ -62,29 +107,16 @@ func (g *Google) spotPrice(ctx context.Context, machine, region string) (cloud.P
 		"types":              []string{"PRICE"},
 	}, &reply)
 	if isStatus(err, http.StatusForbidden) {
-		return cloud.Price{}, &cloud.MissingPermission{Permission: permission, Err: err}
+		return nil, &cloud.MissingPermission{Permission: permission, Err: err}
 	}
 	if err != nil {
-		return cloud.Price{}, err
+		return nil, err
 	}
-	var last *price
-	for i, p := range reply.Prices {
-		if !p.Interval.Start.After(time.Now()) && (last == nil || p.Interval.Start.After(last.Interval.Start)) {
-			last = &reply.Prices[i]
-		}
+	now := time.Now()
+	all := slices.DeleteFunc(reply.Prices, func(p price) bool { return p.Interval.Start.After(now) })
+	if len(all) == 0 {
+		return nil, errors.New("none is known")
 	}
-	if last == nil {
-		return cloud.Price{}, errors.New("none is known")
-	}
-	units := int64(0)
-	if last.List.Units != "" {
-		if units, err = strconv.ParseInt(last.List.Units, 10, 64); err != nil {
-			return cloud.Price{}, err
-		}
-	}
-	usd := float64(units) + float64(last.List.Nanos)/1e9
-	if last.List.Currency != "USD" || usd <= 0 {
-		return cloud.Price{}, fmt.Errorf("%g %s is not a price in USD", usd, last.List.Currency)
-	}
-	return cloud.Price{USD: usd, Since: last.Interval.Start}, nil
+	slices.SortStableFunc(all, func(a, b price) int { return a.Interval.Start.Compare(b.Interval.Start) })
+	return all, nil
 }

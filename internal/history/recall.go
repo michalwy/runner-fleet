@@ -71,6 +71,17 @@ FROM jobs j LEFT JOIN vms v ON v.fleet = j.fleet AND v.name = j.vm WHERE j.fleet
 			return err
 		})
 		r.all(ctx, `SELECT min(created) FROM vms WHERE fleet = @fleet`, args, func(scan func(...any) error) error { return scan(&begins) })
+		if r.prices {
+			r.all(ctx, `SELECT cloud, type, zone, at, price FROM spot_prices WHERE fleet = @fleet ORDER BY at`, args, func(scan func(...any) error) error {
+				m, c := status.Machine{Spot: true}, status.PriceChange{}
+				err := scan(&m.Cloud, &m.Type, &m.Zone, &c.At, &c.USD)
+				if past.Lines == nil {
+					past.Lines = map[status.Machine][]status.PriceChange{}
+				}
+				past.Lines[m] = append(past.Lines[m], c)
+				return err
+			})
+		}
 		return r.err
 	})
 	if e := (*pgconn.PgError)(nil); errors.As(err, &e) && e.Code == "42P01" {

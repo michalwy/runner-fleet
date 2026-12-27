@@ -81,6 +81,18 @@ says it only after 3 minutes, or if a permission is missing, and the log has the
 of `vms`. If no price is known at all, that is simply the order of `vms`, with its groups. So keep that order sensible. A new controller does not know the last prices of the
 one before it.
 
+### Earlier prices
+
+The page shows the prices of the last 30 days, for people only: no choice depends on them.
+
+| Cloud | How far back |
+|---|---|
+| Google | All 30 days, from the start on |
+| AWS | All 30 days, from the start on |
+| Verda | It does not tell what a Spot VM cost before. So the controller remembers the prices that it has read, and with a [database](statistics.md) also the controllers after it |
+
+No other permission is needed than for the prices of now. A controller asks for them once after its start, and adds what it reads every hour.
+
 ## Seeing it
 
 The [status page](watching.md) shows for each kind of VM its price, [how old that is](watching.md#what-the-machines-of-a-profile-did), its cost and its place now. Point at the

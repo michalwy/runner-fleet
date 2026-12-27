@@ -145,6 +145,22 @@ ON CONFLICT (fleet, id) DO UPDATE SET result = excluded.result, ended = excluded
 ON CONFLICT (fleet, repository) DO UPDATE SET until = greatest(excluded.until, elsewhere_read.until)`
 )
 
+// SavePrices is part of Store.
+func (p *Postgres) SavePrices(ctx context.Context, lines map[status.Machine][]status.PriceChange) error {
+	var all pgx.Batch
+	for m, line := range lines {
+		for _, c := range line {
+			all.Queue(`INSERT INTO spot_prices (fleet, cloud, type, zone, at, price) SELECT $1::text, $2::text, $3::text, $4::text, $5::timestamptz, $6::double precision
+WHERE (SELECT price FROM spot_prices WHERE fleet = $1 AND cloud = $2 AND type = $3 AND zone = $4 AND at <= $5 ORDER BY at DESC LIMIT 1) IS DISTINCT FROM $6
+ON CONFLICT DO NOTHING`, p.fleet, m.Cloud, m.Type, m.Zone, c.At, c.USD)
+		}
+	}
+	if all.Len() == 0 {
+		return nil
+	}
+	return p.written(p.pool.SendBatch(ctx, &all).Close())
+}
+
 // SaveElsewhere is part of Store.
 func (p *Postgres) SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error {
 	var all pgx.Batch
@@ -238,6 +254,11 @@ func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 	if _, err := p.pool.Exec(ctx, "DELETE FROM refused WHERE fleet = $1 AND at < $2", p.fleet, before); err != nil {
 		return p.written(err)
 	}
+	// The last price before that time still holds after it.
+	if _, err := p.pool.Exec(ctx, `DELETE FROM spot_prices old WHERE fleet = $1 AND at < $2
+    AND EXISTS (SELECT FROM spot_prices WHERE (fleet, cloud, type, zone) = (old.fleet, old.cloud, old.type, old.zone) AND at > old.at AND at < $2)`, p.fleet, before); err != nil {
+		return p.written(err)
+	}
 	_, err := p.pool.Exec(ctx, "DELETE FROM vms WHERE fleet = $1 AND seen < $2", p.fleet, before)
 	return p.written(err)
 }
@@ -292,14 +313,15 @@ type reader struct {
 	// It and jobs have the columns of a trigger.
 	trigger bool
 	gone    bool // it is known which VMs were taken and refused
+	prices  bool // the table spot_prices is there
 }
 
 // tables looks at what is there, because a new version may read before the first controller has brought the tables to what it needs.
 func (r *reader) tables(ctx context.Context) {
 	r.all(ctx, `SELECT to_regclass('elsewhere') IS NOT NULL, EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'free' AND NOT attisdropped),
     EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'event' AND NOT attisdropped),
-    to_regclass('refused') IS NOT NULL`, nil,
-		func(scan func(...any) error) error { return scan(&r.others, &r.free, &r.trigger, &r.gone) })
+    to_regclass('refused') IS NOT NULL, to_regclass('spot_prices') IS NOT NULL`, nil,
+		func(scan func(...any) error) error { return scan(&r.others, &r.free, &r.trigger, &r.gone, &r.prices) })
 }
 
 func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row func(scan func(...any) error) error) {

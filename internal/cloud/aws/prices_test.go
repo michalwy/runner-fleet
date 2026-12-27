@@ -36,3 +36,22 @@ func TestSpotPrices(t *testing.T) {
 		t.Errorf("without the permission: %v", err)
 	}
 }
+
+func TestSpotHistory(t *testing.T) {
+	w := pretend.NewWorld(t, nil)
+	w.AWS.Prices = func(string, string) float64 { return 0.05 }
+	a, west := cloud.Kind{Type: "m7a.xlarge", Zone: "eu-central-1a"}, cloud.Kind{Type: "m7a.xlarge", Zone: "eu-west-1b"}
+	got, err := provider(w).SpotHistory(t.Context(), []cloud.Kind{a, west}, time.Now().Add(-30*24*time.Hour))
+	if err != nil || len(got) != 2 || len(got[a]) != 3 || len(got[west]) != 3 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	for _, c := range got[a] {
+		if want := map[int]float64{0: 0.05, 10: 0.1, 60: 0.15}[int(time.Since(c.At).Hours()/24)]; c.USD < want-1e-6 || c.USD > want+1e-6 {
+			t.Errorf("%v since %v", c.USD, c.At)
+		}
+	}
+	w.AWS.Silent = "eu-west-1"
+	if got, err = provider(w).SpotHistory(t.Context(), []cloud.Kind{a, west}, time.Now().Add(-30*24*time.Hour)); err == nil || len(got) != 1 {
+		t.Errorf("one region does not answer: %v, %v", got, err)
+	}
+}

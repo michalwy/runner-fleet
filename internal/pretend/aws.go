@@ -197,17 +197,34 @@ func (c *AWS) compute(w http.ResponseWriter, r *http.Request) {
 			refuseXML(w, 403, "UnauthorizedOperation")
 			return
 		}
+		// The price now is an hour old. It was twice as high ten days ago, and three times 60 days ago. Whoever asks for the past gets it on a second page.
+		start, _ := time.Parse(time.RFC3339, r.Form.Get("StartTime"))
+		changes, next := map[time.Duration]float64{time.Hour: 1}, ""
+		if time.Since(start) > time.Hour {
+			next = "<nextToken>more</nextToken>"
+		}
+		if r.Form.Get("NextToken") == "more" {
+			changes, next = map[time.Duration]float64{10 * 24 * time.Hour: 2, 60 * 24 * time.Hour: 3}, ""
+		}
+		zones := map[string]bool{}
+		for i := 1; r.Form.Has(fmt.Sprintf("Filter.1.Value.%d", i)); i++ {
+			zones[r.Form.Get(fmt.Sprintf("Filter.1.Value.%d", i))] = r.Form.Get("Filter.1.Name") == "availability-zone"
+		}
 		var items strings.Builder
 		for i := 1; r.Form.Has(fmt.Sprintf("InstanceType.%d", i)); i++ {
 			for _, letter := range "abc" {
 				kind, zone := r.Form.Get(fmt.Sprintf("InstanceType.%d", i)), region+string(letter)
-				if usd := c.Prices(kind, zone); usd > 0 {
+				usd := c.Prices(kind, zone)
+				for ago, times := range changes {
+					if usd == 0 || !zones[zone] {
+						continue
+					}
 					fmt.Fprintf(&items, "<item><instanceType>%s</instanceType><productDescription>%s</productDescription><spotPrice>%f</spotPrice><timestamp>%s</timestamp><availabilityZone>%s</availabilityZone></item>",
-						kind, r.Form.Get("ProductDescription.1"), usd, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), zone)
+						kind, r.Form.Get("ProductDescription.1"), usd*times, time.Now().Add(-ago).UTC().Format(time.RFC3339), zone)
 				}
 			}
 		}
-		respondXML(w, 200, "<DescribeSpotPriceHistoryResponse><spotPriceHistorySet>"+items.String()+"</spotPriceHistorySet></DescribeSpotPriceHistoryResponse>")
+		respondXML(w, 200, "<DescribeSpotPriceHistoryResponse><spotPriceHistorySet>"+items.String()+"</spotPriceHistorySet>"+next+"</DescribeSpotPriceHistoryResponse>")
 	case "TerminateInstances":
 		i := c.byID(r.Form.Get("InstanceId.1"))
 		if i == nil || !i.Gone.IsZero() && time.Since(i.Gone) > awsRemember {

@@ -119,7 +119,7 @@ func TestPricesOnPage(t *testing.T) {
 	h.Switch = func(context.Context, string, string, time.Time) error { return nil }
 	_, page := get(t, h, "/")
 	for _, want := range []string{
-		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n">0.4000</td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`, `title="Not used now: its price is above max_price">too dear</td>`,
+		`<td class="n">0.0512<span class="past quiet">–</span></td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n">0.4000<span class="past quiet">–</span></td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`, `title="Not used now: its price is above max_price">too dear</td>`,
 		`<span class="quiet" title="Not known">–</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
 		`title="Chosen for this: the lowest cost: because">`, `title="Chosen for this: without a price, the only one of tier 1">`, "Not all prices of google can be read", "it needs a permission",
 	} {

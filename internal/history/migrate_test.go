@@ -78,6 +78,10 @@ func TestEarlierTables(t *testing.T) {
 			} else if v := vms[slices.IndexFunc(vms, func(v history.VMs) bool { return v.Variant == "cheap" })]; v.Taken != want || v.Refused != want || v.Created != 1 {
 				t.Errorf("VMs: %+v", v)
 			}
+			past, err := p.Day(t.Context(), now)
+			if want := map[bool]int{true: 2}[n >= 6]; err != nil || len(past.Lines[status.Machine{Cloud: "verda", Type: "slow-8", Zone: "FIN-01", Spot: true}]) != want {
+				t.Errorf("prices: %+v, %v", past.Lines, err)
+			}
 			others, read, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour))
 			if want := map[bool]int{true: 1}[n >= 2]; err != nil || len(others) != want || len(read) != want {
 				t.Errorf("elsewhere: %+v, %v, %v", others, read, err)
