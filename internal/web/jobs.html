@@ -13,6 +13,7 @@
   <p><a href="./{{.Period.Query}}">Back to {{.Name}}</a></p>
   <p class="quiet age">Updated {{.Ago .Now}} ago{{template "change"}}</p>
   {{template "refresh" paces "5s" "10s" "30s" "1m"}}
+  {{template "leave" .}}
 </header>
 {{template "clouds"}}
 <main>

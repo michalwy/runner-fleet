@@ -18,9 +18,25 @@ status:
 | `/mcp` | MCP server for AI assistants (streamable HTTP) |
 | `/healthz` | `200` while the program runs, for whatever starts it again. It says nothing about GitHub or the cloud: the metrics do |
 
-**Everybody who reaches the port may read all of it**, names of repositories and jobs included, and there is no encryption. Keep it
+**Everybody who reaches the port may read all of it**, names of repositories and jobs included, unless the pages need [a login](#the-login), and there is no encryption. Keep it
 on an internal network, and never open it to the internet. All of it only reads, except the switch between [variants](variants.md)
 and the form for [settings](settings.md), if you allow them.
+
+### The login
+
+```yaml
+status:
+  listen: ":8080"
+  password_file: /run/secrets/switch-password    # 12 characters or more
+  login_to_read: true
+```
+
+With `login_to_read` all pages for people need a login with [the password](variants.md#the-password), which a browser remembers for 7 days. Without it only switching and changing settings do.
+
+**Programs do not sign in, so `/metrics`, `/mcp` and `/healthz` stay open** for everybody who reaches the port. The MCP server tells the same as the page, names of repositories and jobs and
+the log included, and the metrics have names of repositories, costs and, with a database, names of jobs. If that is too much, let only Prometheus and your assistant reach these paths, for example with a proxy in front.
+
+### What the page shows
 
 Without `status` nothing listens. The log says the same as the page, one JSON line for each decision.
 

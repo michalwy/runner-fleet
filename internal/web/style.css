@@ -341,3 +341,11 @@ header:has(.pages) { align-items: center; }
 .bars .key { margin-right: 12px; }
 .statistics .pair > section { height: auto; }
 .statistics .pair .name { min-width: 90px; }
+.leave { align-self: center; }
+.leave button { min-height: 32px; padding: 2px 12px; border-color: var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 13px; }
+.login main { max-width: 392px; padding-top: 12vh; }
+.login section { padding: 24px; }
+.login form { display: grid; gap: 8px; margin: 16px 0; }
+.login label { font-weight: 600; }
+.login :is(input, p) { max-width: none; margin: 0; }
+.login button { margin-top: 8px; }

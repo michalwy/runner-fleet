@@ -291,7 +291,8 @@ type Repository struct {
 // Status is where the status page, the metrics and the MCP server are.
 type Status struct {
 	Listen       string      `yaml:"listen"`        // host:port, or :port for every address
-	PasswordFile string      `yaml:"password_file"` // needed to switch a variant and to change settings; without it the page only reads
+	PasswordFile string      `yaml:"password_file"` // for the login that is needed to switch a variant and to change settings; without it the page only reads
+	LoginToRead  bool        `yaml:"login_to_read"` // looking at the pages needs the login too
 	Prometheus   *Prometheus `yaml:"prometheus"`    // nil: the charts begin again after a restart
 }
 
@@ -616,7 +617,8 @@ func (c *Config) check() error {
 				"status.prometheus.url: need an address like http://prometheus:9090, without a password")
 			k.that(!strings.ContainsAny(p.Selector, "{}"), "status.prometheus.selector: need labels without braces, like job=\"runner-fleet\"")
 		}
-		k.that(c.Status.PasswordFile == "" || c.Choices != nil, "status.password_file: it needs choices, where the page keeps what somebody chose")
+		k.that(c.Status.PasswordFile == "" || c.Status.LoginToRead || c.Choices != nil, "status.password_file: it needs choices, where the page keeps what somebody chose, or login_to_read")
+		k.that(!c.Status.LoginToRead || c.Status.PasswordFile != "", "status.login_to_read: it needs password_file")
 	}
 	if o := c.Choices; o != nil {
 		k.that((o.Kubernetes == nil) != (o.File == nil), "choices: need exactly one of kubernetes and file")

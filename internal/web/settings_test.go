@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/michalwy/runner-fleet/internal/status"
 )
@@ -35,17 +34,17 @@ func TestSettings(t *testing.T) {
 		}
 		var got map[string]string
 		var fails error
-		s.Password = "correct horse"
 		s.Set = func(_ context.Context, values map[string]string) error {
 			if fails == nil {
 				got = values
 			}
 			return fails
 		}
+		h := signedIn(t, s)
 		if _, page := get(t, s, "/"); !strings.Contains(page, `href="settings"`) {
 			t.Error("the page does not offer to change settings")
 		}
-		code, form := get(t, s, "/settings")
+		code, form := get(t, h, "/settings")
 		if path := os.Getenv("RUNNER_FLEET_TEST_FORM"); path != "" { // to look at it
 			_ = os.WriteFile(path, []byte(form), 0o600)
 		}
@@ -58,7 +57,7 @@ func TestSettings(t *testing.T) {
 		post := func(site string, values ...string) (int, string) {
 			t.Helper()
 			got = nil
-			v := url.Values{idle: {"2m"}, "was " + idle: {"2m"}, wait: {"0s"}, "was " + wait: {"0s"}, "do": {"save"}, "password": {s.Password}}
+			v := url.Values{idle: {"2m"}, "was " + idle: {"2m"}, wait: {"0s"}, "was " + wait: {"0s"}, "do": {"save"}}
 			for i := 0; i < len(values); i += 2 {
 				v.Set(values[i], values[i+1])
 			}
@@ -66,16 +65,12 @@ func TestSettings(t *testing.T) {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			r.Header.Set("Sec-Fetch-Site", site)
 			w := httptest.NewRecorder()
-			s.ServeHTTP(w, r)
+			h.ServeHTTP(w, r)
 			return w.Code, w.Body.String()
 		}
 		if code, _ := post("cross-site", wait, "10m"); code != 403 || got != nil {
 			t.Errorf("from another web page: %d, %v", code, got)
 		}
-		if code, page := post("same-origin", wait, "10m", "password", "guess"); code != 403 || got != nil || !strings.Contains(page, `value="10m"`) || strings.Contains(page, "guess") {
-			t.Errorf("a wrong password: %d, %v", code, got)
-		}
-		time.Sleep(2 * time.Second)
 		if code, _ := post("same-origin", wait, " 10m "); code != 303 || !maps.Equal(got, map[string]string{wait: "10m"}) {
 			t.Errorf("%d, saved %v, want only what was changed", code, got)
 		}

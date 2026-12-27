@@ -239,8 +239,8 @@ func TestFullPage(t *testing.T) {
 		_, all := get(t, h, "/jobs")
 		_ = os.WriteFile(dir+"/jobs.html", []byte(all), 0o600)
 		h := newServer(func() status.Fleet { return f })
-		h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
-		_, form := get(t, h, "/switch?profile=fleet")
+		h.Switch = func(context.Context, string, string, time.Time) error { return nil }
+		_, form := get(t, signedIn(t, h), "/switch?profile=fleet")
 		_ = os.WriteFile(dir+"/switch.html", []byte(form), 0o600)
 	}
 	for mood, n := range map[string]int{"working": 4, "finishing": 1, "deleting": 1, "starting": 1, "broken": 1, "idle": 0} {

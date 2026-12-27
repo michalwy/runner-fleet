@@ -92,6 +92,7 @@ repositories:
 status:
   listen: ":8080"
   password_file: /run/secrets/switch-password
+  login_to_read: true
   prometheus: { url: "http://prometheus:9090", selector: 'job="runner-fleet"' }
 history:
   postgres: { url_file: /run/secrets/database-url }

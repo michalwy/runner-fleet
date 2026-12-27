@@ -177,7 +177,7 @@ type statistics struct {
 
 func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 	f := s.fleet()
-	p := statistics{overview: overview{Fleet: f}, View: viewOf(r)}
+	p := statistics{overview: overview{Fleet: f, SignedIn: s.signedIn(r)}, View: viewOf(r)}
 	p.query = p.View.query(f.Now)
 	ctx, cancel := context.WithTimeout(r.Context(), reportTime)
 	defer cancel()

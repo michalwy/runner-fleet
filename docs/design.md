@@ -427,7 +427,8 @@ repositories:
   - { name: example/api, profiles: [fleet] }
 status:                        # without it the controller listens nowhere
   listen: ":8080"
-  password_file: /run/secrets/switch-password    # needed to switch a variant on the page
+  password_file: /run/secrets/switch-password    # for the login that is needed to switch a variant on the page
+  login_to_read: true          # looking at the pages needs it too
 ```
 
 Not every machine type accepts every type of disk, so a candidate can name one; `pd-balanced` is the default.
@@ -795,10 +796,17 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order and tiers, slots and memory per
   job. It cannot edit them.
 - **Switching a variant and changing settings** are the only actions on the status page that change something. They need `choices` in the configuration and
-  a password from a file; without both, the page is read-only. **The password is asked each time.** So there is no session that
-  could be stolen or that ends with a restart, and nothing else to run. A proxy that signs people in can still stand in front. After a
-  wrong password nobody can do either for two seconds. Requests that another web page sends are refused. Every switch and every
+  a password from a file; without both, the page is read-only. Requests that another web page sends are refused. Every switch and every
   change is a line in the log, with the old and the new value.
+- **The login** ([manual](watching.md#the-login)) is one password and no accounts: the database is optional and only for history, and nobody should be locked out because it is down. A proxy that
+  signs people in can still stand in front.
+  - **Nothing is stored.** The cookie says until when it is valid, 7 days, and is signed with a key that is calculated from the password and the name of the fleet. So a login survives an update
+    and is valid at the old and the new controller. The price: a single login cannot be ended from here. Signing out only makes the browser forget it, and a new password ends all of them.
+  - **The key is slow to calculate** (PBKDF2), because whoever has a cookie can try passwords without asking the controller. After a wrong password nobody can sign in for two seconds.
+  - **The cookie** is not readable for scripts and not sent with forms of other web pages. It is `Secure` if the connection or the proxy in front says that it is encrypted; without encryption browsers would drop it.
+  - **Looking needs the login only with `login_to_read`,** because of [earlier versions](#earlier-versions). Then every path needs it that is not in a short list, so a new page cannot be forgotten.
+    In the list are those for programs, `/metrics`, `/mcp` and `/healthz`, which cannot sign in.
+  - **An open page** whose login has ended gets the login in place of its content, with another mark of its style, so its script loads the page as a whole and the person sees the login.
 - **MCP server:** read-only, on the same internal port, from the same data as the status page, so that an AI assistant can
   answer why a job waits or how many VMs run. It has no tool that changes anything. It refuses what another web page sends through
   somebody's browser.

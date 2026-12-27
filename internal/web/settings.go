@@ -1,7 +1,6 @@
 package web
 
 import (
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -108,12 +107,6 @@ func (s *Server) set(w http.ResponseWriter, r *http.Request) {
 		} else if text, ok := typed(one.Name); ok && text != r.PostForm.Get("was "+one.Name) {
 			changes[one.Name] = text
 		}
-	}
-	if code, failure := s.signIn(r.PostForm.Get("password")); failure != "" {
-		slog.New(s.log).Warn("settings not changed", "from", r.RemoteAddr, "reason", failure)
-		p.Failure = failure
-		s.show(w, code, "settings.html", p)
-		return
 	}
 	if len(changes) > 0 {
 		if err := s.Set(r.Context(), changes); err != nil {

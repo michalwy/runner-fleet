@@ -94,12 +94,12 @@ func TestMixedSizes(t *testing.T) {
 	f := fleet()
 	f.Profiles[0].Variants[0].Candidates[0].Own = &status.Sharing{Slots: 5, JobMemory: 3 << 30, DockerMemory: 1 << 30}
 	h := newServer(func() status.Fleet { return f })
-	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
+	h.Switch = func(context.Context, string, string, time.Time) error { return nil }
 	_, page := get(t, h, "/")
 	if !strings.Contains(page, `<td class="n">5</td><td class="n">3 GB</td><td class="n">1 GB</td>`) || strings.Count(page, `<th class="n" title="Jobs per VM">Slots</th>`) != 2 {
 		t.Error("the page does not say how many jobs a large VM has")
 	}
-	code, page := get(t, h, "/switch?profile=fleet")
+	code, page := get(t, signedIn(t, h), "/switch?profile=fleet")
 	if want := `<td class="n">5</td><td class="n">3 GB</td><td class="n">1 GB</td>`; code != 200 || !strings.Contains(page, want) {
 		t.Errorf("status %d, and the page of the switch lacks %q", code, want)
 	}
@@ -116,7 +116,7 @@ func TestPricesOnPage(t *testing.T) {
 	f.VMs[1].ChosenBy, f.VMs[1].Choice = "order", "without a price, the only one of tier 1"
 	f.PriceProblems = []status.PriceProblem{{Cloud: "google", Since: now.Add(-time.Hour), Reason: "it needs a permission"}}
 	h := newServer(func() status.Fleet { return f })
-	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
+	h.Switch = func(context.Context, string, string, time.Time) error { return nil }
 	_, page := get(t, h, "/")
 	for _, want := range []string{
 		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n"><span class="quiet" title="From the configuration">0.4000</span></td>`, `title="Not used: above max_price">too dear</span>`,
@@ -127,7 +127,7 @@ func TestPricesOnPage(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if _, form := get(t, h, "/switch?profile=fleet"); !strings.Contains(form, `<td class="n">0.0512</td>`) || !strings.Contains(form, "above max_price</span>") {
+	if _, form := get(t, signedIn(t, h), "/switch?profile=fleet"); !strings.Contains(form, `<td class="n">0.0512</td>`) || !strings.Contains(form, "above max_price</span>") {
 		t.Error("the page of the switch lacks the prices")
 	}
 	if _, text := get(t, h, "/metrics"); !strings.Contains(text, `type="n4d-standard-4",zone="europe-west1-b",spot="true"} 0.0512`) {

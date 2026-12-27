@@ -334,11 +334,17 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		if c.Elsewhere != nil {
 			server.Icons = web.Icons(c.Elsewhere.Places, log)
 		}
-		if c.Status.PasswordFile != "" && to.imagined == nil {
-			if server.Password, err = readPassword(c.Status.PasswordFile); err != nil {
+		if c.Status.PasswordFile != "" && (to.imagined == nil || c.Status.LoginToRead) {
+			password, err := readPassword(c.Status.PasswordFile)
+			if err != nil {
 				return err
 			}
-			server.Switch, server.Set = keeper.Switch, keeper.Set
+			if err := server.Protect(c.Fleet, password, c.Status.LoginToRead); err != nil {
+				return err
+			}
+			if keeper != nil && to.imagined == nil {
+				server.Switch, server.Set = keeper.Switch, keeper.Set
+			}
 		}
 		if p := c.Status.Prometheus; p != nil && to.imagined == nil {
 			server.Prometheus = true

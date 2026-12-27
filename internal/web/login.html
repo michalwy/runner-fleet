@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · {{.Fleet}} · runner-fleet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+{{/* A page that is open gets this one when its login has ended. These two attributes tell its script to load the page as a whole, which leads here. */}}
+<body class="login" data-seen="never" data-look="login">
+<main>
+<section>
+  <h1>{{.Fleet}}</h1>
+  <form method="post" action="login">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <input type="text" name="username" value="runner-fleet" autocomplete="username" hidden>
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" required autofocus{{if .Failure}} aria-describedby="failure"{{end}}>
+    {{with .Failure}}<p class="bad" id="failure" role="alert">▲ {{.}}</p>{{end}}
+    <button>Sign in</button>
+  </form>
+  <p class="quiet">This browser stays signed in for 7 days.</p>
+</section>
+</main>
+</body>
+</html>

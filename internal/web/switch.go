@@ -1,9 +1,6 @@
 package web
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -11,9 +8,6 @@ import (
 
 	"github.com/michalwy/runner-fleet/internal/status"
 )
-
-// wrongPause is how long nobody can switch after a wrong password, so that nobody can try many.
-const wrongPause = 2 * time.Second
 
 type duration struct {
 	Hours int // 0: no end
@@ -53,7 +47,7 @@ func (s *Server) switchable(w http.ResponseWriter, profile string) *switchPage {
 	return &switchPage{Now: f.Now, Fleet: f.Name, Profile: f.Profiles[i], Durations: durations}
 }
 
-// change and set are the only requests that change something. They ask for the password each time, so there is no session that could be stolen.
+// change and set are the only requests that change something. They come only from somebody who has signed in: see admit.
 func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<14)
 	p := s.switchable(w, r.PostFormValue("profile"))
@@ -64,12 +58,6 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 	p.Hours, _ = strconv.Atoi(r.PostFormValue("hours"))
 	if !slices.ContainsFunc(durations, func(d duration) bool { return d.Hours == p.Hours }) {
 		http.Error(w, "There is no such duration.", http.StatusBadRequest)
-		return
-	}
-	if code, failure := s.signIn(r.PostFormValue("password")); failure != "" {
-		slog.New(s.log).Warn("variant not switched", "profile", p.Profile.Name, "from", r.RemoteAddr, "reason", failure)
-		p.Failure = failure
-		s.show(w, code, "switch.html", p)
 		return
 	}
 	var until time.Time
@@ -85,18 +73,4 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "./", http.StatusSeeOther)
-}
-
-func (s *Server) signIn(password string) (code int, failure string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if time.Since(s.wrong) < wrongPause {
-		return http.StatusTooManyRequests, "Somebody has just sent a wrong password. Try again in some seconds."
-	}
-	got, want := sha256.Sum256([]byte(password)), sha256.Sum256([]byte(s.Password))
-	if s.Password == "" || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		s.wrong = time.Now()
-		return http.StatusForbidden, "The password is wrong."
-	}
-	return 0, ""
 }
