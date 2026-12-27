@@ -12,6 +12,8 @@
   <h1>{{.Fleet.Name}}</h1>
   <p class="pages"><a href="./">Now</a><a href="statistics" aria-current="page">Statistics</a></p>
   {{with .Gap}}<p class="quiet">{{.}}</p>{{end}}
+  <p class="quiet age">Updated {{.Ago .Fleet.Now}} ago</p>
+  {{template "refresh" paces "30s" "1m" "5m"}}
 </header>
 {{template "clouds"}}
 <main>

@@ -48,7 +48,7 @@ A dry run writes nothing.
 | Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |
 | Job time | Of a machine: how long the same jobs take on it, compared with the machine that has most jobs. Next to it is `job_time` from the configuration. If they differ much, change it: [choice by cost](cost.md) |
 
-Days are those of UTC. The page is new every minute.
+Days are those of UTC. The page is new every minute, or as often as you choose at the top right. Each time costs a few queries of the database, so 30 seconds is the shortest.
 
 ## What is kept
 

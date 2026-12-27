@@ -30,6 +30,11 @@ small, .quiet { color: var(--quiet); font-size: 13px; }
 a { color: var(--fill); }
 .notice { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--fill); border-radius: 8px; }
 .lost { position: fixed; top: 0; right: 20px; left: 20px; z-index: 1; max-width: 1100px; margin: 8px auto; border-color: var(--bad); background: var(--card); }
+.refresh { display: flex; margin-left: auto; }
+.refresh[hidden] { display: none; }
+.refresh > * { min-height: 30px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 8px 0 0 8px; background: var(--card); color: var(--ink); font-size: 13px; cursor: pointer; }
+.refresh > select { margin-left: -1px; border-radius: 0 8px 8px 0; }
+.off .age { color: var(--bad); } /* nobody should take it for new */
 .alarm { padding: 1px 12px; border: 1px solid var(--bad); border-radius: 8px; background: var(--card); color: var(--bad); text-decoration: none; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
