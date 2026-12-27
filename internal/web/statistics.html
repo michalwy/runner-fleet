@@ -20,7 +20,8 @@
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
 <div class="filters">
-  <nav aria-label="Time">{{range .Eras}}<a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav>
+  {{range .Eras}}<nav aria-label="Time">{{range .}}<a href="{{.Link}}"{{with .Help}} title="{{.}}"{{end}}{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav>
+  {{end}}
   <form action="statistics" class="live">
     {{with .View}}<input type="hidden" name="last" value="{{.Last}}"><input type="hidden" name="by" value="{{.By}}"><input type="hidden" name="sort" value="{{.Sort}}"><input type="hidden" name="dir" value="{{.Dir}}">{{end}}
     {{range .Filters}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>
@@ -108,7 +109,7 @@
   <tr>{{when .Ended $.At}}
     <td>{{template "result" .}}</td><td>{{template "machine" .}}</td>
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "no name"}}</a>{{else}}{{or .Name "no name"}}{{end}}</td>
-    {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td><td class="n">{{money .Cost}}</td></tr>
+    {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td>{{template "jobcost" .}}</tr>
   {{end}}
   </tbody>
 </table></div>

@@ -23,6 +23,8 @@ elsewhere:
   nowhere is `Other`.
 - **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: free
   minutes and discounts are not in it. Without a price there is no cost. The prices above are examples, so look up yours.
+- **Public repositories:** GitHub's standard runners are free there, so their jobs have no cost, whatever the price; when you point at the dash in a list, it says so. Larger runners of GitHub are
+  charged also there, and are known by their labels: those with a size like `macos-latest-xlarge`, or with a name of your own. What counts is whether the repository was public when the job ran.
 - **Only the repositories of the fleet** are looked at, unless you name [others](#other-repositories). The GitHub App needs no other permission.
 
 ## Other repositories

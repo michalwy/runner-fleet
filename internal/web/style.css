@@ -234,6 +234,7 @@ header:has(.pages) { align-items: center; }
 .filters select.set { border-color: var(--fill); }
 .filters nav { padding: 3px; background: var(--card); }
 .filters nav a { padding: 4px 12px; }
+@media (max-width: 480px) { .filters nav a { padding: 4px 8px; } }
 .filters form > a { padding-bottom: 6px; }
 @media (scripting: enabled) { .scriptless { display: none; } }
 .crumb { margin: 0 0 4px; }

@@ -323,7 +323,7 @@ type Elsewhere struct {
 }
 
 // GitHubPlace is the place that is known without a configuration: the runners that GitHub hosts.
-const GitHubPlace = "GitHub"
+const GitHubPlace = "GitHub" // as in status
 
 // Place is somewhere else where jobs run.
 type Place struct {

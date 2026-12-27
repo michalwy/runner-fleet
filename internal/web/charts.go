@@ -405,7 +405,7 @@ func round(v float64) float64 {
 
 // chart returns one with axes and without data.
 func (d drawing) chart(title string, highest float64, write func(float64) string) chart {
-	c := chart{Title: title, Long: d.Long}
+	c := chart{Title: title, Long: "last " + d.Long}
 	for _, v := range []float64{0, highest / 2, highest} {
 		c.Ticks = append(c.Ticks, mark{Y: y(v, highest), Text: write(v)})
 	}

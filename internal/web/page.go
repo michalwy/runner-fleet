@@ -326,6 +326,7 @@ type placeCost struct {
 	Name     string
 	USD      float64
 	Unpriced int // jobs without a price; they are not in USD
+	Free     int // jobs that cost nothing
 }
 
 // PlaceCosts has a line for each configured place and for GitHub's own runners, also without a job, and for others only if they had one.
@@ -334,24 +335,26 @@ func (o overview) PlaceCosts() []placeCost {
 	for _, name := range o.Elsewhere.Places {
 		all = append(all, placeCost{Name: name})
 	}
-	add := func(place string, usd float64) {
+	add := func(place string, usd float64, free bool) {
 		i := slices.IndexFunc(all, func(p placeCost) bool { return p.Name == place })
 		if i < 0 {
 			i, all = len(all), append(all, placeCost{Name: place})
 		}
 		all[i].USD += usd
-		if usd <= 0 {
+		if free {
+			all[i].Free++
+		} else if usd <= 0 {
 			all[i].Unpriced++
 		}
 	}
 	for _, j := range o.Elsewhere.Current {
 		if !j.Started.IsZero() {
-			add(j.Place, j.Cost)
+			add(j.Place, j.Cost, j.Free)
 		}
 	}
 	for _, j := range o.Elsewhere.Ended {
 		if j.Ran > 0 || j.Cost > 0 {
-			add(j.Place, j.Cost)
+			add(j.Place, j.Cost, j.Free)
 		}
 	}
 	return all
@@ -474,7 +477,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	}
 	for _, j := range current {
 		one := status.Job{
-			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Place: j.Place, Machine: j.Machine,
+			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine,
 			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
 		}
 		one.Ran = max(1, o.Now.Sub(j.Started))

@@ -515,7 +515,7 @@ func (g *GitHub) Handler() http.Handler {
 	}
 	missing := map[string]any{"message": "Not Found"}
 	describe := func(w *WorkflowRun) map[string]any {
-		return map[string]any{"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created, "updated_at": w.updated()}
+		return map[string]any{"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created, "updated_at": w.updated(), "repository": map[string]any{"private": !g.public[w.repo]}}
 	}
 	answer("GET "+repo+"/actions/runs", func(r *http.Request) (int, any) {
 		since, _ := time.Parse(time.RFC3339, strings.TrimPrefix(r.FormValue("created"), ">="))

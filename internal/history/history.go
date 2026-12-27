@@ -18,7 +18,8 @@ type Store interface {
 	// Save adds jobs that ended and VMs. What is there already is completed: something that is not known does not replace what was known.
 	Save(ctx context.Context, jobs []status.Job, vms []VM) error
 	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
-	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time) error
+	// Public corrects the jobs of a repository that an earlier version has saved without a look whether they were free.
+	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error
 	// Elsewhere returns what SaveElsewhere has saved. The jobs are those that ended since a time.
 	Elsewhere(ctx context.Context, since time.Time) ([]status.Job, map[string]time.Time, error)
 	// Forget removes what ended before a time.
@@ -62,7 +63,13 @@ type Query struct {
 	Repository, Cloud, Machine string
 	Result                     string // or Lost
 	Job                        JobID
+
+	// Other is the time to compare with. Without it, it is as much time before.
+	Other Span
 }
+
+// Span is a time from a moment to another one, which is not in it any more.
+type Span struct{ From, To time.Time }
 
 // Lost is a result that GitHub does not know: the VM was taken away.
 const Lost = "lost"
@@ -75,8 +82,12 @@ func (q Query) All() bool {
 	return (q.Where == "" || q.Where == Fleet) && q.Repository == "" && q.Result == "" && q.Job == JobID{}
 }
 
-// Before is the same query for as much time before it.
+// Before is the same query for the time to compare with.
 func (q Query) Before() Query {
+	if other := q.Other; other != (Span{}) {
+		q.From, q.To, q.Other = other.From, other.To, Span{}
+		return q
+	}
 	q.From, q.To = q.From.Add(-q.To.Sub(q.From)), q.From
 	return q
 }

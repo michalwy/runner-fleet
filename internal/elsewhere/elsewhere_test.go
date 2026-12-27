@@ -3,6 +3,7 @@ package elsewhere_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/elsewhere"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/pretend"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 type bench struct {
@@ -262,6 +264,65 @@ func TestOneRepositoryFails(t *testing.T) {
 		}
 		if s := b.Status(); len(s.Current) != 1 || !strings.Contains(s.Problem, "example/api") {
 			t.Errorf("the other repository: %+v", s)
+		}
+	})
+}
+
+// GitHub's standard runners cost nothing in a public repository, larger ones and other providers do.
+func TestPublic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		b.Config.Places[1].Prices = map[string]float64{"ubuntu-*": 0.006, "macos-*": 0.1}
+		b.GitHub.SetPublic("example/app", true)
+		from := func(id int64, machine string, unsure bool) status.Job {
+			return status.Job{ID: id, Name: "old " + machine, Repository: "example/app", Ended: time.Now().Add(-time.Hour), Ran: time.Minute, Place: "GitHub", Machine: machine, Cost: 0.006, Unsure: unsure}
+		}
+		b.Recall = func(context.Context) (elsewhere.Past, error) {
+			return elsewhere.Past{Jobs: []status.Job{from(1001, "ubuntu-24.04", true), from(1002, "ubuntu-22.04", false), from(1003, "macos-15-xlarge", true)}}, nil
+		}
+		jobs := b.begin("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest-xlarge", "ubuntu-16-cores", "example-small", "ubuntu-slim")
+		defer b.start(t)()
+		for i, j := range jobs {
+			group := hosted
+			if i == 5 { // somebody gave a larger runner this name
+				group = "Large"
+			}
+			b.GitHub.Take(j, fmt.Sprint(hosted, " ", i), group)
+		}
+		time.Sleep(61 * time.Second)
+		for _, j := range b.Status().Current {
+			if free := j.Name == "on ubuntu-latest" || j.Name == "on ubuntu-24.04-arm"; j.Free != free || (j.Cost == 0) != free {
+				t.Errorf("running: %+v", j)
+			}
+		}
+		for _, j := range jobs {
+			b.GitHub.End(j, "succeeded")
+		}
+		time.Sleep(time.Minute)
+		check := func(more ...string) {
+			t.Helper()
+			free := append([]string{"on ubuntu-latest", "on ubuntu-24.04-arm", "old ubuntu-24.04"}, more...)
+			for _, j := range b.Status().Ended {
+				if want := slices.Contains(free, j.Name); j.Free != want || (j.Cost == 0) != want || j.Unsure {
+					t.Errorf("%+v, want free %v", j, want)
+				}
+			}
+		}
+		check()
+		if !b.Status().Public["example/app"] {
+			t.Error("nobody knows that it is public")
+		}
+
+		// What was free stays free when the repository becomes private.
+		b.GitHub.SetPublic("example/app", false)
+		later := b.begin("ubuntu-26.04")[0]
+		b.GitHub.Take(later, hosted+" 9", hosted)
+		time.Sleep(61 * time.Second)
+		b.GitHub.End(later, "succeeded")
+		time.Sleep(time.Minute)
+		check()
+		if s := b.Status(); len(s.Ended) != 10 || s.Public["example/app"] {
+			t.Errorf("%d ended, public %v", len(s.Ended), s.Public)
 		}
 	})
 }

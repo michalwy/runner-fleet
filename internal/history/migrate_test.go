@@ -75,6 +75,11 @@ func TestEarlierTables(t *testing.T) {
 			if want := map[bool]int{true: 1}[n >= 2]; err != nil || len(others) != want || len(read) != want {
 				t.Errorf("elsewhere: %+v, %v, %v", others, read, err)
 			}
+			for _, j := range others {
+				if j.Unsure != (n < 3) || j.Free != (n >= 3) {
+					t.Errorf("free: %+v", j)
+				}
+			}
 		})
 	}
 }

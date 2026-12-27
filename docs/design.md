@@ -745,7 +745,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   - **Statistics are calculated by the database,** so the controller needs little memory for a year of jobs. A changed run time is found by comparing a job
     only with itself on the same kind of machine: otherwise a faster machine would look like a faster job.
   - **The page of the statistics** exists only with a database. It is written by the controller like the others, and each choice is an address. It has the middle value and not the average,
-    because a few very slow jobs would hide what is usual.
+    because a few very slow jobs would hide what is usual. A week or a month that is not over is compared with the same part of the one before; otherwise each would begin with good news.
   - **Whether `job_time` is still right** is in the metrics, calculated from the history of 28 days: the run time of the jobs that run often, at most 200 series, and the speed of each machine
     next to its setting. The controller that leads calculates it once an hour, with a limit of a minute, and `/metrics` only shows the last result. No decision uses it: whoever sees that a
     machine has changed changes the setting.
@@ -760,7 +760,8 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
     may administer each repository that it sees; and then its calls are its own. Its key is read only when it is needed, so the fleet works without it. The token for looking can only
     read, whichever App it is.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
-  - **Places and prices are in the configuration.** The code knows only GitHub's own runners.
+  - **Places and prices are in the configuration.** The code knows only GitHub's own runners, and that the standard ones are free in a public repository. The list of runs says if it is one. That is
+    kept with each job, because a repository can change. Jobs that an earlier version saved without it get it once, from what the repository is then.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is in the database, and a metric for each VM, which the controller reads back from
   Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.

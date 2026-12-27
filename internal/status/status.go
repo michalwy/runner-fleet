@@ -75,6 +75,8 @@ type Elsewhere struct {
 	// Read says until when all workflow runs of a repository that ended were read.
 	Read  map[string]time.Time `json:"-"`
 	Calls []Calls              `json:"-"` // to GitHub, by repository
+	// Public tells of each repository in which something ran if everybody can see it.
+	Public map[string]bool `json:"-"`
 	// Watched are the repositories that cannot use the fleet. Only looks at them has a meaning: nil if the configuration wants none.
 	Watched []string `json:"-"`
 }
@@ -174,6 +176,7 @@ type Current struct {
 	// Only of a job elsewhere, which has no profile: where it runs, and the label that it asks for.
 	Place   string `json:"place,omitempty"`
 	Machine string `json:"machine,omitempty"`
+	Free    bool   `json:"free,omitempty"` // it costs nothing, whatever the price
 }
 
 // Totals count since the start of the controller.

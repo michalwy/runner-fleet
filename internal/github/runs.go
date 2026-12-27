@@ -42,6 +42,10 @@ type Run struct {
 
 	Created time.Time `json:"created_at"`
 	Updated time.Time `json:"updated_at"`
+
+	Repository struct {
+		Private *bool `json:"private"` // nil: GitHub did not say it
+	} `json:"repository"`
 }
 
 // Done tells whether the current attempt has ended. Before that GitHub repeats nothing.
