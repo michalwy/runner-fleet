@@ -271,6 +271,7 @@ func TestElsewhere(t *testing.T) {
 	full := status.Job{
 		ID: 7, Name: "docs (1/2)", Workflow: "CI", Repository: "example/app", Runner: "GitHub Actions 1", URL: "https://github.com/example/app/actions/runs/1", Result: "succeeded",
 		Ended: now.Add(-time.Hour), Waited: 5 * time.Second, Ran: 61 * time.Second, Cost: 0.012, Place: "GitHub", Machine: "ubuntu-24.04",
+		Trigger: status.Trigger{Event: "pull_request", Branch: "fix", PR: 12},
 	}
 	old := full
 	old.ID, old.Ended = 6, now.Add(-48*time.Hour)
@@ -360,14 +361,26 @@ func TestReportElsewhere(t *testing.T) {
 
 // A new version shows the statistics before the first controller has brought the tables to what it needs.
 func TestReportBeforeStep(t *testing.T) {
-	file := database(t)
-	p := open(t, "example", file)
-	if err := p.MigrateTo(t.Context(), 1); err != nil {
-		t.Fatal(err)
-	}
-	fill(t, p)
-	if r := report(t, p, month()); r.Now.Jobs == 0 || r.Since.IsZero() {
-		t.Errorf("%+v", r.Now)
+	for n := 1; n < history.Steps(); n++ {
+		data, err := os.ReadFile(fmt.Sprintf("testdata/%04d.sql", n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := database(t)
+		p := open(t, "example", file)
+		if err := p.MigrateTo(t.Context(), n); err != nil {
+			t.Fatal(err)
+		}
+		run(t, file, string(data))
+		if r := report(t, p, month()); r.Now.Jobs == 0 || r.Since.IsZero() {
+			t.Errorf("after step %d: %+v", n, r.Now)
+		}
+		if past, err := p.Day(t.Context(), time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)); err != nil || len(past.Jobs) != 1 || past.Jobs[0].Trigger != (status.Trigger{}) {
+			t.Errorf("the day after step %d: %+v, %v", n, past.Jobs, err)
+		}
+		if _, _, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour)); err != nil {
+			t.Errorf("elsewhere after step %d: %v", n, err)
+		}
 	}
 }
 

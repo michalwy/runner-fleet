@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // ErrGone means that a workflow run does not exist any more.
@@ -46,6 +48,28 @@ type Run struct {
 	Repository struct {
 		Private *bool `json:"private"` // nil: GitHub did not say it
 	} `json:"repository"`
+
+	Event        string `json:"event"`
+	Branch       string `json:"head_branch"`
+	Commit       string `json:"head_sha"`
+	PullRequests []struct {
+		Number int `json:"number"`
+		Head   struct {
+			Commit string `json:"sha"`
+		} `json:"head"`
+	} `json:"pull_requests"`
+}
+
+// Trigger says what the run is for. GitHub lists the pull requests of the branch that are open now, and not those of the time of the run. So a branch
+// that is used again would give an old run a wrong number, and only one with the commit of the run counts. Afterwards the number is not known.
+func (r Run) Trigger() status.Trigger {
+	t := status.TriggerOf(r.Event, r.Branch)
+	for _, p := range r.PullRequests {
+		if t.ForPR() && t.PR == 0 && p.Head.Commit != "" && p.Head.Commit == r.Commit {
+			t.PR = p.Number
+		}
+	}
+	return t
 }
 
 // Done tells whether the current attempt has ended. Before that GitHub repeats nothing.
@@ -123,7 +147,10 @@ type EndedJob struct {
 	Attempt  int       `json:"run_attempt"`
 	Created  time.Time `json:"created_at"`
 	Started  time.Time `json:"started_at"`
+	Branch   string    `json:"head_branch"`
 	Repeated bool      `json:"-"` // it has run again in a later attempt
+
+	Trigger status.Trigger `json:"-"` // only of Repository.Ended
 }
 
 // Waited is the time until it began, or 0 if GitHub does not say it.
@@ -206,6 +233,7 @@ func (r *Repository) everyAttempt(ctx context.Context, run int64) (all []EndedJo
 type QueuedJob struct {
 	At       time.Time
 	Workflow string // its name
+	Branch   string // of its run
 }
 
 // Queued says when the jobs of a run were queued that have got a runner, by the name of the runner.
@@ -217,7 +245,7 @@ func (r *Repository) Queued(ctx context.Context, run int64) (map[string]QueuedJo
 	queued := map[string]QueuedJob{}
 	for _, j := range jobs {
 		if known, ok := queued[j.Runner]; j.Runner != "" && !j.Created.IsZero() && (!ok || j.Created.Before(known.At)) {
-			queued[j.Runner] = QueuedJob{j.Created, j.Workflow}
+			queued[j.Runner] = QueuedJob{j.Created, j.Workflow, j.Branch}
 		}
 	}
 	return queued, nil
@@ -240,7 +268,7 @@ func (r *Repository) endedIn(ctx context.Context, run Run, since time.Time, want
 	}
 	var ended []EndedJob
 	for name, j := range first {
-		j.Repeated = last[name] < run.Attempt
+		j.Repeated, j.Trigger = last[name] < run.Attempt, run.Trigger()
 		ended = append(ended, j)
 	}
 	return ended, nil

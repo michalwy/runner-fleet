@@ -58,6 +58,7 @@ func (c *Controller) Remember(p status.Past) {
 	c.recalled = c.recalled || len(p.Jobs) > 0
 	c.jobs.Fill(p.Jobs)
 	for _, j := range p.Jobs {
+		c.triggers.Learn(j.URL, j.Trigger, now)
 		if j.Ran > 0 && j.Waited > 0 && c.begun[j.Runner] == nil {
 			c.know(j.Runner, j.Ended.Add(-j.Ran), j.Waited, j.Workflow)
 		}

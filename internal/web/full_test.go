@@ -140,7 +140,8 @@ func elsewhere(f status.Fleet) status.Fleet {
 	}}
 	for i := range 40 {
 		e.Ended = append(e.Ended, status.Job{ID: int64(i), Name: "storybook", Repository: []string{"example/app", "example/shop-frontend"}[i%2], Place: []string{"Ubicloud", "GitHub", "Other"}[i%3],
-			Result: []string{"succeeded", "failed"}[min(1, i%9/8)], Ended: now.Add(-time.Duration(10+30*i) * time.Minute), Waited: 9 * time.Second, Ran: 3 * time.Minute, Cost: 0.004, URL: "https://github.com/example/app/actions/runs/7"})
+			Result: []string{"succeeded", "failed"}[min(1, i%9/8)], Ended: now.Add(-time.Duration(10+30*i) * time.Minute), Waited: 9 * time.Second, Ran: 3 * time.Minute, Cost: 0.004, URL: "https://github.com/example/app/actions/runs/7",
+			Trigger: []status.Trigger{{Event: "push", Branch: "main"}, {Event: "pull_request", Branch: "fix-the-login", PR: 128}, {Event: "schedule", Branch: "main"}, {Event: "push", Branch: "a-branch-with-a-long-name"}, {Event: "workflow_dispatch", Branch: "main"}, {Event: "pull_request", Branch: "fix"}}[i%6]})
 	}
 	f.Elsewhere = e
 	return f
@@ -180,7 +181,7 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/elsewhere.html", []byte(all), 0o600)
 	}
-	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?last=6h">All</a>`) || !strings.Contains(fleet, `href="?last=24h&amp;jobs=fleet"`) || !strings.Contains(fleet, `<a href="jobs?jobs=fleet&amp;last=6h">`) {
+	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?last=6h">All</a>`) || !strings.Contains(fleet, `href="?jobs=fleet&amp;last=24h"`) || !strings.Contains(fleet, `<a href="jobs?jobs=fleet&amp;last=6h">`) {
 		t.Error("the choice of the fleet has only its jobs, and stays in the links")
 	}
 	for _, want := range []string{

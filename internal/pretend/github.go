@@ -95,6 +95,10 @@ type WorkflowRun struct {
 	Jobs     []*Job // as they are in the current attempt
 	FailFast bool   // the first failure cancels the others
 
+	Event, Branch string // what it is for; empty: GitHub does not say it
+	PR            int    // open, and with the commit of the run
+	StalePR       int    // open too, and another one of the same branch
+
 	id        int64
 	repo      string
 	created   time.Time
@@ -367,10 +371,16 @@ func (g *GitHub) tell(s *set, kind scaleset.MessageType, j *Job, urgent bool) {
 	if g.Mute {
 		return
 	}
+	owner, repo, _ := strings.Cut(j.Repo, "/")
+	ref := "refs/heads/" + j.run.Branch
+	if j.run.PR != 0 {
+		ref = fmt.Sprintf("refs/pull/%d/merge", j.run.PR)
+	}
 	s.inbox = append(s.inbox, map[string]any{
 		"messageType": kind, "jobDisplayName": j.Name, "result": j.Result, "runnerName": j.Runner,
 		"workflowRunId": j.run.id, "scaleSetAssignTime": j.assigned, "runnerAssignTime": j.Started, "finishTime": j.ended,
 		"queueTime": time.Time{}, // the real one does not fill it either
+		"eventName": j.run.Event, "ownerName": owner, "repositoryName": repo, "jobWorkflowRef": j.Repo + "/.github/workflows/ci.yml@" + ref,
 	})
 	s.urgent = s.urgent || urgent
 }
@@ -515,7 +525,14 @@ func (g *GitHub) Handler() http.Handler {
 	}
 	missing := map[string]any{"message": "Not Found"}
 	describe := func(w *WorkflowRun) map[string]any {
-		return map[string]any{"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created, "updated_at": w.updated(), "repository": map[string]any{"private": !g.public[w.repo]}}
+		open := []any{}
+		for number, commit := range map[int]string{w.StalePR: "later", w.PR: "this"} {
+			if number != 0 {
+				open = append(open, map[string]any{"number": number, "head": map[string]any{"ref": w.Branch, "sha": commit}})
+			}
+		}
+		return map[string]any{"event": w.Event, "head_branch": w.Branch, "head_sha": "this", "pull_requests": open,
+			"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created, "updated_at": w.updated(), "repository": map[string]any{"private": !g.public[w.repo]}}
 	}
 	answer("GET "+repo+"/actions/runs", func(r *http.Request) (int, any) {
 		since, _ := time.Parse(time.RFC3339, strings.TrimPrefix(r.FormValue("created"), ">="))
@@ -566,7 +583,7 @@ func (g *GitHub) Handler() http.Handler {
 			list = append(list, map[string]any{
 				"id": j.ID, "name": j.Name, "status": j.shown(), "conclusion": result, "runner_name": j.Runner,
 				"labels": []string{j.Label}, "created_at": j.Queued, "started_at": began, "completed_at": ended, "run_id": w.id, "run_attempt": j.attempt,
-				"workflow_name": "CI", "runner_group_name": j.Group,
+				"workflow_name": "CI", "runner_group_name": j.Group, "head_branch": w.Branch,
 			})
 		}
 		return 200, map[string]any{"total_count": len(all), "jobs": list}

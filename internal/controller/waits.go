@@ -115,6 +115,9 @@ func (c *Controller) askWaits(ctx context.Context) {
 		for _, runner := range slices.Sorted(slices.Values(runners)) {
 			b := c.begun[runner]
 			if j, ok := queued[runner]; ok {
+				if url := c.runURL(id.repo.Name, id.id); c.triggers.Of(url).Event != "" { // a branch alone does not say what it is
+					c.triggers.Learn(url, status.Trigger{Branch: j.Branch}, time.Now())
+				}
 				c.settleWait(runner, b, max(b.atLeast, b.at.Sub(j.At)), j.Workflow)
 				continue
 			}
