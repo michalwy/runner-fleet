@@ -409,7 +409,7 @@ func (c *Verda) deploy(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(l[1], "/install.log?") {
 				method = http.MethodPut
 			}
-			if req, err := http.NewRequest(method, l[1], nil); err != nil || !c.signed(req) {
+			if req, err := http.NewRequestWithContext(ctx, method, l[1], nil); err != nil || !c.signed(req) {
 				c.fault("%s: a link in the script is not good for %s", s.Name, method)
 			}
 		}
@@ -480,7 +480,7 @@ func (c *Verda) signed(r *http.Request) bool {
 		q.Del(k)
 	}
 	again.RawQuery = q.Encode()
-	req, err := http.NewRequest(r.Method, again.String(), nil)
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, again.String(), nil)
 	if err != nil {
 		return false
 	}

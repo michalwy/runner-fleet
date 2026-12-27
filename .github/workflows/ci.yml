@@ -111,7 +111,8 @@ jobs:
           sudo apt-get purge --yes jq rsync
           sudo rm -rf /etc/docker /var/lib/docker /var/lib/containerd
       - run: |
-          sudo tar --extract --file "$RUNNER_TEMP/bundle/tools.tar" --no-same-owner --one-top-level=/var/tmp/runner-fleet
+          sudo mkdir -p /var/tmp/runner-fleet
+          sudo tar --extract --file "$RUNNER_TEMP/bundle/tools.tar" --no-same-owner --directory /var/tmp/runner-fleet
           sudo /var/tmp/runner-fleet/install.sh "file://$RUNNER_TEMP/bundle/job-image.tar.zst"
           systemctl is-active runner-fleet-agent
       - run: sudo images/vm/test.sh

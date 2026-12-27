@@ -39,10 +39,10 @@ func NewLinks(file []byte, client *http.Client) (*Links, error) {
 	return l, nil
 }
 
-func (l *Links) call(ctx context.Context, method, link string, body []byte) (*http.Response, []byte, error) {
+func (l *Links) call(ctx context.Context, method, link string, body []byte) (answer []byte, etag string, err error) {
 	req, err := http.NewRequestWithContext(ctx, method, link, bytes.NewReader(body))
 	if err != nil {
-		return nil, nil, errors.New("mailbox: the link is broken")
+		return nil, "", errors.New("mailbox: the link is broken")
 	}
 	if method == http.MethodGet && l.etag != "" {
 		req.Header.Set("If-None-Match", l.etag)
@@ -52,31 +52,34 @@ func (l *Links) call(ctx context.Context, method, link string, body []byte) (*ht
 		err = e.Err // without the link
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("mailbox: %w", err)
+		return nil, "", fmt.Errorf("mailbox: %w", err)
 	}
 	defer reply.Body.Close()
 	b, err := io.ReadAll(reply.Body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("mailbox: %w", err)
+		return nil, "", fmt.Errorf("mailbox: %w", err)
 	}
 	if reply.StatusCode != http.StatusOK && reply.StatusCode != http.StatusNotModified {
-		return nil, nil, fmt.Errorf("mailbox: %s", reply.Status)
+		return nil, "", fmt.Errorf("mailbox: %s", reply.Status)
 	}
-	return reply, b, nil
+	if reply.StatusCode == http.StatusNotModified {
+		return l.last, l.etag, nil
+	}
+	return b, reply.Header.Get("ETag"), nil
 }
 
 // Orders waits for a change of the orders. A store that ignores If-None-Match only costs more traffic.
 func (l *Links) Orders(ctx context.Context) (o cloud.Orders, err error) {
 	for {
-		reply, b, err := l.call(ctx, http.MethodGet, l.links.Orders, nil)
+		b, etag, err := l.call(ctx, http.MethodGet, l.links.Orders, nil)
 		if err != nil {
 			return o, err
 		}
-		if reply.StatusCode == http.StatusOK && !bytes.Equal(b, l.last) {
+		if !bytes.Equal(b, l.last) {
 			if err := json.Unmarshal(b, &o); err != nil {
 				return o, fmt.Errorf("orders: %w", err)
 			}
-			l.etag, l.last = reply.Header.Get("ETag"), b
+			l.etag, l.last = etag, b
 			return o, nil
 		}
 		if !sleep(ctx, ordersEvery) {

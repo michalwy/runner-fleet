@@ -1,10 +1,10 @@
 # runner-fleet
 
 Autoscaler for self-hosted GitHub Actions runners: cloud VMs on demand, several jobs per VM, scale to zero. For private repositories, on
-Google Cloud or AWS, without Kubernetes.
+Google Cloud, AWS or Verda, without Kubernetes.
 
 **New.** The first real jobs run on real VMs since December 2026, so there is little experience yet. Most of what can go wrong has
-only been tested against a pretended GitHub and a pretended Google Cloud, and AWS was tried only once so far. There is no
+only been tested against a pretended GitHub and a pretended Google Cloud, AWS was tried only once so far, and Verda not at all. There is no
 release yet: you take the image of a commit on `main`, or build it yourself ([setup](docs/setup.md#4-controller)).
 
 - **Pays off for many short jobs.** A VM takes several jobs at once and stays for the next ones, so not every job waits for a VM to start.
@@ -29,7 +29,7 @@ on your VMs, and it refuses them.
 
 ## More
 
-- [A fleet at AWS](docs/aws.md), alone or together with Google
+- [A fleet at AWS](docs/aws.md) or [at Verda](docs/verda.md), alone or together with Google
 - [Watching it](docs/watching.md): status page, metrics for Prometheus, MCP server for AI assistants
 - [Variants](docs/variants.md): a cheap fleet and a fast one, and a switch between them
 - [Choosing VMs by their cost](docs/cost.md): the best kind of VM at the prices of now

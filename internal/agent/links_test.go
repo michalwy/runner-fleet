@@ -34,7 +34,7 @@ func TestSimpleStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want := int64(1); want <= 2; want++ {
-		if o, err := links.Orders(t.Context()); err != nil || int64(o.Seq) != want {
+		if o, err := links.Orders(t.Context()); err != nil || o.Seq != want {
 			t.Errorf("orders %+v, %v; want %d", o, err, want)
 		}
 	}
