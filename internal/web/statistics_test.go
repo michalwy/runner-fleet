@@ -96,7 +96,32 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 	case q.By == history.ByRepository:
 		r.Groups[0].JobID, r.Groups[1].JobID, r.Groups = history.JobID{Repository: "example/app"}, history.JobID{Repository: "example/shop"}, r.Groups[:2]
 	}
+	if q.All() {
+		r.VMs, r.GoneSince = kinds(), now.Add(-3*time.Hour)
+	}
 	return r, nil
+}
+
+// kinds are those of TestProfiles, and one that is not in the configuration any more.
+func kinds() []history.VMs {
+	of := func(variant, cloud, kind, zone string, spot bool, created, taken, refused int, hours float64, jobs int, cost, used float64) history.VMs {
+		return history.VMs{Profile: "fleet", Variant: variant, Machine: status.Machine{Cloud: cloud, Type: kind, Zone: zone, Spot: spot}, Created: created, Taken: taken, Refused: refused,
+			Hours: hours, Jobs: jobs, Cost: cost, Used: used}
+	}
+	return []history.VMs{
+		of("cheap", "verda", "CPU-SAMPLE.8V.32G", "FIN-01", true, 21, 3, 6, 18.4, 212, 2.04, 1.5),
+		of("cheap", "aws", "m7a.2xlarge", "eu-central-1a", false, 2, 0, 0, 1.2, 9, 0.46, 0.2),
+		of("cheap", "google", "n2d-standard-8", "europe-southwest1-a", true, 0, 0, 14, 0, 0, 0, 0),
+		of("cheap", "google", "c3-standard-8", "europe-west4-b", true, 1, 1, 0, 0.4, 2, 0.05, 0.04),
+		of("fast", "aws", "m7a.2xlarge", "eu-central-1a", false, 4, 0, 0, 3.1, 33, 1.19, 0.9),
+	}
+}
+
+func (p *past) Machines(context.Context, time.Time, time.Time) ([]history.VMs, time.Time, error) {
+	if p.err != nil {
+		return nil, time.Time{}, p.err
+	}
+	return kinds(), now.Add(-3 * time.Hour), nil
 }
 
 func withPast(p *past) *web.Server {
@@ -328,5 +353,44 @@ func TestSpeedMetrics(t *testing.T) {
 	}
 	if strings.Contains(all, `job_time_measured{cloud="aws"`) {
 		t.Error("a speed that is not known")
+	}
+}
+
+// The VMs have a table of their own, whose order is apart from that of the jobs.
+func TestStatisticsOfVMs(t *testing.T) {
+	h := withPast(&past{})
+	order := func(path string) string {
+		t.Helper()
+		_, page := get(t, h, path)
+		_, table, ok := strings.Cut(page, "<h2>VMs of the profiles</h2>")
+		if !ok {
+			t.Fatalf("%s has no table of the VMs", path)
+		}
+		var all []string
+		for _, m := range regexp.MustCompile(`</svg> ([^<]+)</td><td>`).FindAllStringSubmatch(table, -1) {
+			all = append(all, m[1])
+		}
+		return strings.Join(all, " ")
+	}
+	if got, want := order("/statistics?sort=jobs"), "CPU-SAMPLE.8V.32G m7a.2xlarge m7a.2xlarge c3-standard-8 n2d-standard-8"; got != want {
+		t.Errorf("by cost: %s", got)
+	}
+	if got, want := order("/statistics?vmsort=refused"), "n2d-standard-8 CPU-SAMPLE.8V.32G m7a.2xlarge m7a.2xlarge c3-standard-8"; got != want {
+		t.Errorf("by no capacity: %s", got)
+	}
+	if got, want := order("/statistics?vmsort=machine"), "c3-standard-8 CPU-SAMPLE.8V.32G m7a.2xlarge m7a.2xlarge n2d-standard-8"; got != want {
+		t.Errorf("by machine: %s", got)
+	}
+	_, page := get(t, h, "/statistics?sort=jobs&vmsort=refused")
+	for _, want := range []string{
+		`<td class="n first">28</td>`, "Both are counted since 1 Dec, 09:00 UTC.", `id="sort-vms-cost" href="statistics?sort=jobs&amp;vmsort=cost"`, `href="statistics?sort=jobs&amp;vmdir=up&amp;vmsort=refused"`,
+		`<input type="hidden" name="vmsort" value="refused">`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if _, page := get(t, h, "/statistics?repository=example/app"); strings.Contains(page, "VMs of the profiles") {
+		t.Error("VMs belong to all jobs, so a part of the jobs has none")
 	}
 }

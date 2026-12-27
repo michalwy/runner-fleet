@@ -50,6 +50,10 @@ A dry run writes nothing.
 | Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |
 | Job time | Of a machine: how long the same jobs take on it, compared with the machine of the fleet that has most jobs. Next to it is `job_time` from the configuration. If they differ much, change it: [choice by cost](cost.md) |
 
+The table **"VMs of the profiles"** has a line for each kind of machine of each profile: how many VMs were created and taken away, how often there was no capacity, how long they were
+there, their jobs and what they cost. The columns are [those of the status page](watching.md#what-the-machines-of-a-profile-did), and a click on one sorts by it. A choice of a cloud or a machine
+counts here too. With a choice of a repository, a job or a result the table is not there, because VMs belong to all jobs.
+
 Days are those of UTC. The page is new every minute, or as often as you choose at the top right. Each time costs a few queries of the database, so 30 seconds is the shortest.
 
 ## What is kept

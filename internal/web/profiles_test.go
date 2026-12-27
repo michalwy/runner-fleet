@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -9,7 +10,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-// TestProfiles has the widest tables, in a profile with two variants, and two profiles with one, which are side by side.
+// TestProfiles has the widest tables: one below the other, and settings and statistics in the same rows.
 func TestProfiles(t *testing.T) {
 	f := fleet()
 	sharing := status.Sharing{Slots: 2, JobMemory: 14 << 30, DockerMemory: 10 << 30}
@@ -30,11 +31,34 @@ func TestProfiles(t *testing.T) {
 		{Name: "fleet-large", Variants: []status.Variant{variant("", "cost", candidates[1:])}},
 		{Name: "fleet-release", Variants: []status.Variant{variant("", "cost", candidates[1:3])}},
 	}
-	_, page := get(t, newServer(func() status.Fleet { return f }), "/")
+	h := newServer(func() status.Fleet { return f })
+	_, page := get(t, h, "/")
+	if strings.Contains(page, "Last 24 hours</th>") || !strings.Contains(page, "0.0 VM hours in 24 hours") {
+		t.Error("statistics without a history")
+	}
+	h = newServer(func() status.Fleet { return f })
+	h.Past = &past{}
+	_, page = get(t, h, "/")
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/profiles.html", []byte(page), 0o600)
 	}
-	if strings.Count(page, `<div class="several">`) != 1 || !strings.Contains(page, "<div>\n  <h3>fleet-large</h3>") || !strings.Contains(page, "<div>\n  <h3>fleet-release</h3>") {
-		t.Error("only a profile with several variants should take the whole width")
+	if n := strings.Count(page, `<table class="kinds counted priced">`); n != 3 {
+		t.Errorf("%d tables with all columns", n)
+	}
+	for _, want := range []string{
+		`<td class="n first">21</td><td class="n"><span class="bad">3</span></td><td class="n">6</td><td class="n">18.4 h</td><td class="n">212</td>`,
+		`<td class="n">$2.04</td><td class="n">$0.010</td><td class="n">26 %</td>`,
+		`<td class="n first">24</td><td class="n"><span class="bad">4</span></td><td class="n">20</td><td class="n">20.0 h</td><td class="n">223</td>`, // of the variant
+		`<tr class="gone"><td><span class="quiet" title="Not in the configuration any more">`,
+		"Both are counted since 1 Dec, 09:00 UTC.",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	h = newServer(func() status.Fleet { return f })
+	h.Past = &past{err: errors.New("down")}
+	if _, page = get(t, h, "/"); !strings.Contains(page, "The database does not answer, so nothing is known") || strings.Count(page, "Last 24 hours</th>") != 3 {
+		t.Error("without the database the page should have the same columns")
 	}
 }

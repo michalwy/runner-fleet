@@ -157,9 +157,11 @@ type Report struct {
 	Groups      []Group
 	Machines    []Group // for a query about one job: how it does on each of them
 	Last        []Job
-	Slowest     []Job   // for a query about one job
-	VMCost      float64 // of all VMs of the query, whatever they did; only for Query.All
-	Unpriced    int     // of these VMs that have no known price
+	Slowest     []Job     // for a query about one job
+	VMCost      float64   // of all VMs of the query, whatever they did; only for Query.All
+	Unpriced    int       // of these VMs that have no known price
+	VMs         []VMs     // the same VMs by their kind; only for Query.All
+	GoneSince   time.Time // since when it is known which were taken or refused; zero: not yet
 
 	// What can be chosen in this time.
 	Repositories, Clouds, MachineTypes []string

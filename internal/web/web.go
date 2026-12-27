@@ -74,6 +74,9 @@ type Server struct {
 	mu        sync.Mutex
 	wrong     time.Time // the last wrong password
 	pastFails bool
+	used      uses
+	asked     time.Time     // when the history was asked for them
+	asking    chan struct{} // closed when it has answered; nil: nobody asks
 }
 
 // New returns a server for a fleet. The log is where it reads the last decisions and the errors.

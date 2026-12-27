@@ -19,6 +19,7 @@ import (
 // Past answers questions about more than the last day.
 type Past interface {
 	Report(ctx context.Context, q history.Query) (*history.Report, error)
+	Machines(ctx context.Context, from, to time.Time) ([]history.VMs, time.Time, error)
 }
 
 // reportTime is how long somebody waits for the database.
@@ -94,6 +95,7 @@ type view struct {
 	Last, By, Sort, Dir                      string
 	Repository, Job, Machine, Cloud, Outcome string
 	Where                                    string
+	VMSort, VMDir                            string // of the table of the VMs
 }
 
 // jobKey and jobOf put a job into an address. The name of a repository has no such sign.
@@ -110,7 +112,7 @@ func viewOf(r *http.Request) view {
 	v := view{
 		Last: r.FormValue("last"), By: r.FormValue("by"), Sort: r.FormValue("sort"), Dir: r.FormValue("dir"), Repository: r.FormValue("repository"),
 		Job: r.FormValue("job"), Machine: r.FormValue("machine"), Cloud: r.FormValue("cloud"), Outcome: r.FormValue("result"),
-		Where: r.FormValue("where"),
+		Where: r.FormValue("where"), VMSort: r.FormValue("vmsort"), VMDir: r.FormValue("vmdir"),
 	}
 	if by := history.By(v.By); by != history.ByRepository && by != history.ByMachine && by != history.ByPlace {
 		v.By = string(history.ByJob)
@@ -124,6 +126,9 @@ func viewOf(r *http.Request) view {
 	if columns[v.Sort] == nil {
 		v.Sort, v.Dir = "", ""
 	}
+	if kinds[v.VMSort] == nil {
+		v.VMSort, v.VMDir = "", ""
+	}
 	return v
 }
 
@@ -132,7 +137,7 @@ func (v view) link() string {
 	q := url.Values{}
 	for _, p := range [][3]string{
 		{"last", v.Last, eras[usual].Name}, {"by", v.By, string(history.ByJob)}, {"sort", v.Sort}, {"dir", v.Dir}, {"repository", v.Repository}, {"job", v.Job},
-		{"machine", v.Machine}, {"cloud", v.Cloud}, {"result", v.Outcome}, {"where", v.Where},
+		{"machine", v.Machine}, {"cloud", v.Cloud}, {"result", v.Outcome}, {"where", v.Where}, {"vmsort", v.VMSort}, {"vmdir", v.VMDir},
 	} {
 		if p[1] != p[2] {
 			q.Set(p[0], p[1])
@@ -219,7 +224,9 @@ func (p statistics) Job() history.JobID { return jobOf(p.View.Job) }
 func (p statistics) Filtered() bool { return p.View.All() != p.View.link() }
 
 // All is the same page about all jobs.
-func (v view) All() string { return view{Last: v.Last, By: v.By, Sort: v.Sort, Dir: v.Dir}.link() }
+func (v view) All() string {
+	return view{Last: v.Last, By: v.By, Sort: v.Sort, Dir: v.Dir, VMSort: v.VMSort, VMDir: v.VMDir}.link()
+}
 
 // Outside tells whether there are jobs elsewhere to choose from. Without them the page does not mention them.
 func (p statistics) Outside() bool { return len(p.Places) > 0 || p.View.Where != "" }
@@ -382,7 +389,13 @@ func spots(g history.Group) string {
 func byText(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) }
 
 // text tells whether a column begins with the smallest value when somebody chooses it.
-func text(name string) bool { return name == "name" || name == "repository" || name == "where" }
+func text(name string) bool {
+	switch name {
+	case "name", "repository", "where", "machine", "kind", "zone", "profile":
+		return true
+	}
+	return false
+}
 
 // sorted returns the column that counts and whether the largest value is first.
 func (p statistics) sorted() (name string, down bool) {

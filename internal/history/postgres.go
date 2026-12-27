@@ -416,6 +416,7 @@ func (p *Postgres) report(ctx context.Context, tx pgx.Tx, q Query) (*Report, err
 	if q.All() {
 		one(`SELECT coalesce(sum(price * extract(epoch FROM least(seen, @to) - greatest(created, @from)) / 3600), 0)::double precision, count(*) FILTER (WHERE price IS NULL)
 FROM vms WHERE fleet = @fleet AND seen >= @from AND created < @to AND @cloud IN ('', cloud) AND @machine IN ('', type)`, args, &f.VMCost, &f.Unpriced)
+		f.VMs, f.GoneSince = r.machines(ctx, args)
 	}
 	choices := func(sql string, to *[]string) {
 		r.all(ctx, chosen+"SELECT DISTINCT "+sql+" FROM every WHERE "+sql+" <> '' ORDER BY 1", args, func(scan func(...any) error) error {

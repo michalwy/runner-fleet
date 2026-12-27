@@ -96,8 +96,7 @@ func TestMixedSizes(t *testing.T) {
 	h := newServer(func() status.Fleet { return f })
 	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
 	_, page := get(t, h, "/")
-	if !strings.Contains(page, `<td class="n">5</td><td class="n">3 GB</td><td class="n">1 GB</td>`) || strings.Count(page, `<th class="n" title="Jobs per VM">Jobs</th>`) != 1 ||
-		strings.Count(page, "<dt>Jobs per VM</dt>") != 2 {
+	if !strings.Contains(page, `<td class="n">5</td><td class="n">3 GB</td><td class="n">1 GB</td>`) || strings.Count(page, `<th class="n" title="Jobs per VM">Slots</th>`) != 2 {
 		t.Error("the page does not say how many jobs a large VM has")
 	}
 	code, page := get(t, h, "/switch?profile=fleet")
@@ -120,8 +119,8 @@ func TestPricesOnPage(t *testing.T) {
 	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
 	_, page := get(t, h, "/")
 	for _, want := range []string{
-		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n">0.4000</td>`, `<span class="quiet">configured price</span>`, "not used</span>", "above max_price",
-		`<span class="quiet">not known</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
+		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n"><span class="quiet" title="From the configuration">0.4000</span></td>`, `title="Not used: above max_price">too dear</span>`,
+		`<span class="quiet" title="Not known">–</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
 		`title="the lowest cost: because">Job estimate: $0.0512/h × 1.25 / 2 jobs = $0.0320</p>`, `title="without a price, the only one of tier 1">by order</p>`, "Not all prices of google can be read", "it needs a permission",
 	} {
 		if !strings.Contains(page, want) {
@@ -144,17 +143,17 @@ func TestPage(t *testing.T) {
 	if path := os.Getenv("RUNNER_FLEET_TEST_PAGE"); path != "" { // to look at it
 		_ = os.WriteFile(path, []byte(page), 0o600)
 	}
-	if n := strings.Count(page, `<article class="active">`); n != 1 {
+	if n := strings.Count(page, `<tbody class="active">`); n != 1 {
 		t.Errorf("%d variants are marked as active", n)
 	}
 	marked := page
 	page = untimed(page)
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
-		"There are 2 VMs, and max_vms is 2.", "not tried for 4m00s more", "3 jobs without a runner", "12.3 <small>of 100",
-		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs for each variant</dt><dd>none</dd>", "<dt>Soft limit of VMs</dt><dd>none</dd>",
-		`<h3>fast <span><b class="good">● active</b> for 2h 30m more, then cheap</span></h3>`, `<h3>cheap <span><span class="quiet">default</span></span></h3>`,
-		"<td>n4d-standard-4</td><td>Spot</td>", "<td>e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
+		"There are 2 VMs, and max_vms is 2.", `title="Not tried for a while: `, "▲ 4m00s</span>", "3 jobs without a runner", "12.3 <small>of 100",
+		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs for each variant</dt><dd>none</dd>", "soft limit of VMs: none",
+		`<b>fast</b> <span><b class="good">● active</b> for 2h 30m more, then cheap</span>`, `<b>cheap</b> <span><span class="quiet">default</span></span>`,
+		" n4d-standard-4</td><td>Spot</td>", " e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
 		"<tr><td>2</td>", "Of those with the same number, one is drawn",
 		`Active for fleet</h2><p>fast <small>for 2h 30m more`,
 	} {

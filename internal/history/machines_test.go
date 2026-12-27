@@ -67,6 +67,13 @@ func TestMachines(t *testing.T) {
 	near(t, "for jobs", usual.Used, 1)
 	near(t, "each", usual.Each(), 2)
 	near(t, "unused", usual.Unused(), 0.75)
+	q := history.Query{From: now.Add(-24 * time.Hour), To: now, Step: time.Hour, By: history.ByJob, Cloud: "google"}
+	if r := report(t, p, q); len(r.VMs) != 1 || r.VMs[0] != usual || !r.GoneSince.Equal(since) || r.VMCost != usual.Cost {
+		t.Errorf("a report about one cloud: %+v", r.VMs)
+	}
+	if q.Repository = "example/app"; len(report(t, p, q).VMs) != 0 {
+		t.Error("a report about a part of the jobs has VMs")
+	}
 	if all, _, err := p.Machines(t.Context(), now.Add(-10*time.Minute), now); err != nil || len(all) != 0 {
 		t.Errorf("the first answer about a taken VM stays: %+v, %v", all, err)
 	}
