@@ -28,15 +28,14 @@ fi
 
 # An earlier run that stopped halfway left one of the two tags: the other one gets the same image.
 if [ -n "$present" ]; then
-  docker pull "$image:$present"
-  built=$image:$present
-else
-  built=$image:$commit
-  docker build --platform linux/amd64 --provenance=false --file images/controller/Dockerfile --tag "$built" \
-    --label "org.opencontainers.image.revision=$commit" --label "org.opencontainers.image.source=$source" .
+  docker buildx imagetools create --tag "$image:${missing[0]}" "$image:$present"
+  exit
 fi
 
-for tag in "${missing[@]}"; do
-  [ "$built" = "$image:$tag" ] || docker tag "$built" "$image:$tag"
-  docker push "$image:$tag"
-done
+# Docker's own builder cannot always build for two processors at once.
+builder=runner-fleet-publish
+trap 'docker buildx rm "$builder"' EXIT
+docker buildx create --name "$builder" --driver docker-container --driver-opt "image=moby/buildkit:v0.35.2,network=host"
+docker buildx build --builder "$builder" --platform linux/amd64,linux/arm64 --provenance=false --file images/controller/Dockerfile --push \
+  --tag "$image:$commit" --tag "$image:$version" \
+  --label "org.opencontainers.image.revision=$commit" --label "org.opencontainers.image.source=$source" .

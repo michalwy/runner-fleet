@@ -1,0 +1,53 @@
+#!/bin/bash
+# Turns a plain Ubuntu 24.04 into a VM of the fleet, from the files beside this one, and starts the agent. Runs as root at the first start of
+# a VM. Jobs wait for it, so everything that can happen at the same time does.
+#
+# usage: install.sh <address of job-image.tar.zst>
+set -euo pipefail
+cd "$(dirname "$0")"
+since() { echo "$SECONDS s: $1"; }
+
+curl -sSf --retry 5 --retry-all-errors --output job-image.tar.zst "$1" &
+download=$!
+
+# The VM has a public address, and the cloud has no firewall in front of it. Nobody has to reach the VM.
+for command in iptables ip6tables; do
+  "$command" -w -A INPUT -i lo -j ACCEPT
+  "$command" -w -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+done
+iptables -w -A INPUT -p udp --dport 68 -j ACCEPT # DHCP
+ip6tables -w -A INPUT -p ipv6-icmp -j ACCEPT
+iptables -w -P INPUT DROP
+ip6tables -w -P INPUT DROP
+
+# A new Ubuntu looks for updates at its first start. Updates come with the next bundle.
+systemctl mask --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service 2> /dev/null
+
+export DEBIAN_FRONTEND=noninteractive
+install=()
+for package in debs/*.deb; do
+  name=$(dpkg-deb --field "$package" Package)
+  [ "$(dpkg-query --show --showformat '${db:Status-Status}' "$name" 2> /dev/null)" = installed ] || install+=("$package")
+done
+since "${#install[@]} packages to install"
+# Without fsync, because a VM that breaks down is not used again. If something is missing after all, Ubuntu's servers have it.
+dpkg --force-unsafe-io --install "${install[@]}" ||
+  { apt-get update && apt-get install --yes --fix-broken --no-install-recommends --option DPkg::Lock::Timeout=120; }
+since 'packages installed'
+
+install -m 0755 runner-fleet-agent /usr/local/bin/
+install -m 0644 runner-fleet-agent.service /etc/systemd/system/
+# A part of Sysbox sometimes hangs when it starts, and starts at once at the next try.
+for _ in 1 2 3; do timeout 20 systemctl start sysbox docker && break; done
+systemctl is-active sysbox docker || { journalctl --no-pager --lines 50 --unit 'sysbox*' --unit docker; exit 1; }
+since 'Docker and Sysbox run'
+
+wait "$download"
+since 'job image downloaded'
+docker load --input job-image.tar.zst
+since 'job image loaded'
+rm -rf job-image.tar.zst debs
+
+systemctl daemon-reload
+systemctl enable --now runner-fleet-agent
+since 'agent started'
