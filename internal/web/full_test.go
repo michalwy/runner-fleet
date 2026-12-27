@@ -258,7 +258,7 @@ func TestFullPage(t *testing.T) {
 		t.Errorf("%d links to runs, want one for each of the 22 running jobs and 100 in the list", n)
 	}
 	for _, want := range []string{
-		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
+		"Deleting for 40s: no job for 5m</p>", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back</p>",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
 		`<h2>Queue depth</h2><p>9 <small>oldest 2m15s</small></p>`, "<h3>Queue depth: jobs that wait</h3>",
 		`<i class="waits"></i> waiting</span>`, "<td>15s ago</td>", "<td>58m20s ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", `<i class="works"></i> running</span>`, "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
