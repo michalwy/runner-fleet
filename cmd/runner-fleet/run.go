@@ -24,7 +24,9 @@ import (
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/cloud/aws"
+	"github.com/michalwy/runner-fleet/internal/cloud/bucket"
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
+	"github.com/michalwy/runner-fleet/internal/cloud/verda"
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/dryrun"
@@ -68,7 +70,7 @@ func runController(args []string, out io.Writer) error {
 	defer stop()
 	log := slog.New(slog.NewJSONHandler(out, nil))
 	to := outside{
-		github: github.Public, google: "https://compute.googleapis.com/compute/v1",
+		github: github.Public, google: "https://compute.googleapis.com/compute/v1", verda: verda.API,
 		// Google answers a question for the end of an operation after two minutes at the latest.
 		client: &http.Client{Timeout: 3 * time.Minute},
 	}
@@ -111,6 +113,7 @@ type outside struct {
 	tokens oauth2.TokenSource // for Google
 	aws    sdk.Config
 	awsAt  aws.Endpoint // nil except in tests
+	verda  string
 
 	imagined *dryrun.World     // for a dry run, in place of the clouds; GitHub is only asked then
 	labels   map[string]string // for a dry run
@@ -146,6 +149,13 @@ func (o *outside) signIn(ctx context.Context, p config.Provider) (err error) {
 			}
 		}
 	}
+	if v := p.Verda; v != nil && !several {
+		_, _, err := verda.Files(v.ClientIDFile, v.ClientSecretFile)()
+		_, _, other := verda.Files(v.AccessKeyFile, v.SecretKeyFile)()
+		if err := errors.Join(err, other); err != nil {
+			return fmt.Errorf("verda: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -168,7 +178,7 @@ func (o outside) source(r *github.Repository) controller.Source {
 }
 
 // clouds returns those of the configuration by name. The zones are those of all candidates, by cloud.
-func (o outside) clouds(c *config.Config, zones map[string][]string) map[string]cloud.Provider {
+func (o outside) clouds(c *config.Config, zones map[string][]string, log *slog.Logger) map[string]cloud.Provider {
 	all := map[string]cloud.Provider{}
 	if o.imagined != nil {
 		for _, name := range c.Provider.Names() {
@@ -187,7 +197,28 @@ func (o outside) clouds(c *config.Config, zones map[string][]string) map[string]
 			InstanceProfile: a.InstanceProfile, ScheduleRole: a.ScheduleRole, DiskGB: a.DiskGB, Zones: zones[config.CloudAWS],
 		}, o.aws, o.awsAt)
 	}
+	if c.Provider.Verda != nil {
+		all[config.CloudVerda] = o.verdaOf(c, log)
+	}
 	return all
+}
+
+// verdaOf returns the cloud Verda. It has fixed keys only, which are read from their files each time, so that they can be replaced.
+func (o outside) verdaOf(c *config.Config, log *slog.Logger) *verda.Verda {
+	v := c.Provider.Verda
+	client := *o.client
+	client.Timeout = time.Minute
+	keys := sdk.CredentialsProviderFunc(func(context.Context) (sdk.Credentials, error) {
+		id, secret, err := verda.Files(v.AccessKeyFile, v.SecretKeyFile)()
+		return sdk.Credentials{AccessKeyID: id, SecretAccessKey: secret}, err
+	})
+	return verda.New(verda.Settings{
+		Fleet: c.Fleet, Image: v.Image, Bundle: v.Bundle, DiskGB: v.DiskGB, MinBalance: *v.MinBalance, GuardWithin: time.Duration(*v.GuardWithin),
+		SpotMinCommitment: v.SpotMinCommitment, MaxRunTime: c.MaxAge() + controller.JobTime,
+	}, o.verda, &client, verda.Files(v.ClientIDFile, v.ClientSecretFile), &bucket.Bucket{
+		S3:   bucket.Client(sdk.Config{HTTPClient: &client, Credentials: keys}, v.BucketRegion, &v.BucketEndpoint),
+		Name: v.Bucket, Fleet: c.Fleet,
+	}, log)
 }
 
 // serve runs the fleet of a checked configuration.
@@ -239,7 +270,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 	if keeper != nil {
 		settings.Choices, settings.Changes = chosen(keeper), changes(keeper)
 	}
-	fleet = controller.New(settings, to.clouds(c, zones), log)
+	fleet = controller.New(settings, to.clouds(c, zones, log), log)
 	if keeper != nil {
 		defer beside(ctx, keeper.Run)()
 	}

@@ -22,6 +22,22 @@ provider:
     disk_gb: 60
     extra_price: 0.01
     max_vms: 4
+  verda:
+    client_id_file: /run/secrets/verda-client-id
+    client_secret_file: /run/secrets/verda-client-secret
+    bucket: example-fleet-verda
+    bucket_endpoint: https://objects.example.com
+    bucket_region: eu-north-3
+    access_key_file: /run/secrets/bucket-access-key
+    secret_key_file: /run/secrets/bucket-secret-key
+    bundle: example/bundle
+    image: 24.04.base
+    disk_gb: 60
+    min_balance: 20
+    guard_within: 30m
+    spot_min_commitment: true
+    extra_price: 0.01
+    max_vms: 3
 limits:
   max_vms: 8
   soft_max_vms: 2

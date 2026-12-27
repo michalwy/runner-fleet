@@ -1,12 +1,14 @@
 #!/bin/bash
 # Checks an installation of install.sh, without starting the agent: a job container under Sysbox has a Docker of its own, and root in
 # it is nobody on the VM.
+#
+# usage: test.sh [bundle]     With bundle: an installation of bundle-install.sh.
 set -euo pipefail
 name=runner-fleet-image-test
 cleanup() {
   docker rm --force "$name" > /dev/null || true
   systemctl stop runner-fleet-agent
-  systemctl revert sysbox-fs runner-fleet-agent runner-fleet-disk
+  systemctl revert sysbox-fs runner-fleet-agent runner-fleet-disk || true
 }
 trap cleanup EXIT
 
@@ -66,7 +68,10 @@ echo "the user $inside in the job is $outside on the VM"
 [ "$inside" = 0 ] && [ "$outside" != 0 ]
 
 test -x /usr/local/bin/runner-fleet-agent
-systemctl is-enabled runner-fleet-agent runner-fleet-disk
+systemctl is-enabled runner-fleet-agent
+# A VM from the bundle does nothing about local disks: that cloud has none.
+[ "${1:-}" != bundle ] || exit 0
+systemctl is-enabled runner-fleet-disk
 # A VM without a local disk keeps everything on its own one. Some of GitHub's machines have a local disk, so this shows the script none.
 mkdir -p /tmp/no-local-disk
 printf '#!/bin/sh\necho "/dev/nvme0n1 Amazon Elastic Block Store"\n' > /tmp/no-local-disk/lsblk

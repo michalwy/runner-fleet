@@ -43,12 +43,14 @@ type GitHub struct {
 type Provider struct {
 	Google *Google `yaml:"google"`
 	AWS    *AWS    `yaml:"aws"`
+	Verda  *Verda  `yaml:"verda"`
 }
 
-// CloudGoogle and CloudAWS are the names of the clouds, as in the configuration.
+// CloudGoogle, CloudAWS and CloudVerda are the names of the clouds, as in the configuration.
 const (
 	CloudGoogle = "google"
 	CloudAWS    = "aws"
+	CloudVerda  = "verda"
 )
 
 // Names returns the clouds that are configured.
@@ -58,6 +60,9 @@ func (p Provider) Names() (names []string) {
 	}
 	if p.AWS != nil {
 		names = append(names, CloudAWS)
+	}
+	if p.Verda != nil {
+		names = append(names, CloudVerda)
 	}
 	return names
 }
@@ -86,6 +91,28 @@ type AWS struct {
 	DiskGB          int     `yaml:"disk_gb"`
 	ExtraPrice      float64 `yaml:"extra_price"` // as at Google
 	MaxVMs          int     `yaml:"max_vms"`     // as at Google
+}
+
+// Verda says how the VMs at Verda are created. Verda has no mailbox for them, so that is in a bucket, there or at any other store that speaks S3.
+type Verda struct {
+	ClientIDFile     string `yaml:"client_id_file"`
+	ClientSecretFile string `yaml:"client_secret_file"`
+	Bucket           string `yaml:"bucket"` // private; it holds the mailboxes of the VMs, the sign of the guard and the bundle
+	BucketEndpoint   string `yaml:"bucket_endpoint"`
+	BucketRegion     string `yaml:"bucket_region"`
+	AccessKeyFile    string `yaml:"access_key_file"`
+	SecretKeyFile    string `yaml:"secret_key_file"`
+	Image            string `yaml:"image"`  // one of Verda's own with Ubuntu 24.04
+	Bundle           string `yaml:"bundle"` // the directory in the bucket with what a VM installs
+	DiskGB           int    `yaml:"disk_gb"`
+	// MinBalance is what must be left on the account, in its currency, for a new VM. 0: it is not looked at.
+	MinBalance *float64 `yaml:"min_balance"`
+	// GuardWithin is how long ago the guard may have run for a new VM. 0: no guard is needed.
+	GuardWithin *Duration `yaml:"guard_within"`
+	// SpotMinCommitment pays for 10 minutes of a Spot VM at least, in which Verda does not take it back.
+	SpotMinCommitment bool    `yaml:"spot_min_commitment"`
+	ExtraPrice        float64 `yaml:"extra_price"` // as at Google
+	MaxVMs            int     `yaml:"max_vms"`     // as at Google
 }
 
 // Limits bound the cost, whatever the demand is.
@@ -193,6 +220,9 @@ func (p Provider) maxVMs() map[string]int {
 	if p.AWS != nil {
 		all[CloudAWS] = p.AWS.MaxVMs
 	}
+	if p.Verda != nil {
+		all[CloudVerda] = p.Verda.MaxVMs
+	}
 	return all
 }
 
@@ -203,6 +233,8 @@ func (p Provider) ExtraPrice(vm *VM) float64 {
 		return p.Google.ExtraPrice
 	case in == CloudAWS && p.AWS != nil:
 		return p.AWS.ExtraPrice
+	case in == CloudVerda && p.Verda != nil:
+		return p.Verda.ExtraPrice
 	}
 	return 0
 }
@@ -235,6 +267,8 @@ func (v VM) Cloud() string {
 		return CloudGoogle
 	case awsZone.MatchString(v.Zone):
 		return CloudAWS
+	case verdaLocation.MatchString(v.Zone):
+		return CloudVerda
 	}
 	return ""
 }
@@ -355,6 +389,17 @@ func (c *Config) setDefaults() {
 		setDefault(&a.DiskGB, 50)
 		setDefault(&a.Image, "runner-fleet")
 	}
+	if v := c.Provider.Verda; v != nil {
+		setDefault(&v.DiskGB, 50)
+		setDefault(&v.Image, "24.04.base")
+		setDefault(&v.Bundle, "runner-fleet/bundle")
+		if v.MinBalance == nil {
+			v.MinBalance = new(10.0)
+		}
+		if v.GuardWithin == nil {
+			v.GuardWithin = new(Duration(time.Hour))
+		}
+	}
 	setDefault(&c.Limits.SoftMaxWait, Duration(15*time.Minute))
 	if c.History != nil {
 		setDefault(&c.History.KeepDays, 365)
@@ -377,7 +422,7 @@ func (c *Config) setDefaults() {
 		}
 		for _, v := range p.All() {
 			for _, vm := range v.Candidates() {
-				setDefault(&vm.DiskType, map[string]string{CloudGoogle: "pd-balanced", CloudAWS: "gp3"}[vm.Cloud()])
+				setDefault(&vm.DiskType, map[string]string{CloudGoogle: "pd-balanced", CloudAWS: "gp3", CloudVerda: "NVMe"}[vm.Cloud()])
 			}
 		}
 		c.Profiles[name] = p
@@ -411,6 +456,12 @@ var (
 	awsName        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	awsRole        = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
 	awsDisk        = regexp.MustCompile(`^gp[23]$`)
+	verdaLocation  = regexp.MustCompile(`^[A-Z]{3}-[0-9]{2}$`)
+	verdaType      = regexp.MustCompile(`^[A-Za-z0-9]+(\.[A-Za-z0-9]+)+$`)
+	verdaDisk      = regexp.MustCompile(`^NVMe$`)
+	verdaName      = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	bucketRegion   = regexp.MustCompile(`^[a-z0-9-]+$`)
+	bucketPath     = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 )
 
 type checker struct{ errs []error }
@@ -427,7 +478,7 @@ func (c *Config) check() error {
 	k.that(c.GitHub.AppID > 0, "github.app_id: missing")
 	k.that(c.GitHub.PrivateKeyFile != "", "github.private_key_file: missing")
 
-	k.that(len(c.Provider.Names()) > 0, "provider: need google, aws or both")
+	k.that(len(c.Provider.Names()) > 0, "provider: need at least one of google, aws and verda")
 	if g := c.Provider.Google; g != nil {
 		k.that(googleName.MatchString(g.Project), "provider.google.project: need the id of a project")
 		k.that(googleName.MatchString(g.Subnet), "provider.google.subnet: need the name of a subnet")
@@ -449,6 +500,34 @@ func (c *Config) check() error {
 		k.that(a.DiskGB >= 20, "provider.aws.disk_gb: need at least 20, the size of the image")
 		k.that(isPrice(a.ExtraPrice), "provider.aws.extra_price: need USD for each hour, like 0.01")
 		k.that(a.MaxVMs >= 0 && a.MaxVMs <= c.Limits.MaxVMs, "provider.aws.max_vms: need at most limits.max_vms")
+	}
+
+	if v := c.Provider.Verda; v != nil {
+		for _, f := range []struct{ key, value string }{
+			{"client_id_file", v.ClientIDFile}, {"client_secret_file", v.ClientSecretFile}, {"access_key_file", v.AccessKeyFile}, {"secret_key_file", v.SecretKeyFile},
+		} {
+			k.that(f.value != "", "provider.verda.%s: missing", f.key)
+		}
+		k.that(awsBucket.MatchString(v.Bucket), "provider.verda.bucket: need the name of a bucket, without dots")
+		at, err := url.Parse(v.BucketEndpoint)
+		k.that(err == nil && at.Scheme == "https" && at.Host != "" && at.User == nil && strings.Trim(at.Path, "/") == "" && at.RawQuery == "",
+			"provider.verda.bucket_endpoint: need an address like https://objects.example.com")
+		k.that(bucketRegion.MatchString(v.BucketRegion), "provider.verda.bucket_region: need the region of the bucket")
+		k.that(verdaName.MatchString(v.Image), "provider.verda.image: need the name of an image of Verda, like 24.04.base")
+		k.that(bucketPath.MatchString(v.Bundle), "provider.verda.bundle: need a directory in the bucket, like runner-fleet/bundle")
+		k.that(v.DiskGB >= 30, "provider.verda.disk_gb: need at least 30")
+		k.that(*v.MinBalance >= 0, "provider.verda.min_balance: need 0 or more")
+		k.that(*v.GuardWithin == 0 || *v.GuardWithin >= Duration(5*time.Minute), "provider.verda.guard_within: need 5m or more, or 0s")
+		k.that(isPrice(v.ExtraPrice), "provider.verda.extra_price: need USD for each hour, like 0.01")
+		k.that(v.MaxVMs >= 0 && v.MaxVMs <= c.Limits.MaxVMs, "provider.verda.max_vms: need at most limits.max_vms")
+		for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
+			for _, variant := range c.Profiles[name].All() {
+				for _, vm := range variant.Candidates() {
+					k.that(vm.Cloud() != CloudVerda || c.Profiles[name].MaxAge <= Duration(160*time.Hour),
+						"profiles.%s.max_age: need at most 160h with a VM at Verda, because the links to its mailbox end after a week", name)
+				}
+			}
+		}
 	}
 
 	// Both limits are required: nobody should find out by the bill that there was none.
@@ -568,16 +647,16 @@ func (v Variant) check(k *checker, at string, clouds []string) {
 			k.that(isPrice(vm.Price), "%s.price: need USD for each hour of the machine, like 0.2", at)
 			k.that(vm.Price > 0 || vm.Spot || v.MaxPrice == 0, "%s.price: missing; the clouds only tell the prices of Spot VMs, so max_price needs it", at)
 			types, disks := googleName, googleName
-			switch in := vm.Cloud(); in {
+			switch vm.Cloud() {
 			case "":
-				k.that(false, "%s.zone: need a zone like europe-west1-b (Google) or eu-central-1a (AWS)", at)
+				k.that(false, "%s.zone: need a zone like europe-west1-b (Google), eu-central-1a (AWS) or FIN-01 (Verda)", at)
 				continue
 			case CloudAWS:
 				types, disks = awsType, awsDisk
-				fallthrough
-			default:
-				k.that(slices.Contains(clouds, in), "%s.zone: %s belongs to a cloud that is not configured: provider.%s is missing", at, vm.Zone, in)
+			case CloudVerda:
+				types, disks = verdaType, verdaDisk
 			}
+			k.that(slices.Contains(clouds, vm.Cloud()), "%s.zone: %s belongs to a cloud that is not configured: provider.%s is missing", at, vm.Zone, vm.Cloud())
 			k.that(types.MatchString(vm.Type), "%s.type: need a machine type of that cloud", at)
 			k.that(disks.MatchString(vm.DiskType), "%s.disk_type: need a disk type of that cloud", at)
 		}
@@ -591,6 +670,14 @@ func (s Share) check(k *checker, at string) {
 	k.that(s.JobMemory >= 512<<20, "%s.job_memory: need at least 512m", at)
 	k.that(s.DockerMemory == 0 || s.DockerMemory >= 256<<20 && s.DockerMemory <= s.JobMemory-256<<20,
 		"%s.docker_memory: need at least 256m, and 256m less than job_memory, which it is a part of", at)
+}
+
+// MaxAge is the longest one of all profiles.
+func (c *Config) MaxAge() (most time.Duration) {
+	for _, p := range c.Profiles {
+		most = max(most, time.Duration(p.MaxAge))
+	}
+	return most
 }
 
 // Policy returns the settings that the decisions depend on.

@@ -11,7 +11,9 @@ import (
 	"github.com/michalwy/runner-fleet/internal/agent"
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/cloud/aws"
+	"github.com/michalwy/runner-fleet/internal/cloud/bucket"
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
+	"github.com/michalwy/runner-fleet/internal/cloud/verda"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/pretend"
 )
@@ -30,27 +32,35 @@ type bench struct {
 	orders     cloud.Orders
 }
 
-// both runs a test on a VM of each cloud.
-func both(t *testing.T, test func(*testing.T, *bench)) {
-	for name, atAWS := range map[string]bool{"google": false, "aws": true} {
+// each runs a test on a VM of each cloud.
+func each(t *testing.T, test func(*testing.T, *bench)) { of(t, test, "google", "aws", "verda") }
+
+func of(t *testing.T, test func(*testing.T, *bench), clouds ...string) {
+	for _, name := range clouds {
 		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) { test(t, newBench(t, atAWS)) })
+			synctest.Test(t, func(t *testing.T) { test(t, newBench(t, name)) })
 		})
 	}
 }
 
-func newBench(t *testing.T, atAWS bool) *bench {
-	b := &bench{t: t, aws: atAWS, world: pretend.NewWorld(t, nil), vm: cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}}
+func newBench(t *testing.T, in string) *bench {
+	b := &bench{t: t, aws: in == "aws", world: pretend.NewWorld(t, nil), vm: cloud.Ref{Zone: "europe-west1-b", Name: "example-1"}}
 	w := b.world
 	b.cloud = google.New(google.Settings{Fleet: "example", Project: "my-ci-project", Subnet: "ci"}, w.URL+"/compute/v1", w.Client, w.Tokens())
 	kind := cloud.Machine{Type: "e2-standard-4", Zone: b.vm.Zone}
-	if atAWS {
+	switch in {
+	case "aws":
 		b.vm.Zone = "eu-central-1a"
 		kind = cloud.Machine{Type: "m7a.xlarge", Zone: b.vm.Zone, Spot: true, DiskType: "gp3"}
 		b.cloud = aws.New(aws.Settings{
 			Fleet: "example", Bucket: "my-ci-mailbox", BucketRegion: "eu-central-1", Subnet: "ci", SecurityGroup: "ci", Image: "runner-fleet",
 			InstanceProfile: "runner-fleet-vm", DiskGB: 50, Zones: []string{b.vm.Zone},
 		}, w.Keys(), w.Endpoint)
+	case "verda":
+		b.vm.Zone = "FIN-03"
+		kind = cloud.Machine{Type: "CPU.4V.16G", Zone: b.vm.Zone, Spot: true, DiskType: "NVMe"}
+		b.cloud = verda.New(verda.Settings{Fleet: "example", Image: "24.04.base", Bundle: "runner-fleet/bundle", DiskGB: 50}, w.URL+"/verda/v1", w.Client,
+			w.VerdaSecret, &bucket.Bucket{S3: w.VerdaBucket(nil), Name: "my-ci-mailbox", Fleet: "example"}, slog.New(slog.DiscardHandler))
 	}
 	log := slog.New(slog.DiscardHandler)
 	r, err := github.Open(t.Context(), github.Address{Web: w.URL, API: w.URL + "/api/v3"}, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", w.Client, log)
@@ -88,6 +98,15 @@ func newBench(t *testing.T, atAWS bool) *bench {
 		boot(vm, m, func(ctx context.Context) agent.Mailbox {
 			mailbox := agent.NewAWS(m.Client(w), w.Endpoint)
 			_ = agent.Retry(ctx, log, "mailbox", func() error { return mailbox.Open(ctx) })
+			return mailbox
+		})
+	}
+	w.Verda.Boot = func(vm context.Context, m *pretend.Server) {
+		boot(vm, unannounced{m}, func(context.Context) agent.Mailbox {
+			mailbox, err := agent.NewLinks([]byte(m.Links), w.Client)
+			if err != nil {
+				t.Error(err)
+			}
 			return mailbox
 		})
 	}
@@ -151,10 +170,15 @@ type machine interface {
 	Shutdown()
 }
 
+// unannounced is a VM whose cloud gives no notice.
+type unannounced struct{ *pretend.Server }
+
+func (u unannounced) Preempt() { u.Vanish() }
+
 type status = map[string]cloud.Status
 
 func TestLifeOfARunner(t *testing.T) {
-	both(t, func(t *testing.T, b *bench) {
+	each(t, func(t *testing.T, b *bench) {
 		booted := b.expect(status{}).IdleSince
 		b.add("a")
 		b.add("b")
@@ -182,7 +206,7 @@ func TestLifeOfARunner(t *testing.T) {
 func other(name string) string { return map[string]string{"a": "b", "b": "a"}[name] }
 
 func TestAgentRestarts(t *testing.T) {
-	both(t, func(t *testing.T, b *bench) {
+	each(t, func(t *testing.T, b *bench) {
 		b.world.GitHub.Queue("test", "fleet", 5*time.Minute)
 		b.add("a")
 		b.send()
@@ -200,7 +224,7 @@ func TestAgentRestarts(t *testing.T) {
 }
 
 func TestPreemption(t *testing.T) {
-	both(t, func(t *testing.T, b *bench) {
+	of(t, func(t *testing.T, b *bench) {
 		b.world.GitHub.Queue("test", "fleet", time.Hour)
 		b.add("a")
 		b.send()
@@ -218,13 +242,13 @@ func TestPreemption(t *testing.T) {
 		if b.job().Status != "completed" {
 			t.Error("GitHub does not know yet that the job is lost")
 		}
-	})
+	}, "google", "aws")
 }
 
 // TestJobEndsAfterTheNotice: at AWS a short job still succeeds, and a runner without a job goes at once.
 func TestJobEndsAfterTheNotice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t, true)
+		b := newBench(t, "aws")
 		b.world.GitHub.Queue("test", "fleet", time.Minute)
 		b.add("a")
 		b.send()
@@ -243,7 +267,7 @@ func TestJobEndsAfterTheNotice(t *testing.T) {
 }
 
 func TestBroken(t *testing.T) {
-	both(t, func(t *testing.T, b *bench) {
+	each(t, func(t *testing.T, b *bench) {
 		b.containers.Bad = func() bool { return true }
 		for i, name := range []string{"a", "b", "c"} {
 			b.add(name)
@@ -258,7 +282,7 @@ func TestBroken(t *testing.T) {
 }
 
 func TestLonelyVMShutsDown(t *testing.T) {
-	both(t, func(t *testing.T, b *bench) {
+	each(t, func(t *testing.T, b *bench) {
 		stopped := func() bool {
 			vms, err := b.cloud.List(t.Context())
 			if err != nil {

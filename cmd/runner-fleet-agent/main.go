@@ -26,7 +26,8 @@ func main() {
 
 	mailbox, err := open(ctx, log)
 	if err != nil {
-		return // somebody stops the agent
+		log.Error("no mailbox", "error", err) // or somebody stops the agent
+		return
 	}
 	docker := &agent.Docker{Image: *image, Runtime: *runtime, Network: "runner-fleet"}
 	agent.New(mailbox, docker, func() { shutdown(log) }, log).Run(ctx)
@@ -35,6 +36,10 @@ func main() {
 // open finds the mailbox of the cloud that this VM is in. The firmware names the maker of the VM.
 func open(ctx context.Context, log *slog.Logger) (agent.Mailbox, error) {
 	client := &http.Client{Transport: &http.Transport{}} // never through a proxy
+	if links, err := os.ReadFile(agent.LinksFile); err == nil {
+		client.Timeout = time.Minute
+		return agent.NewLinks(links, client)
+	}
 	maker, err := os.ReadFile("/sys/class/dmi/id/sys_vendor")
 	if err != nil {
 		log.Warn("it is not known which cloud this is, so it must be Google", "error", err)

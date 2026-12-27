@@ -49,7 +49,7 @@ jobs:
         with:
           version: v2.16.0
       - run: go build ./...
-      - run: go test -race ./...
+      - run: go test -race -skip '^TestRandom' ./... # they are in the next job
         env:
           RUNNER_FLEET_TEST_DOCKER: "1"
           RUNNER_FLEET_TEST_POSTGRES: postgresql://postgres@127.0.0.1:5432/postgres
@@ -59,6 +59,19 @@ jobs:
       - run: go test ./internal/history # the oldest one that the manual allows
         env:
           RUNNER_FLEET_TEST_POSTGRES: postgresql://postgres@127.0.0.1:5434/postgres
+
+  # The long stories with random trouble take longer than all other tests together, so they have a machine of their own.
+  random:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test -race -run '^TestRandom' ./...
 
   images:
     runs-on: ubuntu-24.04
@@ -70,6 +83,19 @@ jobs:
       - run: git ls-files '*.sh' | xargs shellcheck
       - run: docker build --file images/controller/Dockerfile --tag controller .
       - run: docker run --rm --volume "$PWD/config.example.yaml:/config.yaml:ro" controller check -config /config.yaml
+      # What a commit on main does after its checks, with a registry on this machine: both tags, for two kinds of processors.
+      - name: publish the controller image for a trial
+        run: |
+          docker run --detach --name registry --publish 127.0.0.1:5000:5000 registry:3.1.5
+          publish() { images/controller/publish.sh localhost:5000/runner-fleet 0.0.1 "$1" https://github.com/example/app; }
+          publish first
+          publish first | grep "published already"
+          publish second # as if an earlier run had left one of the tags
+          for tag in first second; do
+            [ "$(docker buildx imagetools inspect --raw "localhost:5000/runner-fleet:$tag" | jq -c '[.manifests[].platform.architecture]')" = '["amd64","arm64"]' ]
+          done
+          docker run --rm --volume "$PWD/config.example.yaml:/config.yaml:ro" localhost:5000/runner-fleet:0.0.1 check -config /config.yaml
+          docker rm --force registry
       # The CI machine becomes a VM of the fleet, but its agent is not started. GitHub's own settings of Docker go first: some of its
       # machines have a name server there, and a fresh Ubuntu has none.
       - run: sudo rm -f /etc/docker/daemon.json
@@ -82,9 +108,33 @@ jobs:
       # so it is the last step.
       - run: go test -count=1 -v -run '^TestVM' -exec 'sudo env RUNNER_FLEET_TEST_VM=1' ./internal/agent
 
+  # The same VM, but installed from the bundle, as in a cloud where we have no image of our own.
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: images/vm/bundle.sh "$RUNNER_TEMP/bundle"
+      # Back to a machine without Docker.
+      - run: |
+          sudo systemctl stop docker.socket docker containerd
+          dpkg-query --show --showformat '${Package}\n' | grep -E '^(docker|containerd|moby)' | xargs sudo apt-get purge --yes
+          sudo apt-get purge --yes jq rsync
+          sudo rm -rf /etc/docker /var/lib/docker /var/lib/containerd
+      - shell: bash # with pipefail
+        run: |
+          sudo mkdir -p /var/tmp/runner-fleet
+          sudo tar --extract --file "$RUNNER_TEMP/bundle/tools.tar" --no-same-owner --directory /var/tmp/runner-fleet
+          sudo /var/tmp/runner-fleet/install.sh "file://$RUNNER_TEMP/bundle/job-image.tar.zst" | tee /tmp/install.log
+          if grep "bundle is not enough" /tmp/install.log; then exit 1; fi
+          systemctl is-active runner-fleet-agent
+      - run: sudo images/vm/test.sh bundle
+
   # The controller image of each commit on main that passed, as 0.0.<number of this run> and as the full commit SHA.
   publish:
-    needs: [test, images]
+    needs: [test, random, images, bundle]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

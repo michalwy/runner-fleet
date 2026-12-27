@@ -237,7 +237,7 @@ func (p statistics) Filters() []filter {
 }
 
 func cloudName(name string) string {
-	return cmp.Or(map[string]string{"google": "Google Cloud", "aws": "AWS"}[name], name)
+	return cmp.Or(map[string]string{"google": "Google Cloud", "aws": "AWS", "verda": "Verda"}[name], name)
 }
 
 func outcome(result string) string {

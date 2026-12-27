@@ -15,24 +15,26 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// World is a GitHub, a Google Cloud and an AWS on one server.
+// World is a GitHub, a Google Cloud, an AWS and a Verda on one server.
 type World struct {
 	GitHub *GitHub
 	Google *Google
 	AWS    *AWS
+	Verda  *Verda
 	URL    string
 	Client *http.Client
 }
 
 // NewWorld starts all of them. Trouble may be nil; it decides for each request of the controller whether it works.
 func NewWorld(t testing.TB, trouble func(*http.Request) Trouble) *World {
-	w := &World{GitHub: NewGitHub(), Google: NewGoogle(), AWS: NewAWS()}
+	w := &World{GitHub: NewGitHub(), Google: NewGoogle(), AWS: NewAWS(), Verda: NewVerda()}
 	if trouble == nil {
 		trouble = func(*http.Request) Trouble { return None }
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/compute/", Unreliable(w.Google.Handler(), trouble))
 	mux.Handle("/aws/", Unreliable(w.AWS.Handler(), trouble))
+	mux.Handle("/verda/", Unreliable(w.Verda.Handler(), trouble))
 	mux.Handle("/aws-metadata/", w.AWS.Metadata())
 	mux.Handle("/metadata/", w.Google.Handler())
 	mux.Handle("/", Unreliable(w.GitHub.Handler(), trouble))

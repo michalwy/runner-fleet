@@ -62,7 +62,7 @@ func (c *Controller) addPast(in string, lives map[string]cloud.Life, since, now 
 	name := regexp.MustCompile("^" + regexp.QuoteMeta(c.settings.Fleet) + "-[0-9a-f]{8}$") // as create makes them
 	longest := time.Duration(0)
 	for _, p := range c.settings.Policy.Profiles {
-		longest = max(longest, p.MaxAge+jobTime)
+		longest = max(longest, p.MaxAge+JobTime)
 	}
 	known := map[string]bool{}
 	for _, s := range c.spans {

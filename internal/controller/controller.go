@@ -26,8 +26,8 @@ const (
 	listEvery    = 30 * time.Second
 	listSoon     = 10 * time.Second // while a VM is being deleted
 	privateEvery = time.Hour
-	// jobTime is how long a job may run by GitHub's default. The cloud deletes a VM that is older than its maximum age by this.
-	jobTime = 6 * time.Hour
+	// JobTime is how long a job may run by GitHub's default. The cloud deletes a VM that is older than its maximum age by this.
+	JobTime = 6 * time.Hour
 	// lostFor is how long a lost job is subtracted from GitHub's number, if GitHub does not say before that it ended.
 	lostFor = 15 * time.Minute
 	// callTime limits every call to the cloud, the creation of a VM included.
@@ -763,6 +763,9 @@ func (c *Controller) state(now time.Time) policy.State {
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
 		p := policy.VM{Name: name, Cloud: v.machine.Cloud, Profile: v.profile, Variant: v.variant, Candidate: v.candidate, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
+		if slow, ok := c.of(v).(cloud.Slow); ok {
+			p.StartTime = slow.StartTime()
+		}
 		for _, r := range v.runners {
 			alive[r.queue]++
 			if r.busy {

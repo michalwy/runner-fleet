@@ -3,7 +3,7 @@
 Without this, a fleet tries the entries of `vms` in the order that you wrote. With `choose_by` it takes for each new VM the kind with the lowest cost of
 a job, or the fastest one, at the prices of now. It is a setting of a [variant](variants.md), or of a profile without variants.
 
-**New.** Reading the prices works with the real Google Cloud. AWS has only been tested as a pretended cloud.
+**New.** Reading the prices works with the real Google Cloud. AWS and Verda have only been tested as pretended clouds.
 
 ```yaml
 provider:
@@ -43,7 +43,7 @@ profiles:
   use it together with `wait_for_slot` or a soft limit.
 - **`price`** is the price of the machine in USD for an hour. The clouds tell those of Spot VMs, and then it only counts until they have answered. For on-demand VMs you have to
   write it; without it they come last.
-- **`extra_price`** below `provider.google` and `provider.aws` is added to every price of that cloud, also to `price`.
+- **`extra_price`** below each cloud of `provider` is added to every price of that cloud, also to `price`.
 
 | Setting | Meaning |
 |---|---|
@@ -75,6 +75,7 @@ says it only after 3 minutes, or if a permission is missing, and the log has the
 |---|---|---|
 | Google | [Price history](https://docs.cloud.google.com/compute/docs/instances/view-spot-preemption-price), one price for a region. A preview of Google | `compute.advice.capacityHistory` on the project; a custom role can have it |
 | AWS | [Spot price history](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSpotPriceHistory.html), one price for a zone | `ec2:DescribeSpotPriceHistory` on `*` |
+| Verda | The list of instance types, one price for all locations | None besides its key |
 
 **If a price cannot be read,** the last known one counts, then `price` from the configuration. A kind of VM without any price comes after all others, in the order
 of `vms`. If no price is known at all, that is simply the order of `vms`, with its groups. So keep that order sensible. A new controller does not know the last prices of the

@@ -334,7 +334,7 @@ that. This is for the page, `/metrics` and `/mcp` only: the limit counts the tot
   until it is missing in the cloud's list. The controller asks for that list every 30 seconds, and every 10 after an order to delete.
 - A list that lacks one of the fleet's zones, because the cloud does not reach it, counts as no list at all.
 - Every VM is created with a maximum run time after which **the cloud itself** deletes it, whatever happened to us: `max_age` and
-  6 hours, which is how long a job may take by GitHub's default.
+  6 hours, which is how long a job may take by GitHub's default. Verda cannot do that, so there a second program does it (section 6b).
 - An agent without a job and without a sign of the controller for 30 minutes shuts its VM down. The cloud keeps a VM that shut itself
   down, with its disk, until the next controller deletes it.
 
@@ -362,6 +362,14 @@ provider:
     image: runner-fleet
     instance_profile: runner-fleet-vm
     schedule_role: arn:aws:iam::123456789012:role/runner-fleet-end
+  verda:                       # optional too: section 6b
+    client_id_file: /run/secrets/verda-client-id
+    client_secret_file: /run/secrets/verda-client-secret
+    bucket: example-fleet-verda
+    bucket_endpoint: https://objects.example.com
+    bucket_region: eu-north-3
+    access_key_file: /run/secrets/bucket-access-key
+    secret_key_file: /run/secrets/bucket-secret-key
 limits:                        # both are required
   max_vms: 8
   soft_max_vms: 2              # optional, for each variant by itself; from here on a new VM is only for a job that has waited for soft_max_wait
@@ -543,7 +551,7 @@ type Provider interface {
 }
 ```
 
-A cloud without such a mailbox can use an object store, as AWS does (section 6a). Each cloud also has a name and an icon for the status
+A cloud without such a mailbox can use an object store, as AWS and Verda do (sections 6a and 6b). Each cloud also has a name and an icon for the status
 page, which marks everything with its cloud.
 
 ## 6a. AWS, and two clouds at once
@@ -582,7 +590,7 @@ end at the VM (hop limit 1). Whoever got the keys all the same could read the on
 - The controller deletes the orders of a VM that is gone. Everything else is deleted by a lifecycle rule of the bucket after 14 days.
 
 **Two clouds at once.** `provider` may name both, and every candidate belongs to the cloud whose zones look like its own: `europe-west1-b` is
-Google, `eu-central-1a` is AWS. So one profile can fall back from one cloud to the
+Google, `eu-central-1a` is AWS, `FIN-03` is Verda. So one profile can fall back from one cloud to the
 other, draw from both (tiers, section 4), or have a variant in each. The limits count the VMs of all clouds
 together.
 
@@ -617,6 +625,50 @@ them in CI.
 
 What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
 
+## 6b. Verda
+
+*Built in December 2026* ([manual](verda.md)). Nothing of it has run at the real Verda yet. Verda rents VMs, has Spot prices and little else, so more is missing than at AWS:
+
+| Need | Verda has | What we do |
+|---|---|---|
+| Mailbox | Nothing | Two objects for each VM in a bucket that speaks S3, there or elsewhere |
+| The VM may use only its own mailbox | No identity for a VM, and keys that reach every bucket | Links that are signed beforehand: one to read the orders, one to write the report |
+| The cloud deletes the VM after its maximum run time | Nothing. A VM that is off costs as much as one that runs | The **guard**, a second program |
+| VMs that are gone | They vanish from the list. An evicted one looks like a deleted one | Empty objects in the bucket, as for AWS, and one more before each deletion of our own |
+| Notice before a Spot VM is taken back | None | The job is repeated afterwards |
+| VM image | Only by copying the disk of a VM, which costs money as long as it exists | A plain Ubuntu that installs a bundle at its first start |
+| Keys of the controller | One kind, which may do everything | Two files, never on a VM |
+
+**What ends a VM if the controller does not?** We looked for a way without a key on the VMs, because every key can create and delete VMs, and jobs are strangers. There is none inside of Verda: no
+end time, no action after a shutdown, no key with fewer rights, no limit for the costs but the prepaid balance. So the end comes from outside. `runner-fleet guard` looks once at the list, and
+deletes VMs of the fleet that are past the end in their tag, those that are off, and disks that belong to nothing. It needs neither the controller nor GitHub, and deletes VMs also while
+the bucket does not work. It has to run where it does not fail together with the controller.
+
+- **A guard that has died is noticed.** Each time that it has done all its work it leaves its time in the bucket. If that is older than an hour, the controller creates no VM at Verda, and the next candidate is tried.
+- The VM plans its own `shutdown`, and the agent shuts it down after 30 minutes alone. Neither ends the costs, but the guard deletes such a VM at its next look.
+- The controller does the same clean-up every 5 minutes.
+- **The risk that stays:** if both are down for long, the VMs run until the balance is used up. The manual says so first, and asks for a small balance without automatic top-up.
+- What is younger than 15 minutes is left alone, because a creation may be under way.
+- With less than `min_balance` no VM is created, because at zero Verda ends those that run.
+
+**Links.** A link holds for one object and for reading or writing, and until an hour after the end of the VM, at most a week. The key that signs them is a fixed one, so they do not end sooner, as they would
+at AWS. They are in the start script and in a file that only root can read. A job is nobody on the VM (section 7) and sees neither, and the firewall closes all addresses where a cloud could have
+a metadata service. Whoever got them all the same could read the one-job configurations of that VM, and write a false report about it. They could not reach another VM, a key or the bundle.
+
+**The start of a VM.** The start script is short: it holds the links, fetches the small part of the bundle and starts what is in it. The packages are installed while the image of the jobs is
+downloaded. CI installs the same bundle on an Ubuntu without Docker, and runs the tests of the VM image on it. The VM closes its own firewall and its SSH, because Verda has no firewall in front of it.
+Because this takes longer than a VM from an image, a provider can say how long its VMs may take until the first report (`cloud.Slow`): 10 minutes here instead of 5.
+
+**Creating.** The controller first asks for the guard's sign, the balance and the stock, and for the bundle. The order itself is never repeated: if its answer is lost, the VM is found by its name and deleted. "No capacity" and "too many orders" mean: try
+the next candidate.
+
+**VMs that are gone.** A VM that is missing in a list is asked for by its id before it counts as gone. If nobody has noted that it was to be deleted, Verda has taken it back, at the time when it was seen last. While
+the controller runs that is seconds ago. If none ran, it is the time of its last sign, and a job that failed by itself in between is repeated once without need.
+The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but only for keys of an owner or administrator, so nothing depends on it.
+
+**What only a trial can show:** whether tags come back in the list as they were sent, whether the object storage takes the links and tells when nothing has changed (the agent works without that, too), how long the installation takes there (on GitHub's machine half a minute, without the download), whether the image has all other
+packages, and whether there is a metadata service at a public address.
+
 ## 7. Security
 
 **Who is trusted:** the people who can push to the configured private repositories, and, less, the packages their jobs install.
@@ -625,7 +677,7 @@ What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
   *Administration: write*, which can also change or delete that repository. Repeating jobs needs *Actions: write*. The GitHub App
   is therefore installed only on the repositories of the fleet, and the controller runs away from the job VMs.
 - **VMs have no cloud identity** (no service account) and accept no inbound connections. At AWS they have one that reaches only their own
-  mailbox (section 6a).
+  mailbox (section 6a), and at Verda two links with the same reach (section 6b).
 - **Each job has its own container and its own Docker daemon** under [Sysbox](https://github.com/nestybox/sysbox): root in the
   job is an ordinary user on the VM. No privileged container, no Docker socket of the VM.
 - **Jobs reach the internet only:** not the VM, not other jobs, not private networks, **not the metadata server**, where the
@@ -820,7 +872,8 @@ real VMs. What a real fleet shows is fixed when it shows.
 3. **Watching and switching.** Metrics, status page, variants and their store, MCP server, dry run, documentation for others.
 4. **First tagged release.** Only after a real repository has used it on real VMs and no VM was left behind.
 5. **A second cloud: AWS** (section 6a). *Built and tried once with real VMs, December 2026.*
-6. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
+6. **A third cloud: Verda** (section 6b). *Built with a pretended one, December 2026.*
+7. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
 
@@ -830,5 +883,6 @@ real VMs. What a real fleet shows is fixed when it shows.
    of a job container, but no real workflow.
 3. How does somebody else get the VM image? For now with a build script for their own project (`images/vm/build.sh`). A public image
    would be easier for them.
-4. Does "repeat all failed jobs" include the jobs of a matrix that GitHub cancelled because another one failed (`fail-fast`)? GitHub's
-   documentation does not say it, and we have not tried. If not, they stay cancelled, and a person has to repeat them.
+4. *Answered.* "Repeat all failed jobs" includes the jobs of a matrix that GitHub cancelled because another one failed (`fail-fast`). GitHub's
+   documentation does not say it, but it was so when the first user of runner-fleet tried it on 27 December 2026. The controller already counted on it. Only if
+   another job of the run failed by itself, one lost job is repeated alone, and what was cancelled stays so.

@@ -16,6 +16,8 @@ commands:
   run       run the fleet until SIGTERM; start it again when it ends with an error;
             with -dry-run follow the real jobs, but create and change nothing
   check     read the configuration file and say what is wrong with it
+  guard     look once for VMs and disks at Verda that nobody ends, and delete them; run it every
+            10 minutes, away from the controller
   simulate  replay a list of jobs with pretended VMs and print cost and waiting time
 `
 
@@ -36,6 +38,8 @@ func start(args []string, out io.Writer) error {
 		return runController(args, out)
 	case "check":
 		return check(args, out)
+	case "guard":
+		return runGuard(args, out)
 	case "simulate":
 		return runSimulate(args, out)
 	default:
