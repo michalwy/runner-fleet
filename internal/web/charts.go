@@ -13,7 +13,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-// The charts are plain SVG, so the page needs no script. In them, x is stretched to the width of the page, and y is in pixels.
+// The charts are plain SVG, so they need no script, except to show the numbers at once and beside the pointer. In them, x is stretched to the width of the page, and y is in pixels.
 const (
 	top    = 20.0  // of the largest value; above is room for the name of a limit
 	bottom = 132.0 // of zero
@@ -280,7 +280,7 @@ func (d drawing) costs(title string) chart {
 	write := func(v float64) string { return fmt.Sprintf("%g", math.Round(v*1000)/1000) }
 	c := d.draw(title, seen, highest, write, all...)
 	c.Spots = d.spots(seen, func(r row) string {
-		text := fmt.Sprintf("VMs: $%.3f/h\nof it for slots without a job: $%.3f/h", r.Rate(), r.Unused())
+		text := fmt.Sprintf("VMs: $%.3f/h\nUnused: $%.3f/h", r.Rate(), r.Unused())
 		if r.Cost.Unpriced {
 			text += "\nThere were more VMs, of unknown price"
 		}

@@ -85,15 +85,82 @@
   function under() {
     document.querySelector(".under")?.classList.remove("under");
   }
-  addEventListener("pointermove", (event) => {
-    pointer = event.pointerType === "mouse" ? [event.clientX, event.clientY] : null;
+  function follow(event) {
+    pointer = event ? [event.clientX, event.clientY] : null;
     under();
-  }, { passive: true });
-  addEventListener("scroll", under, { passive: true, capture: true });
-  document.documentElement.addEventListener("pointerleave", () => {
-    pointer = null;
+    label();
+  }
+  addEventListener("pointermove", follow, { passive: true });
+  addEventListener("pointerdown", follow, { passive: true });
+  addEventListener("pointercancel", () => follow(null)); // a finger scrolls
+  addEventListener("scroll", () => {
     under();
+    label();
+  }, { passive: true, capture: true });
+  document.documentElement.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "touch") { // a finger always leaves, and what it has pointed at should stay
+      follow(null);
+    }
   });
+
+  // The numbers of a chart stand beside the pointer at once. Without this script the browser shows them after a while, from the same titles.
+  const numbers = document.createElement("div");
+  numbers.className = "numbers";
+  numbers.setAttribute("aria-hidden", "true");
+  function label() {
+    document.querySelector(".spot.at")?.classList.remove("at");
+    const area = pointer && document.elementFromPoint(...pointer)?.closest(".chart, .spark");
+    const text = area && (area.matches(".spark") ? small(area) : large(area));
+    if (!text) {
+      numbers.remove();
+      return;
+    }
+    const keys = new Map([...area.parentElement.querySelectorAll("figcaption .key")].map((e) => [e.textContent, e.className]));
+    const [when, ...lines] = text.split("\n");
+    numbers.replaceChildren(row(when), ...lines.map((line) => {
+      const [name, value] = line.split(": ");
+      if (!value) {
+        return row(line);
+      }
+      const key = document.createElement("i"), strong = document.createElement("b");
+      key.className = keys.get(name) ?? "";
+      strong.textContent = value;
+      return row(...(keys.size ? [key] : []), strong, ` ${name}`);
+    }));
+    document.body.append(numbers);
+    const [x, y] = pointer, away = 14, { offsetWidth: wide, offsetHeight: high } = numbers;
+    numbers.style.left = `${x + away + wide < document.documentElement.clientWidth ? x + away : Math.max(0, x - away - wide)}px`;
+    numbers.style.top = `${y + away + high < innerHeight ? y + away : Math.max(0, y - away - high)}px`;
+  }
+
+  function row(...parts) {
+    const line = document.createElement("p");
+    line.append(...parts);
+    return line;
+  }
+
+  // The text for the step of a chart that is above or below the pointer. It stands in for the title, or the browser would show that too.
+  function large(chart) {
+    const spot = [...chart.querySelectorAll(".spot")].find((e) => {
+      const { left, right } = e.getBoundingClientRect();
+      return left <= pointer[0] && pointer[0] <= right;
+    });
+    const title = spot?.querySelector("title");
+    if (title) {
+      spot.dataset.text = title.textContent;
+      title.remove();
+    }
+    spot?.classList.add("at");
+    return spot?.dataset.text;
+  }
+
+  // The same for the small line in a row of a table. All of them have the same steps, so these are only once in the page. A line ends today, also if the
+  // steps go on until the end of the month.
+  function small(cell) {
+    const line = cell.querySelector("svg"), { left, width } = line.getBoundingClientRect();
+    const values = line.dataset.values.split("|"), n = Math.floor((pointer[0] - left) / width * values.length);
+    return values[n] && `${cell.closest("table").dataset.steps.split("|")[n]}\nRun time: ${values[n]}`;
+  }
 
   async function load() {
     clearTimeout(timer);
@@ -190,6 +257,7 @@
     if (pointer) {
       document.elementFromPoint(...pointer)?.closest("tbody tr")?.classList.add("under");
     }
+    label();
     if (area && document.getElementById(area)) {
       const same = document.getElementById(area);
       if (field) {

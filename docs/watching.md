@@ -96,6 +96,9 @@ that GitHub keeps back included and those [outside the fleet](elsewhere.md) not.
 every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so it stays when the page is new and can be a bookmark. The VM hours
 are always the sum of the 24 hours before each point, because that is what the daily limit counts.
 
+**Point at a chart** to read its numbers at that time beside the pointer. They stay there and stay new while the page renews itself. On a phone or tablet, tap it. The [statistics](statistics.md) do the same,
+also for the small lines in their table. In a browser without scripts they come after a moment, as the browser's own hint.
+
 The history is in the memory of the controller, so it begins again when that restarts. Only the waits come back from GitHub, for the jobs
 that ended in the last 24 hours. The time before the start can come from two places, and both together are fine too.
 

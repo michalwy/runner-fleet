@@ -161,6 +161,10 @@ func TestStatistics(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
+	steps, values := regexp.MustCompile(`data-steps="([^"]*)"`).FindStringSubmatch(page), regexp.MustCompile(`data-values="([^"]*)"`).FindAllStringSubmatch(page, -1)
+	if len(steps) != 2 || strings.Count(steps[1], "|") != 29 || !strings.HasPrefix(steps[1], "Mon 2 Nov|Tue 3 Nov|") || len(values) != 5 || strings.Count(values[0][1], "|") != 29 {
+		t.Errorf("the script cannot say what the small lines show: %q, %q", steps, values)
+	}
 	if _, page := get(t, h, "/"); !strings.Contains(page, `<a href="statistics">Statistics</a>`) {
 		t.Error("the first page has no link to the statistics")
 	}
