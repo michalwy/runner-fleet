@@ -26,6 +26,8 @@ type past struct {
 	mixed bool // some jobs are elsewhere
 	err   error
 	empty bool
+	first time.Time // the first VM
+	from  time.Time // of the last question about the money
 }
 
 func (p *past) Report(_ context.Context, q history.Query) (*history.Report, error) {
@@ -122,6 +124,17 @@ func (p *past) Machines(context.Context, time.Time, time.Time) ([]history.VMs, t
 		return nil, time.Time{}, p.err
 	}
 	return kinds(), now.Add(-3 * time.Hour), nil
+}
+
+func (p *past) Spent(_ context.Context, from, _ time.Time) (sum history.VMs, first time.Time, err error) {
+	if p.err != nil {
+		return sum, first, p.err
+	}
+	for _, v := range kinds() {
+		sum.Add(v)
+	}
+	p.from = from
+	return sum, p.first, nil
 }
 
 func withPast(p *past) *web.Server {
@@ -396,5 +409,54 @@ func TestStatisticsOfVMs(t *testing.T) {
 	}
 	if _, page := get(t, h, "/statistics?repository=example/app"); strings.Contains(page, "VMs of the profiles") {
 		t.Error("VMs belong to all jobs, so a part of the jobs has none")
+	}
+}
+
+// The figure of this month is the sum of the table of the VMs in the statistics of this month.
+func TestMonth(t *testing.T) {
+	f, log := full()
+	f.Now = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	f.Costs, f.Profiles = status.Costs{}, []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}}
+	tile := func(p *past, change func(*status.Fleet)) string {
+		t.Helper()
+		if change != nil {
+			change(&f)
+		}
+		h := web.New(func() status.Fleet { return f }, log, "test")
+		if p != nil {
+			h.Past = p
+		}
+		_, page := get(t, h, "/")
+		_, rest, found := strings.Cut(page, "<h2>Cost this month<span>, estimated</span></h2><p>")
+		if !found {
+			return "none"
+		}
+		text, _, _ := strings.Cut(rest, "</p>")
+		return text
+	}
+	if got := tile(&past{}, nil); got != "none" {
+		t.Errorf("without any price: %s", got)
+	}
+	priced := func(f *status.Fleet) {
+		f.Profiles[0].Variants[0].Candidates = []status.Candidate{{Machine: status.Machine{Cloud: "google", Type: "e2-standard-8"}, Price: 0.1}}
+	}
+	if got := tile(nil, priced); got != "none" {
+		t.Errorf("without a database: %s", got)
+	}
+	p := &past{first: f.Now.AddDate(0, -2, 0)}
+	if got, want := tile(p, nil), "$3.74 <small>29 % unused</small>"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	if want := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC); !p.from.Equal(want) {
+		t.Errorf("asks since %s", p.from)
+	}
+	if _, page := get(t, withPast(p), "/statistics?last=month"); !strings.Contains(page, `<td class="n">$3.74</td>`) {
+		t.Error("the statistics of this month have another sum")
+	}
+	if got, want := tile(&past{first: f.Now.AddDate(0, 0, -5)}, nil), "$3.74 <small>since 15 Dec</small>"; got != want {
+		t.Errorf("history since the middle of the month: %s, want %s", got, want)
+	}
+	if got, want := tile(&past{err: errors.New("down")}, nil), `– <small class="bad" title="The database does not answer.">▲</small>`; got != want {
+		t.Errorf("without an answer: %s, want %s", got, want)
 	}
 }

@@ -176,6 +176,10 @@ at its last known price, with `extra_price`. Traffic, storage, snapshots, taxes 
 | Idle VMs | A whole VM while it started, waited for a job or was deleted |
 | Unused | Empty slots and VMs without a job, as a part of the cost. `wait_for_slot`, a soft limit, `idle_timeout` and the number of slots change it |
 
+**Cost this month**, at the top, needs a [database](statistics.md). It is what the VMs of the fleet cost since the month began in UTC, the unused part included: the sum of the table "VMs of the profiles" for
+"This month" in the statistics. "Cost" at the top there is less, because it is only the part for jobs, or more, because it has jobs outside the fleet too. If the first VM in the database is from this month, the
+page says since when. The number is at most a minute old. While the database does not answer, the last one stays with a sign.
+
 The card of a VM shows what it has cost since it was created, and the unused part. `Job estimate` below it is another number: [why this kind was chosen](cost.md#seeing-it). After a
 restart the unused part is missing until GitHub has said which jobs ended before.
 

@@ -18,10 +18,12 @@ const (
 	usesWait  = 500 * time.Millisecond
 )
 
-// uses is what the history says about the VMs of the last 24 hours.
+// uses is what the history says about the VMs of the last 24 hours, and about the money of this month.
 type uses struct {
 	of     []history.VMs
 	since  time.Time // when the history began to know which VMs were taken or refused
+	month  history.VMs
+	first  time.Time // when the first VM of all was created; zero: there is none
 	at     time.Time // when it was read; zero: never
 	failed bool      // the last time, so it is older than it should be
 }
@@ -39,12 +41,17 @@ func (s *Server) uses(now time.Time) uses {
 			ctx, cancel := context.WithTimeout(context.Background(), reportTime)
 			defer cancel()
 			of, since, err := s.Past.Machines(ctx, now.Add(-status.Remembered), now)
+			var spent history.VMs
+			var first time.Time
+			if err == nil {
+				spent, first, err = s.Past.Spent(ctx, month(now.UTC(), 0), now)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err == nil {
-				s.used = uses{of: of, since: since, at: now}
+				s.used = uses{of: of, since: since, month: spent, first: first, at: now}
 			} else if !s.used.failed {
-				slog.New(s.log).Warn("what became of the VMs of the last 24 hours cannot be read from the history; everything else goes on", "error", err)
+				slog.New(s.log).Warn("what became of the VMs of the last 24 hours and the cost of this month cannot be read from the history; everything else goes on", "error", err)
 			}
 			s.used.failed, s.asking = err != nil, nil
 			close(done)
@@ -61,6 +68,39 @@ func (s *Server) uses(now time.Time) uses {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.used
+}
+
+// monthCost is what the VMs of the fleet cost since the month began in UTC, like "This month" of the statistics. It is the sum of the table of the VMs there.
+type monthCost struct {
+	USD    float64
+	Unused float64   // the part of it for slots without a job
+	Since  time.Time // zero: the whole month is known
+	Gap    string    // why it is too low or old, or nothing
+	Known  bool
+}
+
+// Month needs a database. Without an answer of this month there is only the reason.
+func (o overview) Month() monthCost {
+	u, begins := o.Uses, month(o.Now.UTC(), 0)
+	if u.at.Before(begins) { // never, or the month before
+		if u.failed {
+			return monthCost{Gap: "The database does not answer."}
+		}
+		return monthCost{}
+	}
+	m := monthCost{USD: u.month.Cost, Unused: u.month.Unused(), Known: true}
+	var gaps []string
+	if u.first.After(begins) {
+		m.Since = u.first.UTC()
+	}
+	if n := u.month.Unpriced; n > 0 {
+		gaps = append(gaps, fmt.Sprintf("Without %d VMs whose price is not known.", n))
+	}
+	if u.failed {
+		gaps = append(gaps, "The database does not answer. This is from "+u.at.UTC().Format("2 Jan, 15:04 UTC")+".")
+	}
+	m.Gap = strings.Join(gaps, " ")
+	return m
 }
 
 // profileTable is a profile with what became of its VMs.

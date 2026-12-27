@@ -13,7 +13,13 @@ func TestMachines(t *testing.T) {
 	if all, since, err := p.Machines(t.Context(), now.Add(-24*time.Hour), now); err != nil || len(all) != 0 || !since.IsZero() {
 		t.Errorf("without tables: %+v, %v, %v", all, since, err)
 	}
+	if sum, first, err := p.Spent(t.Context(), now.Add(-24*time.Hour), now); err != nil || sum != (history.VMs{}) || !first.IsZero() {
+		t.Errorf("without tables: %+v, %v, %v", sum, first, err)
+	}
 	migrate(t, p)
+	if _, first, err := p.Spent(t.Context(), now.Add(-24*time.Hour), now); err != nil || !first.IsZero() {
+		t.Errorf("without VMs: %v, %v", first, err)
+	}
 	slow, fast := machine("google", "slow-8"), machine("aws", "fast-8")
 	vm := func(name string, m status.Machine, price float64, from, until time.Duration) history.VM {
 		return history.VM{Name: name, Profile: "fleet", Variant: "cheap", Machine: m, Slots: 2, Price: price, Created: now.Add(-from), Seen: now.Add(-until)}
@@ -52,6 +58,13 @@ func TestMachines(t *testing.T) {
 		t.Fatalf("%+v, %v, %v", all, since, err)
 	}
 	big, quick, usual := all[0], all[1], all[2] // by cloud and type
+	var sum history.VMs
+	for _, v := range all {
+		sum.Add(v)
+	}
+	if spent, first, err := p.Spent(t.Context(), now.Add(-24*time.Hour), now); err != nil || spent != sum || !first.Equal(now.Add(-60*time.Hour)) {
+		t.Errorf("spent: %+v since %v, %v, want %+v", spent, first, err, sum)
+	}
 	if big.Type != "big-8" || big.Refused != 1 || big.Created != 0 || big.Unpriced != 0 || big.Hours != 0 {
 		t.Errorf("%+v", big)
 	}
