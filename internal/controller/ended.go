@@ -84,6 +84,9 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 		})
 	}
 	c.jobs.Fill(jobs)
+	for _, j := range ended {
+		c.triggers.Learn(c.runURL(repo.Name, j.Run), j.Trigger, time.Now())
+	}
 	for _, j := range jobs {
 		c.jobs.Learn(j.Runner, j.Waited, j.Workflow)
 	}
@@ -100,6 +103,7 @@ func (c *Controller) addEnded(f *status.Fleet) {
 	f.Ended = c.jobs.Last(f.Now)
 	for i := range f.Ended {
 		j := &f.Ended[i]
+		j.Trigger = c.triggers.Of(j.URL)
 		if j.Cloud == "" {
 			j.Cloud = c.home(vmOf(j.Runner)) // the clouds may have answered later than GitHub
 		}

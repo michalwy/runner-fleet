@@ -163,6 +163,7 @@ type Controller struct {
 	history     status.History
 	shares      []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs        status.Jobs
+	triggers    status.Triggers
 	waits       map[string]wait      // of jobs that got a runner, by its name
 	begun       map[string]*begun    // runners whose job waited nobody knows how long yet
 	since       time.Time            // the first session with GitHub
@@ -593,6 +594,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	c.begin()
 	for _, s := range u.Started {
 		c.started(q, s)
+		c.triggers.Learn(c.runURL(q.repo.Name, s.Job.Run), s.Trigger, now)
 		if v, r := c.runner(s.Runner); r != nil {
 			r.job = s.Job
 			c.gotJob(v, r)
@@ -600,6 +602,7 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	}
 	for _, f := range u.Finished {
 		delete(q.lost, f.Runner)
+		c.triggers.Learn(c.runURL(q.repo.Name, f.Job.Run), f.Trigger, now)
 		c.finish(q, f)
 		c.log.Info("job finished", "repository", q.repo.Name, "runner", f.Runner, "job", f.Job.Name, "result", f.Result)
 		if v, r := c.runner(f.Runner); r != nil {

@@ -7,18 +7,34 @@
 <link rel="stylesheet" href="style.css">
 <script>{{script}}</script>
 </head>
-<body class="full" data-now="{{iso .Now}}">
+<body class="full" data-seen="{{clock .Now}}" data-now="{{iso .Now}}" data-every="30" data-look="{{look}}"{{if .Starting}} data-starting{{end}}>
 <header>
   <h1>Jobs</h1>
   <p><a href="./{{.Period.Query}}">Back to {{.Name}}</a></p>
-  {{if .Elsewhere}}<nav aria-label="Which jobs"><a href="jobs{{(.Period.Of true).Query}}"{{if .Period.Everywhere}} aria-current="true"{{end}}>All</a><a href="jobs{{(.Period.Of false).Query}}"{{if not .Period.Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
+  <p class="quiet age">Updated {{.Ago .Now}} ago{{template "change"}}</p>
+  {{template "refresh" paces "5s" "10s" "30s" "1m"}}
 </header>
 {{template "clouds"}}
 <main>
+<p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
+  when the controller answers. <a href="">Try now</a></p>
+<div class="filters">
+  {{if .Elsewhere}}<nav aria-label="Which jobs"><a href="{{.Scope true}}"{{if .Period.Everywhere}} aria-current="true"{{end}}>All</a><a href="{{.Scope false}}"{{if not .Period.Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
+  <form action="jobs" class="live">
+    {{range $name, $values := .Period.Choices}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">{{end}}{{end}}
+    {{range .Filters}}{{template "filter" .}}
+    {{end}}<label>Job<input type="search" id="filter-name" name="name" value="{{.Wanted.Name}}" placeholder="Part of the name" autocomplete="off"{{if .Wanted.Name}} class="set"{{end}}></label>
+    <button class="scriptless">Show</button>
+    {{if .Filtered}}<a href="jobs{{.Period.Query}}">Clear</a>{{end}}
+  </form>
+</div>
+{{$found := .Found}}
 <section>
-  <p class="quiet">Those that wait or run now, and the {{.AllEnded}} that ended in the last 24 hours, the newest first{{if .Outer}}, also outside the fleet{{end}}.{{with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
-  {{with .AllJobs}}{{with .More}}<p class="quiet">Not in the list: {{.}}.</p>{{end}}
-  {{template "jobs" .}}{{end}}
+  <p class="quiet">{{if .Filtered}}<b>{{len $found.Rows}} of {{len .List.Rows}} jobs fit.</b> They wait or run now, or ended in the last 24 hours, the newest first.
+    {{- else}}Those that wait or run now, and the {{.AllEnded}} that ended in the last 24 hours, the newest first{{if .Outer}}, also outside the fleet{{end}}.{{end}}
+    {{- with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
+  {{with .List.More}}<p class="quiet">Not in the list: {{.}}.</p>{{end}}
+  {{if or $found.Rows (not .Filtered)}}{{template "jobs" $found}}{{end}}
 </section>
 </main>
 </body>

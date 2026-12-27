@@ -25,6 +25,7 @@ type Job struct {
 	Runner     string // only this job had it
 	Cloud      string // where the runner was
 	URL        string // of the workflow run
+	Trigger    Trigger
 	Result     string
 	Ended      time.Time
 	Waited     time.Duration // for a runner; 0 if it is not known

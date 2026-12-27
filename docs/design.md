@@ -727,6 +727,10 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   a pause after each answer that grows with the number of calls. Decisions use only one thing of it: how long the jobs have waited (section 4). The VM says at once that a runner has a
   job, and GitHub says only later which. Until then no job may be in the list twice: the runner's job is the one that waits if only one does, and otherwise the oldest one is marked as
   probably starting.
+- **What a job runs for** (`status.Trigger`): the event, the branch and the pull request. It takes no call of its own: a message about a job has the event and the reference of its workflow, such as
+  `refs/pull/12/merge`, and the REST API tells the event and the branch with each workflow run. That API lists the pull requests that are open **now** for the branch of a run. So the number is missing
+  after the end of the pull request, and an old run on a branch that is used again would get a wrong one: only a pull request whose last commit is that of the run counts. The controller keeps the number
+  that it has heard once, and the database keeps it for the next one.
 - **Jobs that ended in the last 24 hours:** results, losses and repeats for each repository, average waiting and running time, and a list with
   links. A new controller asks GitHub for them, because GitHub is the only one who knows the jobs that ended while none ran. It recognises
   its own by the names of their runners, which no other job ever had, so none counts twice. That takes a call for each workflow run, so with a database the controller first

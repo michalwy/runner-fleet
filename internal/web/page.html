@@ -72,7 +72,7 @@
     {{- $gap := .CostGap}}{{$outside := .OutsideGap}}
     <p class="quiet note" title="{{with $gap}}{{.}} {{end}}{{with $outside}}{{.}} {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}">{{if or $gap $outside}}<span class="bad">▲ {{$gap}}{{if and $gap $outside}} {{end}}{{$outside}}</span> {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}</p></div>
   <div class="wide"><table class="costs">
-    <thead><tr><th>{{if .OutsidePriced}}Where{{else}}Cloud{{end}}</th><th class="n">VM hours</th><th class="n">Cost</th><th class="n" title="The slots that had a job">Jobs</th><th class="n" title="Of VMs that had a job in another slot">Empty slots</th><th class="n" title="While they started, waited for a job or were deleted">VMs without a job</th><th class="n" title="Empty slots and VMs without a job">Unused</th></tr></thead>
+    <thead><tr>{{range .CostColumns}}{{template "column" .}}{{end}}</tr></thead>
     <tbody>
     {{range .CloudCosts}}<tr><td>{{with .Cloud}}{{template "cloud" .}} {{if eq . "google"}}Google Cloud{{else if eq . "aws"}}AWS{{else if eq . "verda"}}Verda{{end}}{{else}}not known{{end}}</td>{{template "cost" .}}</tr>
     {{end}}
@@ -205,15 +205,17 @@
   <option value="0">Off</option>{{range .}}<option value="{{.Seconds}}">{{.}}</option>{{end}}</select></div>{{end}}
 {{define "count"}}{{if .}}{{.}}{{else}}<span class="zero">0</span>{{end}}{{end}}
 
+{{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>When (UTC)</th><th>State</th><th><span class="hidden">Where</span></th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
+  <thead><tr><th>When (UTC)</th><th>State</th><th><span class="hidden">Where</span></th><th>Job</th><th>For</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
   {{range .Rows}}
   <tr>{{when .Ended $.Now}}
     <td>{{template "result" .}}</td>
     <td>{{template "where" .}}</td>
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}</a>{{else}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}</td>
+    <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
     <td title="{{.Repository}}">{{$.Short .Repository}}</td>
     <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}
@@ -265,9 +267,9 @@
 {{define "state"}}<span>{{if .Active}}<b class="good">● active</b>{{if not .Profile.Until.IsZero}} for {{stamp .Profile.Until .Now}} more, then {{.Profile.Default}}{{end}}{{else if eq .Name .Profile.Default}}<span class="quiet">default</span>{{end}}</span>{{end}}
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
 {{/* The head of a column of a table that can be sorted. */}}
-{{define "column"}}<th class="{{.Class}}"{{with .Help}} title="{{.}}"{{end}}{{if .Sort.Now}} aria-sort="{{if .Down}}descending{{else}}ascending{{end}}"{{end}}><a id="sort-{{.Name}}" href="{{.Sort.Link}}">{{.Title}}{{if .Sort.Now}} <span>{{if .Down}}↓{{else}}↑{{end}}</span>{{end}}</a></th>{{end}}
+{{define "column"}}<th class="{{.Class}}"{{with .Help}} title="{{.}}"{{end}}{{if .Sort.Now}} aria-sort="{{if .Down}}descending{{else}}ascending{{end}}"{{end}}><a id="sort-{{with .Table}}{{.}}-{{end}}{{.Name}}" href="{{.Sort.Link}}">{{.Title}}{{if .Sort.Now}} <span>{{if .Down}}↓{{else}}↑{{end}}</span>{{end}}</a></th>{{end}}
 {{define "scope"}}<nav aria-label="Which jobs"><a href="{{or (.Of true).Query "./"}}"{{if .Everywhere}} aria-current="true"{{end}}>All</a><a href="{{(.Of false).Query}}"{{if not .Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
-{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}{{if not .Everywhere}}&amp;jobs=fleet{{end}}{{with .Sort}}&amp;sort={{.}}{{end}}{{with .Dir}}&amp;dir={{.}}{{end}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="{{.Here}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
 {{define "chart"}}
 <figure>

@@ -34,8 +34,10 @@ func TestDay(t *testing.T) {
 	job := status.Job{
 		Name: "test", Workflow: "CI", Repository: "example/app", Profile: "fleet", Runner: "example-1-ab", URL: "https://github.com/example/app/actions/runs/1", Result: "failed",
 		Ended: at(-70), Waited: 2 * time.Minute, Ran: 40 * time.Minute, Lost: true, Repeated: true,
+		Trigger: status.Trigger{Event: "pull_request", Branch: "fix", PR: 12},
 	}
 	next := job // in the same slot, right after it
+	next.Trigger = status.Trigger{}
 	next.Name, next.Runner, next.Result, next.Lost, next.Repeated, next.Ended, next.Ran = "lint", "example-1-cd", "succeeded", false, false, at(-65), 5*time.Minute
 	old := job
 	old.Runner, old.Ended = "example-old-ab", at(-25*60)

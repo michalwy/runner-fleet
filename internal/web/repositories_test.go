@@ -47,7 +47,9 @@ func TestSortRepositories(t *testing.T) {
 		if got := repositoryNames(page); !slices.Equal(got, want) {
 			t.Errorf("%q gives %q, want %q", query, got, want)
 		}
-		if n := strings.Count(page, "aria-sort"); n != 1 {
+		_, table, _ := strings.Cut(page, `<table class="repositories">`)
+		table, _, _ = strings.Cut(table, "</table>")
+		if n := strings.Count(table, "aria-sort"); n != 1 {
 			t.Errorf("%q: %d columns say that the table is sorted by them", query, n)
 		}
 		// The first line of a repository has what it did elsewhere, wherever that line is.
@@ -64,7 +66,7 @@ func TestSortRepositories(t *testing.T) {
 	_, page := get(t, h, "/?last=6h&jobs=fleet&sort=failed")
 	for _, link := range []string{
 		`<a id="sort-failed" href="?dir=up&amp;jobs=fleet&amp;last=6h&amp;sort=failed">Failed <span>↓</span></a>`, `<a id="sort-name" href="?jobs=fleet&amp;last=6h&amp;sort=name">Repository</a>`,
-		`<a href="?last=1h&amp;jobs=fleet&amp;sort=failed">1h</a>`, `<a href="?last=6h&amp;sort=failed">All</a>`, `href="jobs?jobs=fleet&amp;last=6h&amp;sort=failed"`,
+		`<a href="?jobs=fleet&amp;last=1h&amp;sort=failed">1h</a>`, `<a href="?last=6h&amp;sort=failed">All</a>`, `href="jobs?jobs=fleet&amp;last=6h&amp;sort=failed"`,
 	} {
 		if !strings.Contains(page, link) {
 			t.Errorf("the page lacks %s", link)
@@ -152,5 +154,72 @@ func TestCostsElsewhere(t *testing.T) {
 	f.Profiles = []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}}
 	if page := table(f); !strings.Contains(page, "<td>All</td>") {
 		t.Errorf("without a price in the fleet: %s", page)
+	}
+}
+
+func TestSortCosts(t *testing.T) {
+	plain, _ := full()
+	f := elsewhere(withCosts(plain))
+	f.Costs.Clouds = []status.CloudCost{
+		{Cloud: "google", Hours: 9, USD: 1, Jobs: 0.9, Idle: 0.1}, {Cloud: "aws", Hours: 4, USD: 3, Jobs: 0.5, Idle: 2.5}, {Cloud: "verda", Hours: 6, USD: 2, Jobs: 0.5, Empty: 1.5}, {Hours: 1, USD: 0.1, Jobs: 0.1},
+	}
+	f.Clouds = nil
+	f.Elsewhere.Places = []string{"Quiet", "GitHub", "Ubicloud"}
+	f.Elsewhere.Current = nil
+	f.Elsewhere.Ended = []status.Job{{Place: "GitHub", Ran: time.Minute, Cost: 5}, {Place: "Ubicloud", Ran: time.Minute, Cost: 7}}
+	h := newServer(func() status.Fleet { return f })
+	lines := func(page string) string {
+		_, rest, _ := strings.Cut(page, `<table class="costs">`)
+		rest, _, _ = strings.Cut(rest, "</table>")
+		var all []string
+		for _, l := range strings.Split(rest, "<tr")[2:] {
+			for _, name := range []string{"Google", "AWS", "Verda", "not known", "<td>Fleet", "Quiet", "GitHub", "Ubicloud", "<td>All"} {
+				if strings.Contains(l, name) {
+					all = append(all, strings.TrimPrefix(name, "<td>"))
+					break
+				}
+			}
+		}
+		return strings.Join(all, " ")
+	}
+	const byCost = "AWS Verda Google not known Fleet Ubicloud GitHub Quiet All"
+	for query, want := range map[string]string{
+		"":                           byCost,
+		"?costs=no&costs_dir=up":     byCost,
+		"?costs=cost&costs_dir=no":   byCost,
+		"?sort=name&dir=up":          byCost, // that is the other table
+		"?costs=cost&costs_dir=up":   "not known Google Verda AWS Fleet Quiet GitHub Ubicloud All",
+		"?costs=name":                "AWS Google not known Verda Fleet GitHub Quiet Ubicloud All",
+		"?costs=hours":               "Google Verda AWS not known Fleet Ubicloud GitHub Quiet All",
+		"?costs=jobs":                "Google AWS Verda not known Fleet Ubicloud GitHub Quiet All",
+		"?costs=empty":               "Verda AWS Google not known Fleet Ubicloud GitHub Quiet All",
+		"?costs=idle":                "AWS Google Verda not known Fleet Ubicloud GitHub Quiet All",
+		"?costs=unused&costs_dir=up": "not known Google Verda AWS Fleet Ubicloud GitHub Quiet All",
+	} {
+		_, page := get(t, h, "/"+query)
+		if got := lines(page); got != want {
+			t.Errorf("%q gives %q, want %q", query, got, want)
+		}
+		if n := strings.Count(page, "aria-sort"); n != 2 {
+			t.Errorf("%q: %d columns say that a table is sorted by them, want one of each table", query, n)
+		}
+		ids := map[string]bool{}
+		for _, m := range regexp.MustCompile(` id="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+			if ids[m[1]] {
+				t.Errorf("%q: two elements are called %s", query, m[1])
+			}
+			ids[m[1]] = true
+		}
+	}
+
+	// Each table keeps the choice of the other one.
+	_, page := get(t, h, "/?last=6h&sort=failed&dir=up&costs=hours")
+	for _, link := range []string{
+		`<a id="sort-costs-hours" href="?costs=hours&amp;costs_dir=up&amp;dir=up&amp;last=6h&amp;sort=failed">VM hours <span>↓</span></a>`,
+		`<a id="sort-name" href="?costs=hours&amp;last=6h&amp;sort=name">Repository</a>`, `<a href="?costs=hours&amp;dir=up&amp;last=1h&amp;sort=failed">1h</a>`,
+	} {
+		if !strings.Contains(page, link) {
+			t.Errorf("the page lacks %s", link)
+		}
 	}
 }

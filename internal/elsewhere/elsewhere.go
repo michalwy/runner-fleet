@@ -103,6 +103,7 @@ type run struct {
 	tries   int
 	watched bool // it went on when it was seen
 	looked  time.Time
+	trigger status.Trigger // with a number that GitHub said earlier and does not say any more
 	current []status.Current
 }
 
@@ -363,7 +364,22 @@ func (w *Watcher) list(ctx context.Context, r *repo, now time.Time) error {
 	if all {
 		r.listed = now
 	}
+	byURL := map[string]*run{}
+	for id, known := range r.runs {
+		byURL[w.url(r, id)] = known
+	}
+	for id, j := range r.ended {
+		if known := byURL[j.URL]; j.Trigger.Event == "" && known != nil { // an earlier version did not save it
+			j.Trigger = known.trigger
+			r.ended[id] = j
+		}
+	}
 	return nil
+}
+
+// url is the address of a run.
+func (w *Watcher) url(r *repo, run int64) string {
+	return fmt.Sprintf("%s/%s/actions/runs/%d", w.Web, r.Name, run)
 }
 
 // settle learns whether everybody can see the repository now. Only for jobs of which nobody knew it then, it counts afterwards.
@@ -398,7 +414,7 @@ func (r *repo) learn(one github.Run) {
 	if known.Attempt != one.Attempt {
 		known.tries = 0
 	}
-	known.Run = one
+	known.Run, known.trigger = one, one.Trigger().Or(known.trigger)
 	known.watched = known.watched || !one.Done()
 }
 
@@ -442,13 +458,13 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			}
 			return w.cost(place, machine, ran)
 		}
-		url := fmt.Sprintf("%s/%s/actions/runs/%d", w.Web, r.Name, run.ID)
+		url, trigger := w.url(r, run.ID), run.trigger
 		switch j.Status {
 		case "queued":
-			run.current = append(run.current, status.Current{Name: j.Name, Repository: r.Name, URL: url, Queued: j.Created, Place: place, Machine: machine})
+			run.current = append(run.current, status.Current{Name: j.Name, Repository: r.Name, URL: url, Trigger: trigger, Queued: j.Created, Place: place, Machine: machine})
 		case "in_progress":
 			run.current = append(run.current, status.Current{
-				Name: j.Name, Repository: r.Name, URL: url, Queued: j.Created, Started: j.Started, Waited: j.Waited(), Runner: j.Runner, Place: place, Machine: machine,
+				Name: j.Name, Repository: r.Name, URL: url, Trigger: trigger, Queued: j.Created, Started: j.Started, Waited: j.Waited(), Runner: j.Runner, Place: place, Machine: machine,
 				Cost: cost(now.Sub(j.Started)), Free: free,
 			})
 		case "completed":
@@ -457,7 +473,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			}
 			known[had{j.Runner, j.Started}] = true
 			r.ended[j.ID] = status.Job{
-				ID: j.ID, Name: j.Name, Workflow: j.Workflow, Repository: r.Name, Runner: j.Runner, URL: url, Result: github.Result(j.Conclusion), Ended: j.Completed,
+				ID: j.ID, Name: j.Name, Workflow: j.Workflow, Repository: r.Name, Runner: j.Runner, URL: url, Trigger: trigger.Or(r.ended[j.ID].Trigger), Result: github.Result(j.Conclusion), Ended: j.Completed,
 				Waited: j.Waited(), Ran: j.Ran(), Place: place, Machine: machine, Cost: cost(j.Ran()), Free: free, Unsure: r.public == nil,
 			}
 		}

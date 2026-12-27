@@ -167,6 +167,7 @@ type Current struct {
 	Runner     string        `json:"runner,omitempty"`
 	Cloud      string        `json:"cloud,omitempty"` // of the runner
 	URL        string        `json:"url,omitempty"`   // of the workflow run
+	Trigger    Trigger       `json:"trigger,omitzero"`
 	Queued     time.Time     `json:"queued,omitzero"`
 	Started    time.Time     `json:"started,omitzero"`   // zero while it waits
 	Waited     time.Duration `json:"-"`                  // until it started; 0 if it is not known

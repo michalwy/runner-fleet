@@ -89,15 +89,15 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .scroll .wide { overflow: visible; }
 .asked { margin: 12px 0; }
 .scroll table { border-collapse: separate; border-spacing: 0; }
-.scroll th { position: sticky; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }
+.scroll th { position: sticky; z-index: 1; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }
 .scroll tr:first-child td { border-top: 0; }
 th.n:last-child, td.n:last-child { padding-right: 0; }
 .zero { color: var(--quiet); }
 .now-n { font-weight: 600; }
 .now-n .zero { font-weight: normal; }
 .repositories th { white-space: nowrap; }
-.repositories .n > a { position: relative; }
-.repositories .n > a > span { position: absolute; right: calc(100% + 2px); } /* in the gap, so no column gets wider */
+:is(.repositories, .costs) .n > a { position: relative; }
+:is(.repositories, .costs) .n > a > span { position: absolute; right: calc(100% + 2px); } /* in the gap, so no column gets wider */
 .repositories thead td { padding: 0; border: 0; }
 .repositories th[colspan] { padding: 0 0 2px 24px; color: var(--ink); }
 .repositories th[colspan] span { display: block; border-bottom: 1px solid var(--line); }
@@ -133,10 +133,11 @@ article li > small { flex: none; max-width: 45%; }
 article ul + p, article .wide + p { margin-top: 4px; }
 time { font-variant-numeric: tabular-nums; }
 .jobs { font-size: 14px; }
-.jobs th, .jobs td { padding: 4px 16px 4px 0; white-space: nowrap; }
+.jobs th, .jobs td { padding: 4px 12px 4px 0; white-space: nowrap; }
 .jobs th:first-child { min-width: 100px; } /* so nothing moves when the times get longer */
 .jobs th.n { min-width: 72px; }
-.jobs .name { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
+.jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* All cards have the same width, also the only one of a profile, and their columns too. With prices the tables have three more. */
 .variants { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
 main:has(.priced) .variants { grid-template-columns: repeat(auto-fill, minmax(min(100%, 860px), 1fr)); }
@@ -183,10 +184,11 @@ h2 + .setting { padding-top: 0; border-top: 0; }
 .setting:last-child { padding-bottom: 0; }
 .setting label { display: block; margin-bottom: 4px; font-weight: 600; }
 .setting p { margin: 4px 0 0; }
-select, button, input[type="password"], input[type="text"] {
+select, button, input:is([type="password"], [type="text"], [type="search"]) {
   min-height: 40px; padding: 6px 12px; border: 1px solid var(--quiet); border-radius: 6px; background: var(--card); color: var(--ink); font: inherit;
 }
 input[type="password"], input[type="text"] { width: 100%; max-width: 320px; }
+input[type="search"] { appearance: none; }
 input[hidden] { display: none; }
 button { border-color: var(--action); background: var(--action); color: #ffffff; cursor: pointer; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -230,8 +232,8 @@ header:has(.pages) { align-items: center; }
 .filters, .filters form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
 .filters { margin: 16px 0; }
 .filters label { display: grid; gap: 2px; color: var(--quiet); font-size: 13px; }
-.filters select { min-height: 36px; max-width: 260px; padding: 4px 10px; border-color: var(--line); font-size: 14px; }
-.filters select.set { border-color: var(--fill); }
+.filters :is(select, input) { min-height: 36px; max-width: 260px; padding: 4px 10px; border-color: var(--line); font-size: 14px; }
+.filters :is(select, input).set { border-color: var(--fill); }
 .filters nav { padding: 3px; background: var(--card); }
 .filters nav a { padding: 4px 12px; }
 @media (max-width: 480px) { .filters nav a { padding: 4px 8px; } }
@@ -245,8 +247,8 @@ header:has(.pages) { align-items: center; }
 .statistics .charts { margin-bottom: 0; }
 .list th, .list td { padding: 6px 0 6px 20px; white-space: nowrap; }
 .list tr > :first-child { padding-left: 0; }
-.list th a, .repositories th a { color: inherit; text-decoration: none; }
-:is(.list, .repositories) :is(th a:hover, th[aria-sort] a) { color: var(--ink); }
+:is(.list, .repositories, .costs) th a { color: inherit; text-decoration: none; }
+:is(.list, .repositories, .costs) :is(th a:hover, th[aria-sort] a) { color: var(--ink); }
 .list .name { width: 30%; min-width: 200px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .list .spark { width: 140px; }
 .spark svg { display: block; width: 120px; height: 20px; margin-left: auto; }
