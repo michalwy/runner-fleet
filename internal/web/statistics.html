@@ -68,7 +68,7 @@
 <section>
   <div class="title"><h2>By</h2><nav aria-label="Groups">{{range .Bys}}<a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav></div>
   <div class="wide"><table class="list">
-    <thead><tr>{{range .Columns}}<th class="{{.Class}}"{{with .Help}} title="{{.}}"{{end}}{{if .Sort.Now}} aria-sort="{{if .Down}}descending{{else}}ascending{{end}}"{{end}}><a id="sort-{{.Name}}" href="{{.Sort.Link}}">{{.Title}}{{if .Sort.Now}} {{if .Down}}↓{{else}}↑{{end}}{{end}}</a></th>{{end}}<th class="n">Run time</th></tr></thead>
+    <thead><tr>{{range .Columns}}{{template "column" .}}{{end}}<th class="n">Run time</th></tr></thead>
     <tbody>
     {{range $g := .Groups}}<tr>
       {{- range $.Columns}}

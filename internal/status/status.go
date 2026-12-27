@@ -70,6 +70,8 @@ type Elsewhere struct {
 	Unread  int    `json:"unread_runs,omitempty"`
 	Problem string `json:"problem,omitempty"`
 	Priced  bool   `json:"-"` // the configuration has a price
+	// Places are those of the configuration and GitHub's own runners. A job that fits nowhere has another one.
+	Places []string `json:"-"`
 	// Read says until when all workflow runs of a repository that ended were read.
 	Read  map[string]time.Time `json:"-"`
 	Calls []Calls              `json:"-"` // to GitHub, by repository

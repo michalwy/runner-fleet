@@ -29,7 +29,7 @@
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
   <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small>{{with .HoursProblem}} <small class="bad" title="Incomplete, +{{hours $.AssumedHours}} assumed. {{.}}">▲</small>{{end}}</p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
-  {{if .Priced}}{{with .Costs.Sum}}<div class="one" title="An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours, estimated</h2><p>{{money .USD}}{{with $.CostGap}} <small class="bad" title="Incomplete. {{.}}">▲</small>{{end}}{{if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}{{end}}
+  {{if .Priced}}{{with .Costs.Sum}}<div class="one" title="Of the fleet. An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours, estimated</h2><p>{{money .USD}}{{with $.CostGap}} <small class="bad" title="Incomplete. {{.}}">▲</small>{{end}}{{if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}{{end}}
   {{range .Profiles}}{{if .Default}}
   <div><h2>Active for {{.Name}}</h2><p>{{.Active}} <small>{{if not .Until.IsZero}}for {{$.Ago .Until}} more {{end}}{{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</small></p></div>
   {{end}}{{end}}
@@ -42,10 +42,10 @@
   <div class="wide"><table class="repositories">
     <thead>
       <tr><td></td><th colspan="2" scope="colgroup"><span>Now</span></th><th colspan="{{if .Day.Others}}5{{else}}4{{end}}" scope="colgroup"><span>Ended in 24 hours</span></th><th colspan="{{if .Priced}}3{{else}}2{{end}}" scope="colgroup"><span>On average</span></th>{{if .Priced}}<th colspan="1" scope="colgroup"><span>In 24 hours</span></th>{{end}}{{if .Elsewhere}}<th colspan="{{if .OutsidePriced}}4{{else}}3{{end}}" scope="colgroup" title="Outside the fleet. They are in no other number here"><span>Elsewhere, 24 hours</span></th>{{end}}</tr>
-      <tr><th>Repository</th><th class="n">Waiting</th><th class="n">Running</th><th class="n">Succeeded</th><th class="n">Failed</th><th class="n">Cancelled</th>{{if .Day.Others}}<th class="n">Other</th>{{end}}<th class="n">Lost</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Of a job: its part of the VM, for the time that it ran">Cost</th><th class="n" title="Of all jobs, those that run included, without unused slots">Cost</th>{{end}}{{if .Elsewhere}}<th class="n">Running</th><th class="n">Ended</th><th class="n">Failed</th>{{if .OutsidePriced}}<th class="n" title="The configured price for each minute that began">Cost</th>{{end}}{{end}}</tr>
+      <tr>{{range .RepositoryColumns}}{{template "column" .}}{{end}}</tr>
     </thead>
     <tbody>
-    {{range $i, $q := .Queues}}
+    {{range .RepositoryRows}}
     <tr>
       <td title="{{.Repository}}">{{$.Short .Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
         {{- if .Paused}} <span class="bad" title="It is public, so nothing starts for it">▲ paused</span>{{else if not .Listening}} <span class="bad" title="There is no session with GitHub">▲ no session</span>{{end}}</td>
@@ -53,7 +53,7 @@
       <td class="n">{{template "count" (.Day.Of "succeeded")}}</td><td class="n">{{template "count" (.Day.Of "failed")}}</td><td class="n">{{template "count" (.Day.Of "canceled")}}</td>{{if $.Day.Others}}<td class="n">{{template "count" .Day.Others}}</td>{{end}}
       <td class="n">{{if .Day.Lost}}<span class="bad">{{.Day.Lost}}</span>{{else}}{{template "count" 0}}{{end}}</td>
       <td class="n">{{average .Day.Waited}}</td><td class="n">{{average .Day.Ran}}</td>{{if $.Priced}}<td class="n">{{money .Day.Cost}}</td><td class="n">{{money .Cost}}</td>{{end}}
-      {{- if $.Elsewhere}}{{with $.Outside $i}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{else}}<td></td><td></td><td></td>{{if $.OutsidePriced}}<td></td>{{end}}{{end}}{{end}}
+      {{- if $.Elsewhere}}{{if .First}}{{with .Outside}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{end}}{{else}}<td></td><td></td><td></td>{{if $.OutsidePriced}}<td></td>{{end}}{{end}}{{end}}
     </tr>
     {{end}}
     {{- if .Watches}}
@@ -66,16 +66,21 @@
   </table></div>
 </section>
 
-{{if .Priced}}
+{{if or .Priced .OutsidePriced}}
 <section>
   <div class="title"><h2>Estimated cost in 24 hours</h2>
-    <p class="quiet note">{{with .CostGap}}<span class="bad" title="{{.}}">▲ {{.}}</span> {{end}}Not the bill: {{template "estimate"}}</p></div>
+    {{- $gap := .CostGap}}{{$outside := .OutsideGap}}
+    <p class="quiet note" title="{{with $gap}}{{.}} {{end}}{{with $outside}}{{.}} {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}">{{if or $gap $outside}}<span class="bad">▲ {{$gap}}{{if and $gap $outside}} {{end}}{{$outside}}</span> {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}</p></div>
   <div class="wide"><table class="costs">
-    <thead><tr><th>Cloud</th><th class="n">VM hours</th><th class="n">Cost</th><th class="n" title="The slots that had a job">Jobs</th><th class="n" title="Of VMs that had a job in another slot">Empty slots</th><th class="n" title="While they started, waited for a job or were deleted">VMs without a job</th><th class="n" title="Empty slots and VMs without a job">Unused</th></tr></thead>
+    <thead><tr><th>{{if .OutsidePriced}}Where{{else}}Cloud{{end}}</th><th class="n">VM hours</th><th class="n">Cost</th><th class="n" title="The slots that had a job">Jobs</th><th class="n" title="Of VMs that had a job in another slot">Empty slots</th><th class="n" title="While they started, waited for a job or were deleted">VMs without a job</th><th class="n" title="Empty slots and VMs without a job">Unused</th></tr></thead>
     <tbody>
     {{range .CloudCosts}}<tr><td>{{with .Cloud}}{{template "cloud" .}} {{if eq . "google"}}Google Cloud{{else if eq . "aws"}}AWS{{else if eq . "verda"}}Verda{{end}}{{else}}not known{{end}}</td>{{template "cost" .}}</tr>
     {{end}}
-    {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>All</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
+    {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>{{if .OutsidePriced}}Fleet{{else}}All{{end}}</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
+    {{- if .OutsidePriced}}{{range .PlaceCosts}}
+    <tr><td>{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td></td><td class="n now-n">{{money .USD}}</td><td colspan="4"></td></tr>
+    {{- end}}
+    <tr class="sum"><td>All</td><td></td><td class="n">{{money .AllCosts}}</td><td colspan="4"></td></tr>{{end}}
     </tbody>
   </table></div>
 </section>
@@ -189,6 +194,7 @@
   {{- end}}</i> {{.Mood}} <span class="slots" aria-hidden="true">{{range .Places}}<i{{if .}} class="full"{{end}}></i>{{end}}</span><span class="hidden">, {{.Busy}} of {{.Slots}} slots in use</span></span>{{end}}
 
 {{define "estimate"}}VM time at the known prices, without traffic, storage and snapshots.{{end}}
+{{define "list"}}Outside the fleet: the configured price for each minute that began, without free minutes and discounts.{{end}}
 {{define "cost"}}<td class="n">{{hours .Hours}}</td><td class="n now-n">{{money .USD}}</td><td class="n">{{money .Jobs}}</td><td class="n">{{money .Empty}}</td><td class="n">{{money .Idle}}</td><td class="n">{{if .USD}}{{part .Unused}}{{else}}–{{end}}</td>{{end}}
 
 {{/* How often the page is new. The script shows it and remembers the choice; without the script nothing here would work. */}}
@@ -257,8 +263,10 @@
 {{- if .Similar}}. Those within {{percent .Similar}} of it count as equal, and one of them is drawn{{end}}{{if .MaxPrice}}. None above {{.MaxPrice}} USD an hour is used{{end}}.{{end}}
 {{define "state"}}<span>{{if .Active}}<b class="good">● active</b>{{if not .Profile.Until.IsZero}} for {{stamp .Profile.Until .Now}} more, then {{.Profile.Default}}{{end}}{{else if eq .Name .Profile.Default}}<span class="quiet">default</span>{{end}}</span>{{end}}
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
+{{/* The head of a column of a table that can be sorted. */}}
+{{define "column"}}<th class="{{.Class}}"{{with .Help}} title="{{.}}"{{end}}{{if .Sort.Now}} aria-sort="{{if .Down}}descending{{else}}ascending{{end}}"{{end}}><a id="sort-{{.Name}}" href="{{.Sort.Link}}">{{.Title}}{{if .Sort.Now}} <span>{{if .Down}}↓{{else}}↑{{end}}</span>{{end}}</a></th>{{end}}
 {{define "scope"}}<nav aria-label="Which jobs"><a href="{{or (.Of true).Query "./"}}"{{if .Everywhere}} aria-current="true"{{end}}>All</a><a href="{{(.Of false).Query}}"{{if not .Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
-{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}{{if not .Everywhere}}&amp;jobs=fleet{{end}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}{{if not .Everywhere}}&amp;jobs=fleet{{end}}{{with .Sort}}&amp;sort={{.}}{{end}}{{with .Dir}}&amp;dir={{.}}{{end}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
 {{define "chart"}}
 <figure>

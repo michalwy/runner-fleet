@@ -62,6 +62,9 @@ For the last 24 hours the page shows for each repository how many jobs ended wit
 repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub. The list on the
 page ends after 100 jobs, and `/jobs` has all.
 
+The table of repositories begins with the one that cost most in the fleet, or without prices in the order of the configuration. A click on the title of a column sorts by it, a second one turns
+the order round. The choice is in the address (`/?sort=failed`), so it stays when the page is new and can be a bookmark.
+
 This **survives a restart**, without a database and without Prometheus. After its start the controller asks GitHub which jobs of the last 24
 hours ran on runners of this fleet. So the jobs that ended while no controller ran are there too. With a [database](statistics.md) they are there at once, and GitHub only adds
 those that the database lacks.
@@ -124,6 +127,9 @@ restart the unused part is missing until GitHub has said which jobs ended before
   unused part too large, and the page says so too.
 - **After a restart** the clouds say when there were VMs, and GitHub which jobs ran on them. Only the prices of VMs that are gone have to come from
   the [database or Prometheus](#the-last-24-hours). Without them their hours are among those of unknown price for a day.
+- **[Jobs outside the fleet](elsewhere.md)** have lines of their own in the table of the costs, one for each place, if one of them has a price: what their minutes cost by the configured list price. Free minutes
+  and discounts are not in it, and the page says how many jobs have no price. "Fleet" is the sum of the clouds, and "All" that of everything. All other costs on this page, the figure at the top
+  and the chart too, are those of the fleet only.
 - Prices are only read for profiles with `choose_by`. For others, `price` of each entry of `vms` counts.
 
 For longer times use the counters in Prometheus. This is the cost of the last 30 days, and the unused part of it:

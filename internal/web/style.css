@@ -96,6 +96,8 @@ th.n:last-child, td.n:last-child { padding-right: 0; }
 .now-n { font-weight: 600; }
 .now-n .zero { font-weight: normal; }
 .repositories th { white-space: nowrap; }
+.repositories .n > a { position: relative; }
+.repositories .n > a > span { position: absolute; right: calc(100% + 2px); } /* in the gap, so no column gets wider */
 .repositories thead td { padding: 0; border: 0; }
 .repositories th[colspan] { padding: 0 0 2px 24px; color: var(--ink); }
 .repositories th[colspan] span { display: block; border-bottom: 1px solid var(--line); }
@@ -242,8 +244,8 @@ header:has(.pages) { align-items: center; }
 .statistics .charts { margin-bottom: 0; }
 .list th, .list td { padding: 6px 0 6px 20px; white-space: nowrap; }
 .list tr > :first-child { padding-left: 0; }
-.list th a { color: inherit; text-decoration: none; }
-.list th a:hover, .list th[aria-sort] a { color: var(--ink); }
+.list th a, .repositories th a { color: inherit; text-decoration: none; }
+:is(.list, .repositories) :is(th a:hover, th[aria-sort] a) { color: var(--ink); }
 .list .name { width: 30%; min-width: 200px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .list .spark { width: 140px; }
 .spark svg { display: block; width: 120px; height: 20px; margin-left: auto; }

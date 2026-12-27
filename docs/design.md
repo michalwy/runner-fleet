@@ -742,7 +742,7 @@ packages, and whether there is a metadata service at a public address.
   - **The address with the password** is in a file, and never in the log or in an error.
 - **Jobs outside the fleet** ([manual](elsewhere.md)), only with `elsewhere` in the configuration: those of the same repositories on GitHub's own runners and at other providers.
   - **A reader of its own** (`internal/elsewhere`), which the core does not know. Its result is a separate part of the status, so these jobs cannot get into the numbers, waits,
-    costs, limits or metrics of the fleet, and they have a table of their own.
+    costs, limits or metrics of the fleet, and they have a table of their own. Only the page puts their costs below those of the fleet, with a sum of each and one of both.
   - **The fleet's calls come first:** it asks once a minute, with the mark (ETag) of the last answer, because GitHub does not count an answer that is still the same. It has a limit of
     calls, and stops while GitHub allows fewer than 2000 more in the hour.
   - **How many calls it takes** is in the metrics, with those that GitHub still allows. The jobs themselves are not.

@@ -315,8 +315,11 @@ func (p statistics) sorted() (name string, down bool) {
 	if p.View.Sort == "" && p.Now.Priced == 0 {
 		name = "jobs"
 	}
-	return name, p.View.Dir == "down" || p.View.Dir != "up" && !text(name)
+	return name, falls(name, p.View.Dir)
 }
+
+// falls tells whether the largest value is first in a table that is sorted by a column.
+func falls(name, dir string) bool { return dir == "down" || dir != "up" && !text(name) }
 
 func (p statistics) sort() {
 	name, down := p.sorted()
@@ -358,20 +361,28 @@ func (p statistics) Columns() []column {
 		all = slices.Insert(all, 0, first...)
 	}
 	now, down := p.sorted()
+	return sortable(all, now, down, func(name, dir string) string {
+		v := p.View
+		v.Sort, v.Dir = name, dir
+		return v.link()
+	})
+}
+
+// sortable completes the columns of a table that is sorted by one of them. A click on that one turns the order round.
+func sortable(all []column, now string, down bool, link func(name, dir string) string) []column {
 	for i := range all {
 		c := &all[i]
 		if !text(c.Name) {
 			c.Class = "n"
 		}
-		v := p.View
-		v.Sort, v.Dir = c.Name, ""
+		dir := ""
 		if c.Name == now {
 			c.Sort.Now, c.Down = true, down
 			if down != text(c.Name) {
-				v.Dir = map[bool]string{true: "up", false: "down"}[down]
+				dir = map[bool]string{true: "up", false: "down"}[down]
 			}
 		}
-		c.Sort.Link = v.link()
+		c.Sort.Link = link(c.Name, dir)
 	}
 	return all
 }
