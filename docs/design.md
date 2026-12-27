@@ -255,6 +255,8 @@ lowest cost.
 - A job lost with a Spot VM costs time that the comparison does not contain. Google also tells how often Spot VMs are taken back; nothing uses that yet.
 - Prices are read once an hour, by a provider that is a `cloud.Pricer`, beside everything else and already while the controller waits for the one before it. In the policy a price is
   one more input. The page shows how old each price is. The permissions for them are optional.
+- **The page shows the order that counts now:** the places are calculated once more, by the same function, from those that can be used now. The others are below them, with the reason. A pause after a failure is
+  only in memory, so a new controller tries all again.
 
 ### Variants: switching a profile to other VMs
 

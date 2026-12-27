@@ -128,6 +128,22 @@ type kindRow struct {
 	Gone bool // it is not in the configuration any more
 }
 
+// order begins with the kind of the next VM. Those that are not used now come last: first those that will be tried again soon.
+func (r kindRow) order() int {
+	const last = 1 << 20
+	switch {
+	case r.TooDear:
+		return last + 3
+	case r.CloudSilent:
+		return last + 2
+	case !r.AloneUntil.IsZero():
+		return last
+	case r.CloudFull:
+		return last + 1
+	}
+	return cmp.Or(r.Place, r.Tier)
+}
+
 // ProfileTables puts settings and statistics together.
 func (o overview) ProfileTables() (all []profileTable) {
 	for _, p := range o.Profiles {
@@ -146,6 +162,7 @@ func (o overview) ProfileTables() (all []profileTable) {
 				}
 				group.Rows = append(group.Rows, row)
 			}
+			slices.SortStableFunc(group.Rows, func(a, b kindRow) int { return cmp.Compare(a.order(), b.order()) })
 			for _, u := range rest {
 				group.Rows = append(group.Rows, kindRow{Candidate: status.Candidate{Machine: u.Machine}, Use: u, Gone: true})
 			}

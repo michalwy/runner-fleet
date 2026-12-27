@@ -155,3 +155,43 @@ func TestPricesAfterTheKey(t *testing.T) {
 		}
 	})
 }
+
+// TestResting: the page tells which kinds of VMs are not used now, and the places of the others are those that count for the next VM.
+func TestResting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.byCost()
+		f.settings.Policy.MaxVMsIn = map[string]int{"google": 3, "aws": 1}
+		f.world.Google.Prices = func(string, string) float64 { return 0.2 }
+		f.world.AWS.Prices = func(string, string) float64 { return 0.1 }
+		f.world.Google.Full = func(_, _ string, spot bool) bool { return spot }
+		f.start()
+		time.Sleep(time.Minute)
+		look := func(when string, want map[string]int) (all []status.Candidate) {
+			t.Helper()
+			all = f.status().Profiles[0].Variants[0].Candidates
+			for _, c := range all {
+				name := c.Cloud
+				if !c.Spot {
+					name += ", ordinary"
+				}
+				if c.Place != want[name] || c.Resting() != (want[name] == 0) {
+					t.Errorf("%s: %s in %s has place %d, resting %v, want %d", when, name, c.Zone, c.Place, c.Resting(), want[name])
+				}
+			}
+			return all
+		}
+		look("at first", map[string]int{"aws": 1, "google": 2, "google, ordinary": 3})
+		f.queue(2, 10*time.Minute)
+		time.Sleep(5 * time.Second)
+		f.queue(2, 10*time.Minute)
+		time.Sleep(40 * time.Second)
+		for _, c := range look("with one cloud at its limit, and no capacity for Spot VMs in the other", map[string]int{"google, ordinary": 1}) {
+			if c.CloudFull != (c.Cloud == "aws") || (c.Reason != "") != (c.Cloud == "google" && c.Spot) {
+				t.Errorf("%+v", c)
+			}
+		}
+		f.succeeded(f.check(4, time.Hour))
+		look("when all is over", map[string]int{"aws": 1, "google": 2, "google, ordinary": 3})
+	})
+}
