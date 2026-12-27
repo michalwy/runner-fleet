@@ -162,12 +162,19 @@ time { font-variant-numeric: tabular-nums; }
 .jobs th.n { min-width: 72px; }
 .jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
 .jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@media (min-width: 1100px) and (max-width: 1860px) { /* two blocks side by side in a small window: the list keeps all its columns */
-  .pair .jobs :is(th, td) { padding-right: 6px; }
-  .pair .jobs .for { max-width: 78px; }
-  .pair .jobs th.n { min-width: 54px; }
+@media (min-width: 1100px) { /* beside another block: the list keeps all its columns in sight */
+  .pair .jobs :is(th, td) { padding-right: 10px; }
+  .pair .jobs .for { max-width: 90px; }
+  .pair .jobs .repository { max-width: 142px; overflow: hidden; text-overflow: ellipsis; }
+  .pair .jobs th.n { min-width: 60px; }
   .pair .jobs .name { min-width: 100px; }
-  .pair .jobs small { display: none; } /* the block of the repositories counts the lost VMs, and the list of all jobs names them */
+}
+@media (min-width: 1100px) and (max-width: 2000px) { .pair .jobs small { display: none; } } /* pointing at the state says it, and the list of all jobs */
+@media (min-width: 1100px) and (max-width: 1800px) {
+  .pair .jobs :is(th, td) { padding-right: 6px; }
+  .pair .jobs :is(.for, .repository) { max-width: 78px; }
+  .pair .jobs th.n { min-width: 54px; }
+  .pair .jobs .name { min-width: 80px; }
 }
 /* All cards have the same width, and their columns too. Profiles with one variant are side by side, so no half stays empty. With prices
    the tables have three more columns: the width is what all of them need, so none is out of sight. */

@@ -196,8 +196,9 @@ type queue struct {
 	settled bool     // it listens, or the start does not wait for it
 	heard   bool     // there is a session with GitHub
 	wanted  int
-	running int // jobs of these that have a runner, as GitHub says
-	room    int // the capacity that GitHub was told
+	came    []time.Time // when these were first heard of, the oldest first; zero if there was no session then
+	running int         // jobs of these that have a runner, as GitHub says
+	room    int         // the capacity that GitHub was told
 	served  time.Time
 	backlog policy.Backlog
 	held    int // jobs that wait for a slot instead of a new VM
@@ -585,8 +586,9 @@ func (c *Controller) hear(q *queue, u github.Update) {
 	if !q.heard {
 		c.log.Info("listening to GitHub", "repository", q.repo.Name, "profile", q.profile, "wanted", u.Wanted)
 	}
-	q.heard, q.wanted, q.running = true, u.Wanted, u.Running
 	now := time.Now()
+	q.came = arrived(q.came, u.Wanted, q.heard, now)
+	q.heard, q.wanted, q.running = true, u.Wanted, u.Running
 	if c.since.IsZero() {
 		c.since = now
 	}
@@ -617,6 +619,18 @@ func (c *Controller) hear(q *queue, u github.Update) {
 		}
 	}
 	c.tell()
+}
+
+// arrived makes a list of arrivals fit the number of jobs. Those that go are taken for the oldest ones.
+func arrived(came []time.Time, wanted int, heard bool, now time.Time) []time.Time {
+	if !heard {
+		now = time.Time{} // they may be there for long
+	}
+	came = came[max(0, len(came)-wanted):]
+	for len(came) < wanted {
+		came = append(came, now)
+	}
+	return came
 }
 
 // finish counts a job that ended.

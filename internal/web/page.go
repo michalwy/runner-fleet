@@ -99,12 +99,18 @@ func stamp(t, now time.Time) template.HTML {
 
 // live is how long a job has waited or run that still does. It has its seconds after an hour too.
 func live(since, now time.Time) template.HTML {
+	if since.IsZero() {
+		return "–"
+	}
 	return template.HTML(fmt.Sprintf(`<time datetime="%s" data-exact title="since %s">%s</time>`, iso(since), since.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), counted(now.Sub(since)))) //nolint:gosec // no text of others
 }
 
 // when is a cell of a list with the time of something: how long ago it was, and after an hour the time itself, with the date if that
 // is another one. The script of the page does the same as time goes on.
 func when(t, now time.Time) template.HTML {
+	if t.IsZero() {
+		return `<td title="Not known yet">–</td>`
+	}
 	t, now = t.UTC(), now.UTC()
 	full, text := t.Format("2 Jan, 15:04"), elapsed(now.Sub(t))+" ago"
 	if now.Sub(t) >= time.Hour {

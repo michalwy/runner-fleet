@@ -200,6 +200,7 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 		if q.full() {
 			f.Queues[i].Held = max(0, n-f.Queues[i].Waiting)
 		}
+		waiting = append(waiting, q.unnamed(f.Queues[i].AllWaiting()-n)...)
 	}
 	for _, v := range c.vms {
 		for _, r := range v.runners {
@@ -216,6 +217,22 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 	for i := range f.Current {
 		f.Current[i].Trigger = c.triggers.Of(f.Current[i].URL)
 	}
+}
+
+// unnamed stands for so many jobs that wait and that GitHub has only counted yet. Its messages say at once how many there are, and the names
+// come with the next question, seconds later. For a public repository nobody asks.
+func (q *queue) unnamed(n int) (all []status.Current) {
+	if q.repo.public {
+		return nil
+	}
+	for i := range max(0, n) {
+		one := status.Current{Repository: q.repo.Name, Profile: q.profile}
+		if last := len(q.came) - 1 - i; last >= 0 {
+			one.Queued = q.came[last]
+		}
+		all = append(all, one)
+	}
+	return all
 }
 
 // guess finds the jobs of the runners that have one without a name among those that waited at the last question. Otherwise such a job would be in the
