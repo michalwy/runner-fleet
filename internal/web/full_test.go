@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -154,8 +155,25 @@ func TestElsewhere(t *testing.T) {
 	}
 	_, before := get(t, h, "/metrics")
 	f = elsewhere(f)
-	if _, after := get(t, h, "/metrics"); after != before {
+	f.Elsewhere.Calls = []status.Calls{{Repository: "example/app", Changed: 7, Same: 50, Left: 4321, Until: now}, {Repository: "example/shop"}}
+	calls := ""
+	_, metrics := get(t, h, "/metrics")
+	metrics = regexp.MustCompile(`(?m)^.*runner_fleet_(elsewhere_calls_total|github_calls_left).*\n`).ReplaceAllStringFunc(metrics, func(line string) string {
+		if line[0] != '#' {
+			calls += line
+		}
+		return ""
+	})
+	if metrics != before {
 		t.Error("jobs elsewhere are in the metrics of the fleet")
+	}
+	if want := `runner_fleet_elsewhere_calls_total{repository="example/app",answer="changed"} 7
+runner_fleet_elsewhere_calls_total{repository="example/app",answer="same"} 50
+runner_fleet_elsewhere_calls_total{repository="example/shop",answer="changed"} 0
+runner_fleet_elsewhere_calls_total{repository="example/shop",answer="same"} 0
+runner_fleet_github_calls_left{repository="example/app"} 4321
+`; calls != want {
+		t.Errorf("the metrics of the calls are\n%s", calls)
 	}
 	_, fleet := get(t, h, "/")
 	_, all := get(t, h, "/?last=6h&jobs=all")

@@ -83,6 +83,7 @@ type repo struct {
 	ended  map[int64]status.Job
 	listed time.Time // all of a day
 	read   time.Time
+	calls  status.Calls
 }
 
 type run struct {
@@ -101,7 +102,7 @@ func (r *run) unread() bool { return r.Done() && r.done < r.Attempt }
 func (w *Watcher) Run(ctx context.Context) {
 	w.fails = map[string]bool{}
 	for _, r := range w.Repositories {
-		w.repos = append(w.repos, &repo{Repository: r, runs: map[int64]*run{}, ended: map[int64]status.Job{}})
+		w.repos = append(w.repos, &repo{Repository: r, runs: map[int64]*run{}, ended: map[int64]status.Job{}, calls: status.Calls{Repository: r.Name}})
 	}
 	w.calls, w.since = float64(w.Config.MaxCallsPerHour), time.Now()
 	tick := time.NewTicker(every)
@@ -129,6 +130,12 @@ func (w *Watcher) Status() *status.Elsewhere {
 	s := w.result
 	s.Priced = slices.ContainsFunc(w.Config.Places, func(p config.Place) bool { return len(p.Prices) > 0 })
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
+	s.Calls = slices.Clone(s.Calls)
+	for i, c := range s.Calls {
+		if !time.Now().Before(c.Until) { // GitHub has begun to count anew
+			s.Calls[i].Left, s.Calls[i].Until = 0, time.Time{}
+		}
+	}
 	return &s
 }
 
@@ -254,6 +261,15 @@ func (w *Watcher) failed(ctx context.Context, r *repo, now time.Time, err error)
 	return "GitHub did not answer for " + r.Name
 }
 
+// count takes the calls from those that are left.
+func (w *Watcher) count(r *repo) {
+	counted, same := r.reader.Spent()
+	w.calls -= float64(counted)
+	r.calls.Changed += counted
+	r.calls.Same += same
+	r.calls.Left, r.calls.Until = r.reader.Left()
+}
+
 // list finds the runs that began, went on or ended.
 func (w *Watcher) list(ctx context.Context, r *repo, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, callTime)
@@ -265,7 +281,7 @@ func (w *Watcher) list(ctx context.Context, r *repo, now time.Time) error {
 		}
 		r.reader = reader
 	}
-	defer func() { w.calls -= float64(r.reader.Spent()) }()
+	defer w.count(r)
 	from := now.Add(-status.Remembered - longest)
 	all := now.Sub(r.listed) >= again
 	seen := map[int64]bool{}
@@ -331,7 +347,7 @@ func (r *repo) learn(one github.Run) {
 func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
-	defer func() { w.calls -= float64(r.reader.Spent()) }()
+	defer w.count(r)
 	jobs, err := r.reader.Jobs(ctx, run.ID)
 	if errors.Is(err, github.ErrGone) {
 		delete(r.runs, run.ID)
@@ -389,6 +405,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 func (w *Watcher) publish(now time.Time, problem string) {
 	s := status.Elsewhere{Problem: problem, Read: map[string]time.Time{}}
 	for _, r := range w.repos {
+		s.Calls = append(s.Calls, r.calls)
 		if !r.read.IsZero() {
 			s.Read[r.Name] = r.read
 		}

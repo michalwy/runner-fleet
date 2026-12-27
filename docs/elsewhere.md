@@ -37,6 +37,9 @@ GitHub allows an App 5000 calls in an hour, and the fleet needs some of them. Qu
 `max_calls_per_hour` is the limit for all of that, 100 to 3000. Besides, the controller stops asking when GitHub allows fewer than 2000 more calls in the hour, until the next hour
 begins. Then these jobs are a little old, and the fleet goes on.
 
+Two [metrics](watching.md#metrics) show it: `runner_fleet_elsewhere_calls_total`, and `runner_fleet_github_calls_left`. In an hour without jobs the second one should fall by about as
+much as the first one grows with `answer="changed"`. If it falls by those with `answer="same"` too, GitHub counts them after all, and `max_calls_per_hour` does not limit them.
+
 ## Where they are
 
 - **[Now](watching.md):** the list of jobs has the choice "Fleet" or "All". It begins with the fleet. Those elsewhere have the sign of GitHub or the first letter of their place where the

@@ -162,12 +162,30 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	for _, kind := range slices.Sorted(maps.Keys(errors)) {
 		b.value(float64(errors[kind]), "kind", kind)
 	}
+	if f.Elsewhere != nil {
+		b.calls(f.Elsewhere.Calls)
+	}
 	if s.Speed != nil {
 		b.speed(s.Speed())
 	}
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write(b.Bytes())
+}
+
+// calls writes what it takes to look at the jobs outside the fleet. The jobs themselves are in no metric.
+func (b *exposition) calls(all []status.Calls) {
+	b.metric("runner_fleet_elsewhere_calls_total", "counter", "Calls to GitHub about the jobs outside the fleet. GitHub should not count those whose answer is the same as before.")
+	for _, c := range all {
+		b.value(float64(c.Changed), "repository", c.Repository, "answer", "changed")
+		b.value(float64(c.Same), "repository", c.Repository, "answer", "same")
+	}
+	b.metric("runner_fleet_github_calls_left", "gauge", "How many calls GitHub still allowed the App in this hour, when it was last asked about the jobs outside the fleet.")
+	for _, c := range all {
+		if !c.Until.IsZero() {
+			b.value(float64(c.Left), "repository", c.Repository)
+		}
+	}
 }
 
 // speed writes how fast the machines have been, if that is known.

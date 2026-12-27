@@ -71,7 +71,19 @@ type Elsewhere struct {
 	Problem string `json:"problem,omitempty"`
 	Priced  bool   `json:"-"` // the configuration has a price
 	// Read says until when all workflow runs of a repository that ended were read.
-	Read map[string]time.Time `json:"-"`
+	Read  map[string]time.Time `json:"-"`
+	Calls []Calls              `json:"-"` // to GitHub, by repository
+}
+
+// Calls are the questions about the workflow runs of a repository since the start.
+type Calls struct {
+	Repository string
+	Changed    int // the answer was new, or there was none
+	Same       int // the answer was still the same, so GitHub should not count the question
+	// Left is how many calls GitHub allowed after the last one, until a time. It is that of the App's installation, so the fleet's own calls are in
+	// it too. Without a time it is not known.
+	Left  int
+	Until time.Time
 }
 
 // Cloud is one where the fleet has VMs.
