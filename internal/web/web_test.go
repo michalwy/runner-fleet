@@ -96,12 +96,12 @@ func TestMixedSizes(t *testing.T) {
 	h := newServer(func() status.Fleet { return f })
 	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
 	_, page := get(t, h, "/")
-	if !strings.Contains(page, `<td class="n">5</td><td class="n">3 GB <small>1 GB Docker</small></td>`) || strings.Count(page, `<th class="n">Jobs per VM</th>`) != 1 ||
+	if !strings.Contains(page, `<td class="n">5</td><td class="n">3 GB</td><td class="n">1 GB</td>`) || strings.Count(page, `<th class="n" title="Jobs per VM">Jobs</th>`) != 1 ||
 		strings.Count(page, "<dt>Jobs per VM</dt>") != 2 {
 		t.Error("the page does not say how many jobs a large VM has")
 	}
 	code, page := get(t, h, "/switch?profile=fleet")
-	if want := `<td class="n">5</td><td class="n">3 GB <small>1 GB Docker</small></td>`; code != 200 || !strings.Contains(page, want) {
+	if want := `<td class="n">5</td><td class="n">3 GB</td><td class="n">1 GB</td>`; code != 200 || !strings.Contains(page, want) {
 		t.Errorf("status %d, and the page of the switch lacks %q", code, want)
 	}
 }
