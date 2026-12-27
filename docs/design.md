@@ -662,7 +662,8 @@ Because this takes longer than a VM from an image, a provider can say how long i
 **Creating.** The controller first asks for the guard's sign, the balance and the stock, and for the bundle. The order itself is never repeated: if its answer is lost, the VM is found by its name and deleted. "No capacity" and "too many orders" mean: try
 the next candidate.
 
-**VMs that are gone.** A VM that is missing in a list is asked for by its id before it counts as gone. If nobody has noted that it was to be deleted, Verda has taken it back, at the time when it was seen last. While
+**VMs that are gone.** A VM that is missing in a list is asked for by its id before it counts as gone. If the answer to its order was lost there is no
+id, so in the first two minutes a list without it is not believed: otherwise another VM could take its place, and it could show up after that. If nobody has noted that it was to be deleted, Verda has taken it back, at the time when it was seen last. While
 the controller runs that is seconds ago. If none ran, it is the time of its last sign, and a job that failed by itself in between is repeated once without need.
 The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but only for keys of an owner or administrator, so nothing depends on it.
 

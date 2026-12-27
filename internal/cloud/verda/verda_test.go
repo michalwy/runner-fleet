@@ -392,6 +392,57 @@ func TestLostAnswer(t *testing.T) {
 	})
 }
 
+// TestLateAfterAFailure: a VM whose creation failed for the controller may be missing in the first lists. They are not believed, because the
+// controller would create another one in its place.
+func TestLateAfterAFailure(t *testing.T) {
+	for name, c := range map[string]struct {
+		method string
+		how    pretend.Trouble
+		exists bool
+	}{
+		"the answer is lost":     {http.MethodPost, pretend.AnswerLost, true},
+		"the order is lost":      {http.MethodPost, pretend.Refused, false},
+		"it cannot be asked for": {http.MethodGet, pretend.Refused, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				trouble := true
+				w := pretend.NewWorld(t, func(r *http.Request) pretend.Trouble {
+					if trouble && r.Method == c.method && strings.HasPrefix(r.URL.Path, "/verda/v1/instances") {
+						return c.how
+					}
+					return pretend.None
+				})
+				w.Verda.Late = 20 * time.Second
+				v := provider(w)
+				if err := v.Create(t.Context(), spec("example-1")); err == nil || errors.Is(err, cloud.ErrNotCreated) {
+					t.Fatalf("it may exist: %v", err)
+				}
+				trouble = false
+				time.Sleep(10 * time.Second)
+				if vms, err := v.List(t.Context()); err == nil {
+					t.Errorf("a list without it was believed: %v", vms)
+				}
+				time.Sleep(20 * time.Second)
+				if c.exists {
+					if vms := list(t, v); len(vms) != 1 {
+						t.Errorf("listed %+v", vms)
+					}
+					if err := v.Delete(t.Context(), cloud.Ref{Zone: "FIN-03", Name: "example-1"}); err != nil {
+						t.Error(err)
+					}
+					time.Sleep(time.Minute)
+				} else {
+					time.Sleep(2 * time.Minute)
+				}
+				if vms := list(t, v); len(vms) != 0 {
+					t.Errorf("listed %+v", vms)
+				}
+			})
+		})
+	}
+}
+
 // TestIncompleteList: an instance that exists but is missing in the list is not one that was taken back.
 func TestIncompleteList(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
