@@ -35,6 +35,12 @@ func TestSteadyPage(t *testing.T) {
 		started.Queues[i].Listening, started.Queues[i].Day = false, status.Count{}
 	}
 
+	h := web.New(func() status.Fleet { return calm }, log, "test")
+	if _, page := get(t, h, "/"); !strings.Contains(page, `data-every="5"`) || !strings.Contains(page, `<div class="refresh" id="refresh" hidden>`) ||
+		!strings.Contains(page, `<option value="0">Off</option><option value="5">5s</option><option value="10">10s</option><option value="30">30s</option><option value="60">1m</option>`) {
+		t.Error("nobody can choose how often the page is new")
+	}
+
 	block := regexp.MustCompile(`<section[^>]*>|<h2>[^<0-9]*`)
 	var want string
 	for _, one := range []struct {

@@ -65,6 +65,7 @@ func TestWaitForSlot(t *testing.T) {
 func TestSoftLimit(t *testing.T) {
 	const hour = time.Hour
 	full := func(name string) VM { return machine(name, Ready, hour, busy, busy) }
+	other := func(v VM) VM { v.Profile = "release"; return v }
 	for _, test := range []struct {
 		name    string
 		waited  []time.Duration // of each job without a runner
@@ -79,6 +80,9 @@ func TestSoftLimit(t *testing.T) {
 		{"but not for the third", []time.Duration{15 * time.Minute, 0, 0}, []VM{full("a"), full("b")}, 1, 1},
 		{"many that waited", slices.Repeat([]time.Duration{hour}, 9), []VM{full("a"), full("b")}, 2, 0},
 		{"VMs that go count", []time.Duration{0}, []VM{full("a"), machine("b", Deleting, hour)}, 0, 1},
+		{"VMs of another profile are no reason to wait", []time.Duration{0, 0, 0}, []VM{other(full("a")), other(full("b"))}, 1, 1},
+		{"nor are those that are too old", []time.Duration{0}, []VM{machine("a", Ready, 12*hour, busy, busy), machine("b", Ready, 12*hour, busy, busy)}, 1, 0},
+		{"but one that starts is", []time.Duration{0, 0, 0}, []VM{other(full("a")), machine("b", Starting, 0)}, 0, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			q := Queue{Profile: "fleet", Wanted: len(test.waited)}
@@ -119,6 +123,30 @@ func TestBacklog(t *testing.T) {
 	}
 	if got := at(none.grow(2, noon.Add(time.Hour))); got != "[-60 -60]" {
 		t.Errorf("new jobs much later: %s", got)
+	}
+
+	// A new controller hears from GitHub how long the jobs have waited. Two of four have a runner, and a fifth is not assigned yet.
+	minutes := func(all ...int) (since []time.Time) {
+		for _, m := range all {
+			since = append(since, ago(time.Duration(m)*time.Minute))
+		}
+		return since
+	}
+	for _, test := range []struct {
+		queued  []time.Time
+		waiting int
+		want    string
+	}{
+		{nil, 4, "[9 4]"},
+		{minutes(30, 20, 12, 11, 2), 4, "[12 11]"},
+		{minutes(30, 20, 5, 3), 4, "[9 4]"},
+		{minutes(30), 4, "[9 4]"},
+		{minutes(30, 20, 12), 4, "[12 4]"},
+		{minutes(30, 20), 2, "[30 20]"},
+	} {
+		if got := at(old.grow(2, noon).queued(test.queued, test.waiting)); got != test.want {
+			t.Errorf("%v of %d: %s, want %s", test.queued, test.waiting, got, test.want)
+		}
 	}
 
 	// The job that gets the free slot is the oldest one, and only the other goes on waiting.

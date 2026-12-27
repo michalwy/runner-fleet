@@ -79,3 +79,48 @@ func TestSoftLimit(t *testing.T) {
 		}
 	})
 }
+
+// TestRestartDuringWait restarts the controller again and again, more often than the wait is long. The jobs wait no longer because of that.
+func TestRestartDuringWait(t *testing.T) {
+	for name, set := range map[string]func(*fleet){
+		"soft limit": func(f *fleet) { f.settings.Policy.SoftMaxVMs, f.settings.Policy.SoftMaxWait = 1, 15*time.Minute },
+		"slot":       func(f *fleet) { f.profile("fleet", func(p *policy.Profile) { p.WaitForSlot = 15 * time.Minute }) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFleet(t, nil)
+				set(f)
+				stop := f.start()
+				f.queueIn("example/app", "fleet", 2, 2*time.Hour)
+				time.Sleep(3 * time.Minute)
+				third := f.queueIn("example/app", "fleet", 1, 5*time.Minute)[0]
+				for range 4 {
+					time.Sleep(6 * time.Minute)
+					_ = stop()
+					stop = f.start()
+				}
+				f.succeeded(f.check(3, 4*time.Hour))
+				if waited := third.Started.Sub(third.Queued); waited < 15*time.Minute || waited > 19*time.Minute {
+					t.Errorf("the third job waited %s, want a little more than 15m", waited)
+				}
+			})
+		})
+	}
+}
+
+// TestSoftLimitOfOtherProfile: the VMs that use up the soft limit cannot take the job, so waiting for them would save nothing.
+func TestSoftLimitOfOtherProfile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.serve("example/api", 0, "release")
+		f.settings.Policy.SoftMaxVMs, f.settings.Policy.SoftMaxWait = 1, 15*time.Minute
+		f.start()
+		f.queueIn("example/app", "fleet", 2, time.Hour)
+		time.Sleep(3 * time.Minute)
+		job := f.queueIn("example/api", "release", 1, 5*time.Minute)[0]
+		f.succeeded(f.check(3, 3*time.Hour))
+		if waited := job.Started.Sub(job.Queued); waited > 3*time.Minute {
+			t.Errorf("the job of the other profile waited %s", waited)
+		}
+	})
+}

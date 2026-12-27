@@ -1,10 +1,28 @@
 // This keeps the page new without leaving it. If the browser loaded it again as a whole, one failure, such as during an update of the
 // controller, would leave the browser's own error page, which never tries again. An open page meets the pages of later versions, so
-// these keep the attribute data-seen of the body and the element "lost". A page without data-seen stays as it is, except for the times.
+// these keep the attributes data-seen and data-every of the body and the element "lost". A page without data-seen stays as it is, except for the times.
 "use strict";
 (() => {
-  const every = 10_000, soon = 5_000, patience = 15_000; // milliseconds
-  const pause = () => 1000 * document.body.dataset.every || every; // some pages are new less often
+  const soon = 5_000, patience = 15_000; // milliseconds
+  // How often a page is new is a choice of whoever looks at it, for each kind of page. 0 is never.
+  const place = `runner-fleet refresh ${location.pathname.split("/").pop() || "now"}`;
+  let chosen = null;
+  try {
+    chosen = localStorage.getItem(place);
+  } catch {
+    // the browser keeps nothing, so the choice is only for this page
+  }
+  const known = () => [...document.querySelectorAll("#pace option")].some((o) => o.value === chosen);
+  const pause = () => 1000 * (known() ? chosen : document.body.dataset.every ?? 10);
+
+  function choose() { // shows the choice, also in new content
+    const pace = document.getElementById("pace");
+    if (pace) {
+      pace.value = pause() / 1000;
+      document.getElementById("refresh").hidden = false;
+    }
+    document.body.classList.toggle("off", !pause());
+  }
   let timer, turn = 0, lost = false, ahead;
 
   // How far the controller's clock is ahead of the one here. Each answer was on its way for a while, so it says too little, and the
@@ -83,7 +101,14 @@
         tell();
       }
     }
-    timer = setTimeout(refresh, lost ? soon : pause());
+    wait();
+  }
+
+  function wait() {
+    clearTimeout(timer);
+    if (lost || pause()) {
+      timer = setTimeout(refresh, lost ? soon : pause());
+    }
   }
 
   // An open list to choose from would close when the page changes.
@@ -104,6 +129,7 @@
     Object.assign(document.body.dataset, next.body.dataset);
     compare();
     document.body.replaceChildren(...next.body.childNodes);
+    choose();
     tell();
     align();
     for (const id of open) {
@@ -122,6 +148,9 @@
 
   // The time of the charts, the order of a table and what is chosen in a list change in place too. Without a connection the choice waits for it.
   document.addEventListener("click", (event) => {
+    if (event.target.id === "again") {
+      load();
+    }
     const link = event.target.closest?.("nav a, th a");
     if (link && document.body.dataset.seen && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
@@ -130,6 +159,20 @@
     }
   });
   document.addEventListener("change", (event) => {
+    if (event.target.id === "pace") {
+      chosen = event.target.value;
+      try {
+        localStorage.setItem(place, chosen);
+      } catch {
+        // see above
+      }
+      event.target.blur(); // it is not open any more
+      choose();
+      wait();
+      if (pause()) {
+        load();
+      }
+    }
     const form = event.target.closest?.("form.live");
     if (form) {
       history.replaceState(null, "", `${form.getAttribute("action")}?${new URLSearchParams([...new FormData(form)].filter(([, value]) => value))}`);
@@ -140,7 +183,7 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       tell();
-      if (document.body.dataset.seen) {
+      if (document.body.dataset.seen && pause()) {
         load();
       }
     }
@@ -148,7 +191,8 @@
   addEventListener("load", align);
   addEventListener("DOMContentLoaded", () => {
     if (document.body.dataset.seen) {
-      timer = setTimeout(refresh, pause());
+      choose();
+      wait();
     }
     if (document.body.dataset.now) {
       compare();
