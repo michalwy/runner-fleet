@@ -68,7 +68,7 @@
 {{else}}
 <section>
   <div class="title"><h2>By</h2><nav aria-label="Groups">{{range .Bys}}<a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav></div>
-  <div class="wide"><table class="list">
+  <div class="wide"><table class="list" data-steps="{{.StepNames}}">
     <thead><tr>{{range .Columns}}{{template "column" .}}{{end}}<th class="n">Run time</th></tr></thead>
     <tbody>
     {{range $g := .Groups}}<tr>
@@ -87,7 +87,7 @@
         {{- else if eq .Name "change"}}{{changed $g.Change false}}
         {{- else if eq .Name "each"}}{{money $g.Each}}
         {{- else}}{{money $g.Cost}}{{end}}</td>
-      {{- end}}{{end}}<td class="spark"><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path class="line first" d="{{$.Spark $g}}"/></svg></td></tr>
+      {{- end}}{{end}}<td class="spark"><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true" data-values="{{$.Trend $g}}"><path class="line first" d="{{$.Spark $g}}"/></svg></td></tr>
     {{end}}
     </tbody>
   </table></div>

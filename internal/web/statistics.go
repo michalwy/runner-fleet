@@ -508,6 +508,26 @@ func (p statistics) Spark(g history.Group) string {
 	return through(points, 1.5)
 }
 
+// Trend are the numbers of the same line, one for each of StepNames. The script shows them.
+func (statistics) Trend(g history.Group) string {
+	all := make([]string, len(g.Trend))
+	for i, v := range g.Trend {
+		if v > 0 {
+			all[i] = lasted(v)
+		}
+	}
+	return strings.Join(all, "|")
+}
+
+// StepNames are the times of all steps, also of those without jobs.
+func (p statistics) StepNames() string {
+	var all []string
+	for i := range p.steps() {
+		all = append(all, p.name(p.query.From.Add(time.Duration(i)*p.query.Step)))
+	}
+	return strings.Join(all, "|")
+}
+
 // longest is the end of the bars of the machines.
 func (p statistics) longest() float64 {
 	longest := 1.0
