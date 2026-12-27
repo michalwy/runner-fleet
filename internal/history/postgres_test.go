@@ -140,6 +140,11 @@ func TestReport(t *testing.T) {
 	if r.Now.Jobs != 30*16 || r.Now.Failed != 1 || r.Now.Lost != 1 || r.Now.Priced != 30*16 || r.Before.Jobs != 29*10 || len(r.Steps) != 30 || len(r.Last) != 50 {
 		t.Errorf("%+v before: %+v; %d steps, %d jobs", r.Now, r.Before, len(r.Steps), len(r.Last))
 	}
+	week := month()
+	week.Other = history.Span{From: week.From.AddDate(0, 0, -10), To: week.From.AddDate(0, 0, -3)}
+	if other := report(t, p, week); other.Before.Jobs != 7*10 || other.Now.Jobs != r.Now.Jobs {
+		t.Errorf("compared with 7 days: %+v", other.Before)
+	}
 	near(t, "wait", r.Now.Waited, 25)
 	// 4 slots for 0.4 USD: 0.1 USD for each hour. In a day 4 x (20 + 10) and 4 x (30 + 15) minutes.
 	near(t, "cost", r.Now.Cost, 30*0.1*300/60)

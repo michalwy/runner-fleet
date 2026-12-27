@@ -63,7 +63,13 @@ type Query struct {
 	Repository, Cloud, Machine string
 	Result                     string // or Lost
 	Job                        JobID
+
+	// Other is the time to compare with. Without it, it is as much time before.
+	Other Span
 }
+
+// Span is a time from a moment to another one, which is not in it any more.
+type Span struct{ From, To time.Time }
 
 // Lost is a result that GitHub does not know: the VM was taken away.
 const Lost = "lost"
@@ -76,8 +82,12 @@ func (q Query) All() bool {
 	return (q.Where == "" || q.Where == Fleet) && q.Repository == "" && q.Result == "" && q.Job == JobID{}
 }
 
-// Before is the same query for as much time before it.
+// Before is the same query for the time to compare with.
 func (q Query) Before() Query {
+	if other := q.Other; other != (Span{}) {
+		q.From, q.To, q.Other = other.From, other.To, Span{}
+		return q
+	}
 	q.From, q.To = q.From.Add(-q.To.Sub(q.From)), q.From
 	return q
 }

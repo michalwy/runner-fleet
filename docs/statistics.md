@@ -33,8 +33,10 @@ A dry run writes nothing.
 
 ## The page
 
-- **Choose** the time (24 hours to a year), a repository, a job, a kind of machine, a cloud or a result. Everything on the page follows. The choice is in the address, so you can
+- **Choose** the time (24 hours to a year, or this and the last week or month), a repository, a job, a kind of machine, a cloud or a result. Everything on the page follows. The choice is in the address, so you can
   send a link to it.
+- **This month and last month** are those of UTC, as on the bills of the clouds, and a week begins on Monday. One that is not over is compared with the same part of the one before: on the
+  10th of March at noon with the 1st of February until the 10th at noon. The help of each button has the days.
 - **By job, repository or machine:** a table of all of them. A click on the title of a column sorts by it, a second one turns the order round. A click on a name leads to its own numbers.
 - **A job** has the same numbers, how it does on each kind of machine, and its slowest and last runs with links to GitHub. The parts of a matrix, like `test (1/4)`, count as one job.
 
@@ -42,7 +44,7 @@ A dry run writes nothing.
 |---|---|
 | Ran, waited | The middle value: half of the jobs took longer. A single extreme one does not change it. Only jobs that succeeded count for the run time |
 | Slowest 10 % | One of ten jobs took longer than this |
-| Change | Of the run time, against as much time before. Each job is compared only with itself on the same kind of machine, so a cheaper or a faster machine does not count as a change of the job. Less than 5 % is shown as ±0 |
+| Change | Of the run time, against as much time before, or the calendar's one before. Each job is compared only with itself on the same kind of machine, so a cheaper or a faster machine does not count as a change of the job. Less than 5 % is shown as ±0 |
 | VM lost | The VM was taken away while the job ran. This is also a result to choose |
 | Cost | An estimate, not the bill: [how](watching.md#what-it-costs) |
 | Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |

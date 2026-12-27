@@ -274,7 +274,7 @@
   <figcaption><h3>{{.Title}}</h3>{{range .Lines}}{{if .Name}}<span class="key {{.Class}}">{{.Name}}</span>{{end}}{{end}}</figcaption>
   <div class="chart">
     <svg class="axis" aria-hidden="true">{{range .Ticks}}<text x="100%" y="{{.Y}}" dy="4">{{.Text}}</text>{{end}}</svg>
-    <svg class="plot" role="img" aria-label="{{.Title}}, last {{.Long}}. {{.Summary}}">
+    <svg class="plot" role="img" aria-label="{{.Title}}, {{.Long}}. {{.Summary}}">
       {{range .Ticks}}<line class="grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>{{end}}
       {{range .Hours}}<text x="{{.X}}%" y="150">{{.Text}}</text>{{end}}
       {{with .Limit}}<line class="limit" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/><text class="limit" x="100%" y="{{.Y}}" dy="-5">{{.Text}}</text>{{end}}

@@ -36,7 +36,7 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // only pretended jobs
 	r := &history.Report{Since: now.AddDate(0, 0, -20), Change: 1.12, VMCost: 21, Unpriced: 3, Repositories: []string{"example/app", "example/shop"},
 		Clouds: []string{"aws", "google", "verda"}, MachineTypes: []string{"CPU-TURIN.8V.32G", "c4d-standard-8", "m8g.2xlarge", "n4d-standard-8"}}
-	for i := range int(q.To.Sub(q.From)/q.Step) + 1 {
+	for i := range int((q.To.Sub(q.From) + q.Step - 1) / q.Step) {
 		n := 20 + random.IntN(40)
 		failed := random.IntN(6)
 		if i%7 == 5 {
@@ -112,6 +112,7 @@ func TestStatistics(t *testing.T) {
 	job := url.QueryEscape("example/app|CI|test")
 	for name, path := range map[string]string{
 		"statistics": "/statistics", "repositories": "/statistics?by=repository", "machines": "/statistics?by=machine", "job": "/statistics?job=" + job, "day": "/statistics?last=24h", "year": "/statistics?last=1y",
+		"month": "/statistics?last=month", "last-month": "/statistics?last=last-month", "last-week": "/statistics?last=last-week",
 	} {
 		code, page := get(t, h, path)
 		if code != 200 || !strings.HasSuffix(strings.TrimSpace(page), "</html>") {
@@ -193,6 +194,53 @@ func TestStatisticsQuery(t *testing.T) {
 		want.To = now.UTC()
 		if p.asked != want {
 			t.Errorf("%q asks\n%+v, want\n%+v", query, p.asked, want)
+		}
+	}
+}
+
+func TestStatisticsCalendar(t *testing.T) {
+	at := func(s string) time.Time {
+		found, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	for _, c := range []struct{ now, last, from, to, otherFrom, otherTo string }{
+		{"2026-03-30T10:00:00Z", "month", "2026-03-01T00:00:00Z", "2026-03-30T10:00:00Z", "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"}, // February is shorter
+		{"2026-03-10T10:00:00Z", "month", "2026-03-01T00:00:00Z", "2026-03-10T10:00:00Z", "2026-02-01T00:00:00Z", "2026-02-10T10:00:00Z"},
+		{"2026-03-30T10:00:00Z", "last-month", "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"},
+		{"2026-03-30T10:00:00Z", "week", "2026-03-30T00:00:00Z", "2026-03-30T10:00:00Z", "2026-03-23T00:00:00Z", "2026-03-23T10:00:00Z"}, // a Monday
+		{"2027-01-03T23:00:00Z", "week", "2026-12-28T00:00:00Z", "2027-01-03T23:00:00Z", "2026-12-21T00:00:00Z", "2026-12-27T23:00:00Z"}, // a Sunday
+		{"2027-01-03T23:00:00Z", "last-week", "2026-12-21T00:00:00Z", "2026-12-28T00:00:00Z", "2026-12-14T00:00:00Z", "2026-12-21T00:00:00Z"},
+		{"2027-01-03T23:00:00Z", "last-month", "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z", "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z"},
+		{"2026-04-01T01:00:00+02:00", "month", "2026-03-01T00:00:00Z", "2026-03-31T23:00:00Z", "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"}, // still March in UTC
+		{"2027-01-01T00:00:00Z", "month", "2027-01-01T00:00:00Z", "2027-01-01T00:00:01Z", "2026-12-01T00:00:00Z", "2026-12-01T00:00:01Z"},
+	} {
+		p := &past{}
+		f, log := full()
+		f.Now = at(c.now)
+		h := web.New(func() status.Fleet { return f }, log, "test")
+		h.Past = p
+		code, page := get(t, h, "/statistics?last="+c.last)
+		want := history.Query{From: at(c.from), To: at(c.to), Step: 24 * time.Hour, By: history.ByJob, Other: history.Span{From: at(c.otherFrom), To: at(c.otherTo)}}
+		if code != 200 || p.asked != want {
+			t.Errorf("%s at %s: status %d, asks\n%+v, want\n%+v", c.last, c.now, code, p.asked, want)
+		}
+		if !strings.Contains(page, `href="statistics?last=`+c.last+`" title="`) {
+			t.Errorf("%s: the page has no such choice", c.last)
+		}
+	}
+	// The history of the pretended database begins on 11 November.
+	for last, want := range map[string]string{"month": " UTC, so what it is compared with is not complete.", "last-month": " UTC.", "last-week": ""} {
+		f, log := full()
+		f.Now = at("2026-12-15T12:00:00Z")
+		h := web.New(func() status.Fleet { return f }, log, "test")
+		h.Past = &past{}
+		_, page := get(t, h, "/statistics?last="+last)
+		found := regexp.MustCompile(`The history begins on 11 Nov 2026, \d\d:\d\d( UTC[^<]*)<`).FindStringSubmatch(page)
+		if (found == nil) != (want == "") || found != nil && found[1] != want {
+			t.Errorf("%s: %q, want %q", last, found, want)
 		}
 	}
 }

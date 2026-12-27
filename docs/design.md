@@ -735,7 +735,7 @@ packages, and whether there is a metadata service at a public address.
   - **Statistics are calculated by the database,** so the controller needs little memory for a year of jobs. A changed run time is found by comparing a job
     only with itself on the same kind of machine: otherwise a faster machine would look like a faster job.
   - **The page of the statistics** exists only with a database. It is written by the controller like the others, and each choice is an address. It has the middle value and not the average,
-    because a few very slow jobs would hide what is usual.
+    because a few very slow jobs would hide what is usual. A week or a month that is not over is compared with the same part of the one before; otherwise each would begin with good news.
   - **Whether `job_time` is still right** is in the metrics, calculated from the history of 28 days: the run time of the jobs that run often, at most 200 series, and the speed of each machine
     next to its setting. The controller that leads calculates it once an hour, with a limit of a minute, and `/metrics` only shows the last result. No decision uses it: whoever sees that a
     machine has changed changes the setting.

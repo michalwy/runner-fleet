@@ -27,16 +27,65 @@ const reportTime = 20 * time.Second
 // span of time for the statistics. The steps are those of the charts.
 type era struct {
 	Name, Short, Text string
-	steps             int
+	steps             int // or start
 	step              time.Duration
+
+	// start is when the calendar's time begins that is so many before the one of now.
+	start func(now time.Time, before int) time.Time
+	back  int
+	other string // what it is compared with
 }
 
 const oneDay = 24 * time.Hour
 
 // eras are those to choose from. Without a choice it is usual.
 var eras = []era{
-	{"24h", "24h", "24 hours", 24, time.Hour}, {"7d", "7 days", "7 days", 7, oneDay}, {"30d", "30 days", "30 days", 30, oneDay}, {"90d", "90 days", "90 days", 90, oneDay}, {"1y", "1 year", "year", 53, 7 * oneDay},
+	{Name: "24h", Short: "24h", Text: "24 hours", steps: 24, step: time.Hour},
+	{Name: "7d", Short: "7 days", Text: "7 days", steps: 7, step: oneDay},
+	{Name: "30d", Short: "30 days", Text: "30 days", steps: 30, step: oneDay},
+	{Name: "90d", Short: "90 days", Text: "90 days", steps: 90, step: oneDay},
+	{Name: "1y", Short: "1 year", Text: "year", steps: 53, step: 7 * oneDay},
+	{Name: "week", Short: "This week", Text: "this week", step: oneDay, start: week, other: "the same part of last week"},
+	{Name: "last-week", Short: "Last week", Text: "last week", step: oneDay, start: week, back: 1, other: "the week before"},
+	{Name: "month", Short: "This month", Text: "this month", step: oneDay, start: month, other: "the same part of last month"},
+	{Name: "last-month", Short: "Last month", Text: "last month", step: oneDay, start: month, back: 1, other: "the month before"},
 }
+
+// week begins on Monday. All days are those of UTC, as on the bills of the clouds.
+func week(now time.Time, before int) time.Time {
+	return time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7-7*before, 0, 0, 0, 0, time.UTC)
+}
+
+func month(now time.Time, before int) time.Time {
+	return time.Date(now.Year(), now.Month()-time.Month(before), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// calendar returns a week or a month until now, and what to compare it with. One that is not over is compared with the same part of the one before.
+func (e era) calendar(now time.Time) (from, to time.Time, other history.Span) {
+	from, other = e.start(now, e.back), history.Span{From: e.start(now, e.back+1)}
+	if other.To = from; e.back > 0 {
+		return from, e.start(now, e.back-1), other
+	}
+	to = now
+	if !to.After(from) {
+		to = from.Add(time.Second) // it begins in this moment
+	}
+	if part := other.From.Add(to.Sub(from)); part.Before(other.To) { // the one before can be shorter
+		other.To = part
+	}
+	return from, to, other
+}
+
+// Long is the time in words.
+func (e era) Long() string {
+	if e.start != nil {
+		return e.Text
+	}
+	return "last " + e.Text
+}
+
+// Against is what the time is compared with.
+func (e era) Against() string { return cmp.Or(e.other, "the "+e.Text+" before") }
 
 const usual = 2
 
@@ -102,10 +151,14 @@ func (v view) era() era {
 func (v view) query(now time.Time) history.Query {
 	e := v.era()
 	now = now.UTC()
-	return history.Query{
+	q := history.Query{
 		From: now.Truncate(min(e.step, oneDay)).Add(-e.step*time.Duration(e.steps) + min(e.step, oneDay)), To: now, Step: e.step, By: history.By(v.By),
 		Repository: v.Repository, Machine: v.Machine, Cloud: v.Cloud, Result: v.Outcome, Job: jobOf(v.Job), Where: v.Where,
 	}
+	if e.start != nil {
+		q.From, q.To, q.Other = e.calendar(now)
+	}
+	return q
 }
 
 // statistics is the page.
@@ -145,6 +198,15 @@ func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 // Era is the time that the page is about.
 func (p statistics) Era() era { return p.View.era() }
 
+// steps is how many the charts have. A week or a month has all its days, also those to come.
+func (p statistics) steps() int {
+	e := p.Era()
+	if e.start == nil {
+		return e.steps
+	}
+	return int(e.start(p.query.From, -1).Sub(p.query.From) / e.step)
+}
+
 // each says what each bar of the charts is about.
 func (p statistics) each() string {
 	return map[time.Duration]string{time.Hour: "an hour", oneDay: "a day", 7 * oneDay: "a week"}[p.query.Step]
@@ -174,17 +236,33 @@ func (p statistics) AllJobs() string { p.View.Job = ""; return p.View.link() }
 // choice is something to choose.
 type choice struct {
 	Text, Value, Link string
+	Help              string
 	Now               bool
 }
 
-// Eras are the links between the times.
-func (p statistics) Eras() (all []choice) {
+// Eras are the links between the times: those until now, and those of the calendar.
+func (p statistics) Eras() [][]choice {
+	all := make([][]choice, 2)
 	for _, e := range eras {
 		v := p.View
 		v.Last = e.Name
-		all = append(all, choice{Text: e.Short, Link: v.link(), Now: v.Last == p.View.Last})
+		c, kind := choice{Text: e.Short, Link: v.link(), Now: v.Last == p.View.Last}, 0
+		if e.start != nil {
+			q := v.query(p.Fleet.Now)
+			c.Help, kind = days(q.From, q.To)+", compared with "+days(q.Other.From, q.Other.To), 1
+		}
+		all[kind] = append(all[kind], c)
 	}
 	return all
+}
+
+// days writes the first and the last day of a time.
+func days(from, to time.Time) string {
+	first, last := from.Format("2 Jan"), to.Add(-1).Format("2 Jan")
+	if first == last {
+		return first
+	}
+	return first + " to " + last
 }
 
 // Bys are the links between the groups.
@@ -339,7 +417,7 @@ func (p statistics) Columns() []column {
 		{Name: "waited", Title: "Waited", Help: "For a runner: the middle value"},
 		{Name: "ran", Title: "Ran", Help: "The middle value of the jobs that succeeded"},
 		{Name: "long", Title: "Slowest 10 %", Help: "One of ten jobs that succeeded ran longer than this"},
-		{Name: "change", Title: "Change", Help: "Of the run time, against the " + p.Era().Text + " before. Each job is compared only on the same kind of machine"},
+		{Name: "change", Title: "Change", Help: "Of the run time, against " + p.Era().Against() + ". Each job is compared only on the same kind of machine"},
 	}
 	if p.Now.Priced > 0 {
 		all = append(all, column{Name: "each", Title: "Cost each", Help: "Estimated, of a job on average: its part of the VM, for the time that it ran"},
@@ -480,7 +558,7 @@ func (p statistics) Charts() []chart {
 
 // at returns the place of a step in a chart and how wide it is.
 func (p statistics) at(start time.Time) (x, wide float64) {
-	wide = width / float64(p.Era().steps)
+	wide = width / float64(p.steps())
 	return float64(start.Sub(p.query.From)/p.query.Step) * wide, wide
 }
 
@@ -497,11 +575,11 @@ func (p statistics) name(start time.Time) string {
 
 // axes returns a chart without data.
 func (p statistics) axes(title string, highest float64, write func(float64) string, values []value) chart {
-	c := chart{Title: title, Long: p.Era().Text}
+	c := chart{Title: title, Long: p.Era().Long()}
 	for _, v := range []float64{0, highest / 2, highest} {
 		c.Ticks = append(c.Ticks, mark{Y: y(v, highest), Text: write(v)})
 	}
-	n := p.Era().steps
+	n := p.steps()
 	every := (n + 5) / 6
 	for i := every / 2; i < n; i += every {
 		start := p.query.From.Add(time.Duration(i) * p.query.Step)
@@ -666,6 +744,9 @@ func (p statistics) Rows(jobs []history.Job) pastRows {
 func (p statistics) Gap() string {
 	if !p.Since.IsZero() && p.Since.Sub(p.query.From) > p.query.Step {
 		return "The history begins on " + p.Since.UTC().Format("2 Jan 2006, 15:04 UTC") + "."
+	}
+	if before := p.query.Before(); p.Since.Sub(before.From) > p.query.Step && p.Since.Before(before.To) {
+		return "The history begins on " + p.Since.UTC().Format("2 Jan 2006, 15:04 UTC") + ", so what it is compared with is not complete."
 	}
 	return ""
 }
