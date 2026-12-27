@@ -92,7 +92,7 @@ profiles:
     job_memory: 6g
     docker_memory: 4g
     vms:
-      - { type: CPU.8V.32G, zone: FIN-03, spot: true, slots: 4, job_memory: 7g }
+      - { type: CPU-TURIN.8V.32G, zone: FIN-03, spot: true, slots: 4, job_memory: 7g }
       - { type: n4d-standard-4, zone: europe-west1-b, spot: true }
 ```
 

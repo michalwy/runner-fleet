@@ -195,7 +195,7 @@ func (f *fleet) useAWS() {
 // useVerda puts Verda in the first place for both profiles, before what is there.
 func (f *fleet) useVerda() {
 	f.verda = &verda.Settings{Fleet: "example", Image: "24.04.base", Bundle: "runner-fleet/bundle", DiskGB: 50, MinBalance: 10, MaxRunTime: 18 * time.Hour}
-	for name, kind := range map[string]string{"fleet": "CPU.4V.16G", "release": "CPU.8V.32G"} {
+	for name, kind := range map[string]string{"fleet": "CPU-TURIN.4V.16G", "release": "CPU-TURIN.8V.32G"} {
 		own := f.settings.Profiles[name][""]
 		all := []controller.Candidate{{Tier: 1, Machine: cloud.Machine{Cloud: "verda", Type: kind, Zone: "FIN-03", Spot: name == "fleet", DiskType: "NVMe"}}}
 		for _, c := range own.Candidates {

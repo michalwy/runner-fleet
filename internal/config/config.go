@@ -456,12 +456,13 @@ var (
 	awsName        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	awsRole        = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
 	awsDisk        = regexp.MustCompile(`^gp[23]$`)
-	verdaLocation  = regexp.MustCompile(`^[A-Z]{3}-[0-9]{2}$`)
-	verdaType      = regexp.MustCompile(`^[A-Za-z0-9]+(\.[A-Za-z0-9]+)+$`)
-	verdaDisk      = regexp.MustCompile(`^NVMe$`)
-	verdaName      = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	bucketRegion   = regexp.MustCompile(`^[a-z0-9-]+$`)
-	bucketPath     = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+	verdaLocation  = regexp.MustCompile(`^[A-Z]{2,4}-[0-9]{2}$`)
+	// Such as CPU-TURIN.8V.32G. The capital letter at the end tells it from a type of AWS.
+	verdaType    = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[0-9]+[A-Z])+$`)
+	verdaDisk    = regexp.MustCompile(`^NVMe$`)
+	verdaName    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	bucketRegion = regexp.MustCompile(`^[a-z0-9-]+$`)
+	bucketPath   = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 )
 
 type checker struct{ errs []error }

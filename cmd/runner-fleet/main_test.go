@@ -162,7 +162,7 @@ func TestServeVerda(t *testing.T) {
 		MinBalance: new(5.0), GuardWithin: new(config.Duration(time.Hour)), SpotMinCommitment: true,
 	}
 	for name, p := range c.Profiles {
-		p.VMs = []config.Tier{{{Type: "CPU.4V.16G", Zone: "FIN-01", Spot: true, DiskType: "NVMe"}}}
+		p.VMs = []config.Tier{{{Type: "CPU-TURIN.4V.16G", Zone: "FIN-01", Spot: true, DiskType: "NVMe"}}}
 		c.Profiles[name] = p
 	}
 	synctest.Test(t, func(t *testing.T) {
@@ -193,7 +193,7 @@ func TestServeVerda(t *testing.T) {
 			t.Fatalf("%d VMs, want 1; %v", len(w.Verda.All()), w.Verda.Faults)
 		}
 		m := w.Verda.All()[0]
-		if m.Type != "CPU.4V.16G" || m.Zone != "FIN-01" || !m.Spot || !strings.HasPrefix(m.Name, "example-") || m.Body["spot_min_commitment"] != true ||
+		if m.Type != "CPU-TURIN.4V.16G" || m.Zone != "FIN-01" || !m.Spot || !strings.HasPrefix(m.Name, "example-") || m.Body["spot_min_commitment"] != true ||
 			m.Body["os_volume"].(map[string]any)["size"] != 60.0 {
 			t.Errorf("a wrong VM: %+v", m)
 		}
