@@ -73,6 +73,7 @@ func (c *Controller) addCosts(f *status.Fleet) {
 	}
 	var jobs []status.Work
 	seen := map[string]bool{}
+	used := map[string]float64{} // by VM
 	// take returns what a job cost.
 	take := func(runner, repository, profile string, from, until time.Time) float64 {
 		vm := vmOf(runner)
@@ -87,7 +88,9 @@ func (c *Controller) addCosts(f *status.Fleet) {
 		seen[runner] = true
 		i := slices.IndexFunc(c.queues, func(q *queue) bool { return q.repo.Name == repository && q.profile == profile })
 		jobs = append(jobs, status.Work{VM: vm, Queue: i, From: from, Until: until})
-		return until.Sub(from).Hours() * p.PerSlot()
+		usd := until.Sub(from).Hours() * p.PerSlot()
+		used[vm] += usd
+		return usd
 	}
 	for i := range f.Ended {
 		if j := &f.Ended[i]; j.Ran > 0 {
@@ -97,6 +100,15 @@ func (c *Controller) addCosts(f *status.Fleet) {
 	for i := range f.Current {
 		if j := &f.Current[i]; j.Runner != "" && !j.Started.IsZero() {
 			j.Cost = take(j.Runner, j.Repository, j.Profile, j.Started, now)
+		}
+	}
+	for i := range f.VMs {
+		v := &f.VMs[i]
+		v.Cost = now.Sub(v.Created).Hours() * v.PriceNow
+		// Without all of its jobs too much would look unused.
+		if v.Cost > 0 && !v.Created.Before(f.EndedFrom) && now.Sub(v.Created) < status.Remembered {
+			unused := max(0, v.Cost-used[v.Name])
+			v.Unused = &unused
 		}
 	}
 	var queues map[int]float64
