@@ -5,6 +5,7 @@
   --ink: light-dark(#191919, #efefef);
   --quiet: light-dark(#666666, #9c9c9c);
   --line: light-dark(#e7e7e7, #303030);
+  --under: light-dark(#257de01a, #338ced2b);
   --track: light-dark(#cce3fd, #0e3d7e);
   --fill: light-dark(#257de0, #338ced);
   --second: light-dark(#f47230, #e76624);
@@ -18,7 +19,7 @@
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header, main { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 20px; padding-top: 20px; }
-.full > header, .full > main { max-width: 1880px; padding-right: 20px; padding-left: 20px; }
+.full > header, .full > main { max-width: none; padding-right: 20px; padding-left: 20px; }
 header p { margin: 0; }
 h1 { margin: 0; font-size: 24px; }
 h2 { margin: 0 0 8px; font-size: 16px; }
@@ -36,14 +37,14 @@ a { color: var(--fill); }
 .refresh { align-self: center; width: 104px; height: 32px; margin-left: auto; } /* it keeps its place while its content is in the bar, so nothing moves */
 .refresh[hidden] { display: none; }
 .refresh > div { display: flex; }
-.scrolled .refresh > div { position: fixed; z-index: 3; top: 5px; right: max(20px, calc(50% - 920px)); }
+.scrolled .refresh > div { position: fixed; z-index: 3; top: 5px; right: 20px; }
 .refresh > div > * { min-height: 32px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 8px 0 0 8px; background: var(--card); color: var(--ink); font-size: 13px; cursor: pointer; }
 .refresh button { width: 34px; }
 .refresh select { width: 71px; margin-left: -1px; border-radius: 0 8px 8px 0; }
 .off .age { color: var(--bad); } /* nobody should take it for new */
 .pinned { display: none; position: fixed; top: 0; right: 0; left: 0; z-index: 2; border-bottom: 1px solid var(--line); background: var(--card); box-shadow: 0 2px 10px rgb(0 0 0 / .12); font-size: 14px; font-variant-numeric: tabular-nums; }
 .scrolled .pinned { display: block; }
-.pinned > div { display: flex; align-items: center; gap: 26px; max-width: 1880px; height: 42px; margin: 0 auto; padding: 0 140px 0 20px; overflow: hidden; white-space: nowrap; }
+.pinned > div { display: flex; align-items: center; gap: 26px; height: 42px; padding: 0 140px 0 20px; overflow: hidden; white-space: nowrap; }
 .pinned a:not(.alarm) { color: inherit; text-decoration: none; }
 .pinned a:not(.alarm):hover { color: var(--fill); }
 .pinned a > span { margin-right: 6px; color: var(--quiet); font-size: 13px; }
@@ -87,9 +88,14 @@ meter::-moz-meter-bar { border-radius: 3px; background: var(--fill); }
 .picture { width: 16px; height: 16px; object-fit: contain; vertical-align: -3px; }
 .where { min-width: 76px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.wide { overflow-x: auto; }
+.wide { margin: 0 -8px; padding: 0 8px; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 16px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+@media (hover: hover) { /* the script sets "under" when it has replaced the row below the pointer */
+  tbody tr:is(:hover, .under) > td { background: var(--under); }
+  tbody tr:is(:hover, .under) > td:first-child { box-shadow: -8px 0 var(--under); }
+  tbody tr:is(:hover, .under) > td:last-child { box-shadow: 8px 0 var(--under); }
+}
 th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .n { text-align: right; }
 .log td { padding: 4px 24px 4px 0; font-size: 13px; }
@@ -109,8 +115,8 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 #why[open] summary { color: var(--quiet); }
 #why ul { scroll-margin-top: 100px; max-height: 200px; margin: 4px 0 0; overflow: auto; }
 .pair:has(> section > .title) > section > h2 { line-height: 33px; } /* as high as the one with a choice */
-.scroll { flex: 1; min-height: 0; margin: 0 -10px 8px 0; padding-right: 14px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--quiet) transparent; }
-.scroll .wide { overflow: visible; }
+.scroll { flex: 1; min-height: 0; margin: 0 -10px 8px -8px; padding: 0 14px 0 8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--quiet) transparent; }
+.scroll .wide { margin: 0; padding: 0; overflow: visible; }
 .asked { margin: 12px 0; }
 .scroll table { border-collapse: separate; border-spacing: 0; }
 .scroll th { position: sticky; z-index: 1; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }
@@ -161,24 +167,26 @@ time { font-variant-numeric: tabular-nums; }
 .jobs th:first-child { min-width: 100px; } /* so nothing moves when the times get longer */
 .jobs th.n { min-width: 72px; }
 .jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
+.jobs .profile > span { display: inline-block; min-width: 22px; } /* the names stand below each other, with a cloud or without */
 .jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 1100px) { /* beside another block: the list keeps all its columns in sight */
   .pair .jobs :is(th, td) { padding-right: 10px; }
   .pair .jobs .for { max-width: 90px; }
-  .pair .jobs .repository { max-width: 142px; overflow: hidden; text-overflow: ellipsis; }
+  .pair .jobs :is(.repository, .profile) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
   .pair .jobs th.n { min-width: 60px; }
   .pair .jobs .name { min-width: 100px; }
 }
-@media (min-width: 1100px) and (max-width: 2000px) { .pair .jobs small { display: none; } } /* pointing at the state says it, and the list of all jobs */
+@media (min-width: 1100px) and (max-width: 2000px) { .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
 @media (min-width: 1100px) and (max-width: 1800px) {
   .pair .jobs :is(th, td) { padding-right: 6px; }
   .pair .jobs :is(.for, .repository) { max-width: 78px; }
+  .pair .jobs .profile { max-width: 116px; }
   .pair .jobs th.n { min-width: 54px; }
   .pair .jobs .name { min-width: 80px; }
 }
 /* All cards have the same width, and their columns too. Profiles with one variant are side by side, so no half stays empty. With prices
    the tables have three more columns: the width is what all of them need, so none is out of sight. */
-.variants, .profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.variants, .profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 12px; }
 main:has(.priced) :is(.variants, .profiles) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 886px), 1fr)); }
 .profiles { row-gap: 0; }
 .profiles > div { display: flex; flex-direction: column; min-width: 0; }
@@ -202,6 +210,7 @@ dd { margin: 0; font-weight: 600; }
 dd small { font-weight: normal; }
 @media (min-width: 1100px) {
   .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pair.now { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } /* the list has many columns */
   .pair > section { height: 580px; }
   .news .scroll { height: 400px; }
   .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

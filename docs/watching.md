@@ -71,7 +71,9 @@ The column "For" says **what a job runs for**: the branch or tag of a push such 
 see the branch too. GitHub tells the number of a pull request only as long as it is open. The controller remembers it, and with a [database](statistics.md) the next one knows it too. Otherwise the list
 says only `PR`, with a link that searches for it by its branch.
 
-The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for what it runs, for the repository and for a part of the job's name, in capital letters or not.
+The column "Profile" says which profile a job belongs to, with the icon of the cloud where it runs or ran. A job outside the fleet has no profile, so the name of its place stands there.
+
+The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for what it runs, for the repository, for the profile if there are several, and for a part of the job's name, in capital letters or not.
 A job has to fit all of them, and the page says how many do. They are in the address (`/jobs?state=failed&name=test`), so a link keeps them. The page is new every 30 seconds, or as often as you choose.
 
 The table of repositories begins with the one that cost most in the fleet, or without prices in the order of the configuration. A click on the title of a column sorts by it, a second one turns

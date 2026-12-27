@@ -98,3 +98,45 @@ func TestFilterJobs(t *testing.T) {
 		_ = os.WriteFile(dir+"/jobs-filtered.html", []byte(page), 0o600)
 	}
 }
+
+// TestJobsOfProfiles has the widest list of jobs: with the profile of each, and with some that GitHub has only counted.
+func TestJobsOfProfiles(t *testing.T) {
+	f, _ := full()
+	f = elsewhere(f)
+	for _, name := range []string{"fleet-large", "fleet-release"} {
+		f.Profiles = append(f.Profiles, status.Profile{Name: name, Variants: make([]status.Variant, 1)})
+	}
+	for i := range f.Ended {
+		f.Ended[i].Profile, f.Ended[i].Trigger = f.Profiles[i%3].Name, status.Trigger{Event: "pull_request", Branch: "fix", PR: 1234}
+		if i%4 == 0 {
+			f.Ended[i].Repository, f.Ended[i].Ran, f.Ended[i].Waited = "example/shop-frontend-cloud", 83*time.Minute, 12*time.Minute+34*time.Second
+		}
+	}
+	for i := range f.Current {
+		f.Current[i].Profile = "fleet"
+		if !f.Current[i].Started.IsZero() {
+			f.Current[i].Cost = 0.0123 * float64(i%5+1)
+		}
+	}
+	f.Current = append([]status.Current{{Repository: "example/app", Profile: "fleet-large", Queued: now.Add(-3 * time.Second)}, {Repository: "example/app", Profile: "fleet-large"}}, f.Current...)
+	h := newServer(func() status.Fleet { return f })
+	_, page := get(t, h, "/")
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		_ = os.WriteFile(dir+"/jobs-profiles.html", []byte(page), 0o600)
+	}
+	for _, want := range []string{
+		`<th>Profile</th>`, `<small>Ubicloud</small></td>`, `<td title="Not known yet">–</td>`, `title="The VM was taken away. The job is repeated"`,
+		`name follows</span></td>
+    <td class="for"><span title=""></span></td>
+    <td class="repository" title="example/app">app</td><td class="profile" title="fleet-large"><span></span>fleet-large</td>
+    <td class="n">3s</td><td class="n">–</td>`,
+	} {
+		if !strings.Contains(untimed(page), want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	_, page = get(t, h, "/jobs?profile=fleet-large")
+	if !strings.Contains(page, `<option value="fleet-large" selected>fleet-large</option>`) || strings.Contains(page, `<td class="profile" title="fleet">`) || strings.Contains(page, "<small>Ubicloud</small>") || strings.Count(page, "</i> waiting</span>") != 2 {
+		t.Error("the list has other profiles than the chosen one")
+	}
+}
