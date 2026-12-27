@@ -56,6 +56,15 @@ func withCosts(f status.Fleet) status.Fleet {
 	for _, v := range lives {
 		vms = append(vms, *v)
 	}
+	f.VMs = append([]status.VM(nil), f.VMs...)
+	for i := range f.VMs {
+		v := &f.VMs[i]
+		v.Cost = 0.12 * f.Now.Sub(v.Created).Hours()
+		if i != 1 { // of this one not all jobs are known
+			unused := v.Cost * float64(10+i*7) / 100
+			v.Unused = &unused
+		}
+	}
 	var parts map[int]float64
 	f.Costs, parts = status.CostsOf(f.Now, time.Time{}, vms, jobs)
 	f.Queues = append([]status.Queue(nil), f.Queues...)
@@ -86,6 +95,7 @@ func TestCostsOnPage(t *testing.T) {
 	for _, want := range []string{
 		"<h2>Cost in 24 hours, estimated</h2>", fmt.Sprintf("<p>$%.2f <small>%.0f %% unused</small></p>", sum.USD, 100*sum.Unused()),
 		"Google Cloud</td>", "AWS</td>", `<tr class="sum"><td>All</td>`, "<h3>Cost, USD per hour</h3>", "of it for slots without a job: $",
+		"$0.38 so far<span class=\"quiet\">, 10 % unused</span>", "$0.33 so far<span class=\"quiet\"></span>", "Job estimate: $0.1012/h",
 		"Not the bill: VM time at the known prices",
 	} {
 		if !strings.Contains(page, want) {

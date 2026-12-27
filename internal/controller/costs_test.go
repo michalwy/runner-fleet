@@ -42,6 +42,12 @@ func TestCosts(t *testing.T) {
 		slots := float64(s.VMs[0].Slots)
 		near("price", s.VMs[0].PriceNow, 0.1, 1e-9)
 		near("the job so far", s.Current[0].Cost, 0.1/slots, 0.01/slots)
+		if v := s.VMs[0]; v.Unused == nil {
+			t.Error("the unused part of a VM is not known")
+		} else {
+			near("the VM so far", v.Cost, 0.1*s.Now.Sub(v.Created).Hours(), 1e-9)
+			near("its unused part", *v.Unused, v.Cost-s.Current[0].Cost, 1e-9)
+		}
 		s = look(180)
 		sum := s.Costs.Sum()
 		near("a VM", sum.USD, 0.1*s.VMHours, 1e-6)

@@ -99,6 +99,7 @@
     <article>
       <h3>{{.Name}} <span>{{if eq .State "broken"}}<span class="bad">▲ broken</span>{{else}}{{.State}}{{end}}{{if or .Busy (eq .State "ready")}}, {{.Busy}} of {{.Slots}}{{end}}</span></h3>
       <p class="quiet">{{template "cloud" .Cloud}} {{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{if gt (len $.Profiles) 1}}{{.Profile}}, {{end}}{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
+      {{if .Cost}}<p title="Estimated, since the VM was created: {{template "estimate"}}">{{money .Cost}} so far<span class="quiet">{{.Wasted}}</span></p>{{end}}
       {{with .Why}}<p class="quiet" title="{{$v.Choice}}">{{.}}</p>{{end}}
       <ul>
         {{- range .Runners}}
