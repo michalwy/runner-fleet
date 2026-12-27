@@ -193,7 +193,7 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 		}
 	}
 	figures := func(page string) string {
-		return page[strings.Index(page, `<section class="figures">`):strings.Index(page, "<h2>Repositories")]
+		return page[strings.Index(page, `<section class="figures" id="figures">`):strings.Index(page, "<h2>Repositories")]
 	}
 	if figures(all) != figures(without) {
 		t.Error("jobs elsewhere are in the figures of the fleet")
@@ -262,8 +262,19 @@ func TestFullPage(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if n := strings.Count(page, " data-exact "); n != 7+22+1 || !strings.Contains(page, `<td class="n"><time datetime="2026-12-01T11:59:45.000Z" data-exact title="since Tue 1 Dec, 11:59:45 UTC">15s</time></td><td class="n">–</td>`) {
-		t.Errorf("%d times of jobs count on, want those of the 7 that wait, the 22 that run and the oldest in the queue", n)
+	if n := strings.Count(page, " data-exact "); n != 7+22+2 || !strings.Contains(page, `<td class="n"><time datetime="2026-12-01T11:59:45.000Z" data-exact title="since Tue 1 Dec, 11:59:45 UTC">15s</time></td><td class="n">–</td>`) {
+		t.Errorf("%d times of jobs count on, want those of the 7 that wait, the 22 that run and twice the oldest in the queue", n)
+	}
+	pinned := page[strings.Index(page, `<aside class="pinned"`):strings.Index(page, "</aside>")]
+	for _, want := range []string{"<span>Queue</span><b>9</b> <small>oldest 2m15s</small>", "<span>Running</span><b>22</b>", "<span>VMs</span><b>8</b> <small>of 8</small>", `<b class="good">●</b>`} {
+		if !strings.Contains(untimed(pinned), want) {
+			t.Errorf("the bar lacks %q", want)
+		}
+	}
+	for _, link := range regexp.MustCompile(`href="#([^"]+)"`).FindAllStringSubmatch(pinned, -1) {
+		if !strings.Contains(page, `id="`+link[1]+`"`) {
+			t.Errorf("the bar leads to %q, which is not on the page", link[1])
+		}
 	}
 	if strings.Contains(page, "Warnings and errors before") || strings.Count(page, "<td>create VM") != 2 {
 		t.Error("the page has more of the log than the last lines")

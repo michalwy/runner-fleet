@@ -72,6 +72,14 @@
     }
   }
 
+  // The most important numbers stay in sight, but not twice.
+  function pin() {
+    const figures = document.getElementById("figures");
+    document.body.classList.toggle("scrolled", !!figures && figures.getBoundingClientRect().bottom < 0);
+  }
+  addEventListener("scroll", pin, { passive: true });
+  addEventListener("resize", pin);
+
   async function load() {
     clearTimeout(timer);
     const mine = ++turn;
@@ -163,6 +171,7 @@
       document.getElementById(id)?.scrollTo(left, top);
     }
     scrollTo(x, y);
+    pin();
     if (area && document.getElementById(area)) {
       const same = document.getElementById(area);
       if (field) {
@@ -236,6 +245,7 @@
     if (document.body.dataset.now) {
       compare();
       tick();
+      pin();
     }
   });
 })();

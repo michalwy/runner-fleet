@@ -44,6 +44,10 @@ The page is new every 5 seconds, and **nothing on it moves when something comes 
 one short line in the block of the jobs, with the most important reason for each profile. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
 does not answer, or the VM hours are used up.
 
+When the numbers at the top are out of sight, **a thin bar with the most important ones stays at the top of the window**: the queue with the time that the oldest job waits, the jobs that run, the VMs and the VM hours
+with their limits, and the cost. It lies over the page and moves nothing. The sign before the name is red as soon as something serious is in the first line of the page, and on a wide screen the bar says what. Each number
+leads to its block, and the name to the top. A narrow screen has only some of them.
+
 ## Jobs that wait or run
 
 They are at the top of the list of jobs, with the time that they have waited or run so far. When a job ends it moves down to the others.

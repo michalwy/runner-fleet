@@ -182,6 +182,11 @@ type overview struct {
 
 func (o overview) Waiting() int { n, _ := o.Jobs(); return n }
 
+// Wrong tells whether anything keeps the fleet from its work, apart from a controller that has just started.
+func (o overview) Wrong() bool {
+	return !o.Active && !o.Starting || o.HoursUsed() || slices.ContainsFunc(o.Clouds, func(c status.Cloud) bool { return c.Problem != "" })
+}
+
 // LongestSince is since when the job of the fleet waits that waits longest, or zero if none waits or GitHub has not named one yet.
 func (o overview) LongestSince() (since time.Time) {
 	for _, j := range o.Current {
