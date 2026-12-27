@@ -156,11 +156,12 @@ type Controller struct {
 	vms         map[string]*vm    // by name
 	spans       []*policy.Span
 	blocks      map[policy.CandidateID]*block
-	prices      map[cloud.Kind]price  // of Spot VMs
-	priceless   map[string]*priceless // why the prices of a cloud are not known or old, by cloud
-	paid        map[string]paid       // what each VM costs, by its name
-	spent       map[string]float64    // USD since the start, by cloud
-	accounted   time.Time             // up to when that is counted
+	prices      map[cloud.Kind]price                // of Spot VMs
+	past        map[cloud.Kind][]status.PriceChange // the prices of the last 30 days, the oldest first; a slice here never changes
+	priceless   map[string]*priceless               // why the prices of a cloud are not known or old, by cloud
+	paid        map[string]paid                     // what each VM costs, by its name
+	spent       map[string]float64                  // USD since the start, by cloud
+	accounted   time.Time                           // up to when that is counted
 	history     status.History
 	shares      []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs        status.Jobs
@@ -224,7 +225,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 	n := &Controller{
 		settings: s, clouds: clouds, log: log, reach: map[string]*reach{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
-		prices: map[cloud.Kind]price{}, priceless: map[string]*priceless{},
+		prices: map[cloud.Kind]price{}, past: map[cloud.Kind][]status.PriceChange{}, priceless: map[string]*priceless{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, taken: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
 		paid: map[string]paid{}, spent: map[string]float64{}, made: time.Now(),

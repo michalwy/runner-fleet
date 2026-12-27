@@ -38,6 +38,19 @@ type Price struct {
 	Since time.Time // when the cloud set it, zero if it does not say
 }
 
+// Historian is a Pricer that also knows what its Spot VMs cost before.
+type Historian interface {
+	// SpotHistory returns the changes of the prices since a time, and the price at that time, in any order. Those that it could not read are missing, and
+	// the error says why.
+	SpotHistory(ctx context.Context, kinds []Kind, since time.Time) (map[Kind][]Change, error)
+}
+
+// Change is a price that holds until the next one.
+type Change struct {
+	At  time.Time
+	USD float64
+}
+
 // Slow is a Provider whose VMs need longer than usual until their agents report.
 type Slow interface{ StartTime() time.Duration }
 

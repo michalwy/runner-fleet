@@ -27,6 +27,16 @@ func TestProfiles(t *testing.T) {
 	// Read a while ago, not for long, from the configuration, and just now.
 	candidates[0].PriceFrom, candidates[0].PriceSince = now.Add(-25*time.Minute-30*time.Second), now.Add(-30*time.Hour)
 	candidates[1].PriceFrom, candidates[2].PriceFrom = now.Add(-3*time.Hour-12*time.Minute-30*time.Second), time.Time{}
+	line := func(days int, usd ...float64) (l status.PriceLine) {
+		for i, v := range usd {
+			l.Changes = append(l.Changes, status.PriceChange{At: now.AddDate(0, 0, i*4-days), USD: v})
+		}
+		return l
+	}
+	f.Prices = map[status.Machine]status.PriceLine{
+		candidates[0].Machine: line(9, 0.12, 0.1111), candidates[2].Machine: line(31, 0.3, 0.2), candidates[3].Machine: line(33, 0.3697, 0.3797, 0.4544, 0.4644, 0.4344, 0.4244),
+	}
+	candidates[3].PriceExtra = 0.02
 	variant := func(name, by string, c []status.Candidate) status.Variant {
 		return status.Variant{Name: name, ChooseBy: by, Similar: 0.1, Sharing: sharing, SoftMaxVMs: 2, SoftMaxWait: 15 * time.Minute, Candidates: c}
 	}
@@ -52,7 +62,7 @@ func TestProfiles(t *testing.T) {
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/profiles.html", []byte(page), 0o600)
 	}
-	if n := strings.Count(page, `<table class="kinds counted priced">`); n != 3 {
+	if n := strings.Count(page, `<table class="kinds counted priced"`); n != 3 {
 		t.Errorf("%d tables with all columns", n)
 	}
 	for _, want := range []string{
@@ -61,8 +71,11 @@ func TestProfiles(t *testing.T) {
 		`<td class="n first">24</td><td class="n"><span class="bad">4</span></td><td class="n">20</td><td class="n">20.0 h</td><td class="n">223</td>`, // of the variant
 		`data-short>25m</time>`, `. The cloud has had it since `, `data-short>now</time>`,
 		`It could not be read again after that">▲ <time`, `data-short>3h</time>`,
-		`<td class="n">0.3333</td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`,
+		`<td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`,
 		`<tr class="gone"><td title="Not in the configuration any more">`,
+		`<td class="n">0.2222<span class="past quiet">–</span></td>`, `<td class="n">0.3333<span class="past quiet">–</span></td>`, // on demand, and of the configuration
+		`data-values="||||||||||||||||||||0.1200|0.1200|0.1200|0.1200|0.1111|0.1111|0.1111|0.1111|0.1111|0.1111"><path class="line first" d="M66.7 6.9H80V13.1H100"/></svg><small>−7 %</small>`,
+		`|0.4444|0.4444"><path`, `<small>&#43;11 %</small>`, ` data-steps="Mon 2 Nov|Tue 3 Nov|`, `|Tue 1 Dec" data-name="USD an hour">`,
 		"Both are counted since 1 Dec, 09:00 UTC.",
 	} {
 		if !strings.Contains(page, want) {

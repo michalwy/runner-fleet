@@ -161,9 +161,9 @@
   // The same for the small line in a row of a table. All of them have the same steps, so these are only once in the page. A line ends today, also if the
   // steps go on until the end of the month.
   function small(cell) {
-    const line = cell.querySelector("svg"), { left, width } = line.getBoundingClientRect();
+    const { steps, name } = cell.closest("table").dataset, line = cell.querySelector("svg"), { left, width } = line.getBoundingClientRect();
     const values = line.dataset.values.split("|"), n = Math.floor((pointer[0] - left) / width * values.length);
-    return values[n] && `${cell.closest("table").dataset.steps.split("|")[n]}\nRun time: ${values[n]}`;
+    return values[n] && `${steps.split("|")[n]}\n${name}: ${values[n]}`;
   }
 
   async function load() {

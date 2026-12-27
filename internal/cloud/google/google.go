@@ -54,8 +54,9 @@ type Google struct {
 }
 
 var (
-	_ cloud.Provider = (*Google)(nil)
-	_ cloud.Pricer   = (*Google)(nil)
+	_ cloud.Provider  = (*Google)(nil)
+	_ cloud.Pricer    = (*Google)(nil)
+	_ cloud.Historian = (*Google)(nil)
 )
 
 // New returns the provider. The base is https://compute.googleapis.com/compute/v1, except in tests.

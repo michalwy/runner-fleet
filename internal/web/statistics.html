@@ -69,7 +69,7 @@
 {{else}}
 <section>
   <div class="title"><h2>By</h2><nav aria-label="Groups">{{range .Bys}}<a href="{{.Link}}"{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav></div>
-  <div class="wide"><table class="list" data-steps="{{.StepNames}}">
+  <div class="wide"><table class="list" data-steps="{{.StepNames}}" data-name="Run time">
     <thead><tr>{{range .Columns}}{{template "column" .}}{{end}}<th class="n">Run time</th></tr></thead>
     <tbody>
     {{range $g := .Groups}}<tr>

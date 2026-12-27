@@ -38,12 +38,17 @@ type Share struct {
 	VMs              float64
 }
 
+// PricesFor is how long the prices of Spot VMs are remembered.
+const PricesFor = 30 * 24 * time.Hour
+
 // Past is what somebody else remembers of the last 24 hours.
 type Past struct {
 	Points []Point
 	Shares []Share
 	Prices []VMPrice // of the VMs, also those that are gone
 	Jobs   []Job     // that ended
+	// Lines are the prices of Spot VMs in the last PricesFor.
+	Lines map[Machine][]PriceChange
 }
 
 // Start is a job that got a runner.

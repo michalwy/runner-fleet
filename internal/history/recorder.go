@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/status"
@@ -26,11 +27,12 @@ type Recorder struct {
 	Find    Finder
 	Unknown string
 
-	saved  map[string]status.Job // by runner
-	others map[int64]status.Job  // those saved that ran elsewhere
-	public map[string]bool       // the repositories whose earlier jobs are corrected
-	vms    map[string]VM         // that are not saved as they were last
-	gone   map[string]bool       // those saved that were taken or refused
+	saved  map[string]status.Job        // by runner
+	others map[int64]status.Job         // those saved that ran elsewhere
+	public map[string]bool              // the repositories whose earlier jobs are corrected
+	vms    map[string]VM                // that are not saved as they were last
+	gone   map[string]bool              // those saved that were taken or refused
+	prices map[status.Machine]time.Time // up to which change they are saved
 	fails  bool
 	forgot time.Time
 	found  bool // the places are in the store
@@ -40,6 +42,7 @@ type Recorder struct {
 // Run records until the context ends.
 func (r *Recorder) Run(ctx context.Context) {
 	r.saved, r.others, r.public, r.vms, r.gone = map[string]status.Job{}, map[int64]status.Job{}, map[string]bool{}, map[string]VM{}, map[string]bool{}
+	r.prices = map[status.Machine]time.Time{}
 	tick := time.NewTicker(saveEvery)
 	defer tick.Stop()
 	for {
@@ -96,6 +99,7 @@ func (r *Recorder) record(ctx context.Context) {
 		vms = append(vms, v)
 	}
 	taken, refused := r.goneOf(f)
+	prices := r.newPrices(f)
 	err := r.migrate(ctx)
 	ctx, cancel := context.WithTimeout(ctx, saveTime)
 	defer cancel()
@@ -103,6 +107,9 @@ func (r *Recorder) record(ctx context.Context) {
 		err = r.Store.Save(ctx, jobs, vms)
 		if err == nil {
 			err = r.Store.SaveGone(ctx, taken, refused)
+		}
+		if err == nil {
+			err = r.Store.SavePrices(ctx, prices)
 		}
 		if err == nil {
 			err = r.Store.SaveElsewhere(ctx, elsewhere, read, public)
@@ -128,6 +135,9 @@ func (r *Recorder) record(ctx context.Context) {
 		}
 		for name := range public {
 			r.public[name] = true
+		}
+		for m, line := range prices {
+			r.prices[m] = line[len(line)-1].At
 		}
 		clear(r.vms)
 		if f.Now.Sub(r.forgot) >= forgetEvery {
@@ -169,6 +179,17 @@ func (r *Recorder) goneOf(f status.Fleet) (taken map[string]time.Time, refused [
 	}
 	r.gone = known
 	return taken, refused
+}
+
+// newPrices returns the changes of prices that are not saved. A cloud that tells its earlier prices needs no store for them.
+func (r *Recorder) newPrices(f status.Fleet) map[status.Machine][]status.PriceChange {
+	all := map[status.Machine][]status.PriceChange{}
+	for m, line := range f.Prices {
+		if last := line.Changes[len(line.Changes)-1]; line.Own && last.At.After(r.prices[m]) {
+			all[m] = slices.DeleteFunc(slices.Clone(line.Changes), func(c status.PriceChange) bool { return !c.At.After(r.prices[m]) })
+		}
+	}
+	return all
 }
 
 // elsewhere returns the jobs outside the fleet that are not saved as they are.

@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -193,5 +194,60 @@ func TestResting(t *testing.T) {
 		}
 		f.succeeded(f.check(4, time.Hour))
 		look("when all is over", map[string]int{"aws": 1, "google": 2, "google, ordinary": 3})
+	})
+}
+
+// TestPastPrices: two clouds tell what their VMs cost before, and for the third one the controller remembers it.
+func TestPastPrices(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFleet(t, nil)
+		f.byCost()
+		f.useVerda()
+		own := f.settings.Profiles["fleet"][""].Candidates
+		for i := range own {
+			own[i].JobTime = 1
+		}
+		var here atomic.Int64 // thousandths of a USD, at Verda
+		here.Store(90)
+		f.world.Google.Prices = func(string, string) float64 { return 0.2 }
+		f.world.AWS.Prices = func(string, string) float64 { return 0.1 }
+		f.world.Verda.Prices = func(string) float64 { return float64(here.Load()) / 1000 }
+		check := func(want map[string]string) {
+			t.Helper()
+			got := map[string]string{}
+			for m, line := range f.status().Prices {
+				text := ""
+				for _, c := range line.Changes {
+					text += fmt.Sprintf("%.3f %.0fh, ", c.USD, time.Since(c.At).Hours())
+				}
+				if line.Own != (m.Cloud == "verda") || !m.Spot || got[m.Cloud] != "" && got[m.Cloud] != text {
+					t.Errorf("%v: %+v", m, line)
+				}
+				got[m.Cloud] = text
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("%v\nwant %v", got, want)
+			}
+		}
+		stop := f.start()
+		time.Sleep(time.Minute)
+		const google, aws = "0.001 72h, 9.500 48h, 0.200 12h, ", "0.300 1440h, 0.200 240h, 0.100 1h, "
+		check(map[string]string{"google": google, "aws": aws, "verda": "0.090 0h, "})
+		time.Sleep(5 * time.Hour)
+		here.Store(80)
+		time.Sleep(5 * time.Hour)
+		check(map[string]string{"google": "0.001 82h, 9.500 58h, 0.200 22h, ", "aws": "0.300 1450h, 0.200 250h, 0.100 11h, ", "verda": "0.090 10h, 0.080 4h, "})
+		_ = stop()
+
+		f.start()
+		time.Sleep(time.Minute)
+		verda := status.Machine{Cloud: "verda", Type: own[0].Type, Zone: own[0].Zone, Spot: true}
+		gone := verda
+		gone.Type = "gone"
+		line := func() []status.PriceChange {
+			return []status.PriceChange{{At: time.Now().Add(-1000 * time.Hour), USD: 0.06}, {At: time.Now().Add(-900 * time.Hour), USD: 0.07}, {At: time.Now().Add(-30 * time.Hour), USD: 0.08}}
+		}
+		f.last.Remember(status.Past{Lines: map[status.Machine][]status.PriceChange{verda: line(), gone: line()}})
+		check(map[string]string{"google": google, "aws": aws, "verda": "0.070 900h, 0.080 30h, "})
 	})
 }

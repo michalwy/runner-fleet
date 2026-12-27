@@ -63,10 +63,26 @@ type Fleet struct {
 	// Elsewhere are the jobs of the same repositories outside the fleet, or nil if nobody looks. Nothing else here counts them.
 	Elsewhere *Elsewhere `json:"elsewhere,omitempty"`
 
+	// Prices are those of Spot VMs in the last 30 days, without what the configuration adds.
+	Prices map[Machine]PriceLine `json:"-"`
+
 	// Taken says when the cloud took VMs back in the last 24 hours, and Refused are those that it had no capacity for. A new controller does not
 	// know the latter of the one before.
 	Taken   map[string]time.Time `json:"-"`
 	Refused []Refused            `json:"-"`
+}
+
+// PriceLine is what a kind of Spot VM cost, the oldest first. The first price may be from before the time that somebody asks for.
+type PriceLine struct {
+	Changes []PriceChange
+	// Own means that the cloud does not tell its earlier prices, so nobody else remembers them.
+	Own bool
+}
+
+// PriceChange is a price in USD for each hour. It holds until the next one.
+type PriceChange struct {
+	At  time.Time
+	USD float64
 }
 
 // Refused is a VM that was wanted, but the cloud had no capacity for it.
@@ -328,6 +344,7 @@ type Candidate struct {
 	Price      float64   `json:"price_usd_per_hour,omitempty"`
 	PriceFrom  time.Time `json:"price_read,omitzero"`  // from the cloud; zero: it is from the configuration
 	PriceSince time.Time `json:"price_since,omitzero"` // when the cloud set it, if it says so
+	PriceExtra float64   `json:"-"`                    // the part of it that the configuration adds
 	JobTime    float64   `json:"job_time,omitempty"`   // how long a job takes, compared with the other candidates
 	// Cost is that of a job which takes an hour at a job time of 1, in USD. 0: not known.
 	Cost float64 `json:"job_cost_usd,omitempty"`

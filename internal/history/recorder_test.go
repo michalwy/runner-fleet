@@ -3,6 +3,7 @@ package history_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type memory struct {
 	before   time.Time
 
 	gone      []string
+	prices    []string
 	elsewhere []status.Job
 	read      map[string]time.Time
 }
@@ -65,6 +67,17 @@ func (m *memory) SaveGone(_ context.Context, taken map[string]time.Time, refused
 	}
 	for _, v := range refused {
 		m.gone = append(m.gone, v.VM)
+	}
+	return nil
+}
+
+func (m *memory) SavePrices(_ context.Context, lines map[status.Machine][]status.PriceChange) error {
+	m.Lock()
+	defer m.Unlock()
+	for k, line := range lines {
+		for _, c := range line {
+			m.prices = append(m.prices, fmt.Sprintf("%s %g", k.Cloud, c.USD))
+		}
 	}
 	return nil
 }
@@ -141,6 +154,15 @@ func TestRecorder(t *testing.T) {
 		pass(time.Hour)
 		if strings.Join(store.gone, " ") != "short none" || len(store.vms) != 1 {
 			t.Errorf("what became of a VM is saved once, and none that perhaps never exists: %+v", store)
+		}
+		slow, told := status.Machine{Cloud: "verda"}, status.Machine{Cloud: "aws"}
+		line := []status.PriceChange{{At: time.Now(), USD: 0.1}}
+		f.Prices = map[status.Machine]status.PriceLine{slow: {Changes: line, Own: true}, told: {Changes: line}}
+		pass(time.Hour)
+		f.Prices = map[status.Machine]status.PriceLine{slow: {Changes: append(line, status.PriceChange{At: time.Now(), USD: 0.2}), Own: true}}
+		pass(time.Hour)
+		if got := strings.Join(store.prices, ", "); got != "verda 0.1, verda 0.2" {
+			t.Errorf("each price is saved once, and none that the cloud tells again: %s", got)
 		}
 		f.Active, f.Ended = false, append(f.Ended, status.Job{Runner: "c"})
 		pass(time.Hour)

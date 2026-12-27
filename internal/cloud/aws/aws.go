@@ -91,8 +91,9 @@ type known struct {
 }
 
 var (
-	_ cloud.Provider = (*AWS)(nil)
-	_ cloud.Pricer   = (*AWS)(nil)
+	_ cloud.Provider  = (*AWS)(nil)
+	_ cloud.Pricer    = (*AWS)(nil)
+	_ cloud.Historian = (*AWS)(nil)
 )
 
 // New returns the provider. The endpoints are nil except in tests.

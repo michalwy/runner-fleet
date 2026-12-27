@@ -65,10 +65,11 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 | `refused` | VM that was wanted, but the cloud had no capacity: profile, variant, cloud, machine, zone and when |
 | `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
+| `spot_prices` | Change of the price of a kind of Spot VM, only at clouds that do not tell their [earlier prices](cost.md#earlier-prices): cloud, machine, zone, when it was read first, and the price without `extra_price` |
 
 Both tables of jobs have what the job ran for too: GitHub's name of the event, the branch or tag, and the number of the pull request.
 
-Nothing else is kept: no logs of jobs and no names of people. After `keep_days` the rows are deleted. You can ask the tables yourself, for example with
+Nothing else is kept: no logs of jobs and no names of people. After `keep_days` the rows are deleted, except the last price of each kind of VM. You can ask the tables yourself, for example with
 Grafana, but a later version may add columns.
 
 Which VMs were taken back and which were refused is known since the first start of a version that saves it. The table `history_steps` has the time, as step 5.

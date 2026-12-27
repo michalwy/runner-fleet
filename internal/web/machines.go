@@ -124,6 +124,7 @@ type variantRows struct {
 type kindRow struct {
 	status.Candidate
 	status.Sharing
+	Past pricePast // nil: no chart
 	Use  history.VMs
 	Gone bool // it is not in the configuration any more
 }
@@ -156,6 +157,9 @@ func (o overview) ProfileTables() (all []profileTable) {
 			}
 			for _, c := range v.Candidates {
 				row := kindRow{Candidate: c, Sharing: v.Of(c)}
+				if v.ChooseBy != "" {
+					row.Past = o.pastOf(c)
+				}
 				if i := slices.IndexFunc(rest, func(u history.VMs) bool { return u.Machine == c.Machine }); i >= 0 {
 					row.Use = rest[i]
 					rest = slices.Delete(rest, i, i+1)
