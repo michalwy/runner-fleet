@@ -173,7 +173,9 @@
   {{range .Ignored}}<p class="bad">▲ What was saved for <code>{{.Name}}</code> does not count: {{.Problem}}</p>{{end}}
   {{range .PriceProblems}}<p class="bad">▲ Not all prices of {{.Cloud}} can be read for {{$.Ago .Since}}: {{.Reason}}. Older ones or the configuration count.</p>{{end}}
   {{template "facts" .Shared}}
+  <div class="profiles">
   {{range $p := .Profiles}}
+  <div{{if gt (len .Variants) 1}} class="several"{{end}}>
   <h3>{{.Name}}</h3>
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
   {{template "facts" $.Facts .}}
@@ -185,7 +187,9 @@
     </article>
   {{end}}{{end}}
   </div>
+  </div>
   {{end}}
+  </div>
   {{with .NoVariant}}<p class="quiet">{{hours .}} more VM hours in 24 hours are in no variant above. These VMs were gone before the controller started, and nobody knows of which variant they were.</p>{{end}}
 </section>
 </main>
@@ -262,12 +266,12 @@
   <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
 </dl>
 <div class="wide"><table class="candidates{{if .ChooseBy}} priced{{end}}">
-  <thead><tr><th title="{{if .ChooseBy}}By {{.ChooseBy}}, as the prices are now{{else}}The first that has room is taken{{end}}. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th class="machine">Machine</th><th class="kind">Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n memory">Memory per job</th>{{end}}
+  <thead><tr><th title="{{if .ChooseBy}}By {{.ChooseBy}}, as the prices are now{{else}}The first that has room is taken{{end}}. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th class="machine">Machine</th><th class="kind">Kind</th>{{if .Mixed}}<th class="n" title="Jobs per VM">Jobs</th><th class="n memory" title="Memory per job">Memory</th><th class="n memory" title="How much of the memory is for Docker's data">Docker</th>{{end}}
     {{- if .ChooseBy}}<th class="n price" title="USD for each hour of the VM">Price</th><th class="n" title="How long a job takes, compared with the others">Job time</th><th class="n" title="Price x job time / jobs per VM, in USD: what a job costs that takes an hour at a job time of 1">Job cost</th>{{end}}<th>Zone</th></tr></thead>
   <tbody>
   {{range .Candidates}}
   <tr><td>{{if .TooDear}}<span class="quiet">not used</span>{{else}}{{.Tier}}{{end}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
-    {{- if $.Mixed}}{{with $.Of .}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}{{with .DockerMemory}} <small>{{size .}} Docker</small>{{end}}</td>{{end}}{{end}}
+    {{- if $.Mixed}}{{with $.Of .}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}</td><td class="n">{{with .DockerMemory}}{{size .}}{{else}}–{{end}}</td>{{end}}{{end}}
     {{- if $.ChooseBy}}<td class="n">{{if .Price}}{{usd .Price}}{{else}}<span class="quiet">not known</span>{{end}}</td>
     <td class="n">{{.JobTime}}</td><td class="n">{{if .Cost}}{{usd .Cost}}{{end}}</td>{{end}}
     <td>{{.Zone}}{{if and $.ChooseBy .Price .PriceFrom.IsZero}} <span class="quiet">configured price</span>{{end}}{{if .TooDear}} <span class="quiet">above max_price</span>{{end}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{stamp .AloneUntil $.Now}} more</span>{{end}}</td></tr>
