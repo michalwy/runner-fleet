@@ -1,0 +1,70 @@
+package web_test
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
+)
+
+// What comes and goes must not move the rest of the page: every state has the same blocks, and says what is wrong within them or in the header.
+func TestSteadyPage(t *testing.T) {
+	f, log := full()
+	f.Clouds = []status.Cloud{{Name: "aws", Answered: now}, {Name: "google", Answered: now}}
+	calm := f
+	calm.Current, calm.EndedProblem = nil, ""
+	calm.Queues = append([]status.Queue(nil), f.Queues...)
+	for i := range calm.Queues {
+		calm.Queues[i].Waiting, calm.Queues[i].Held, calm.Queues[i].Running = 0, 0, 0
+	}
+	calm.VMs, calm.VMHours = nil, 12.3
+	silent := withCosts(f)
+	silent.Clouds = []status.Cloud{{Name: "aws", MaxVMs: 1, Since: now.Add(-3 * time.Minute), Problem: "no token", Effect: "Its VMs are not known, so 1 is counted for max_vms."}, {Name: "google", Answered: now}}
+	silent.Costs.Clouds[1].Unpriced = 3
+	silent.VMHours, silent.AssumedHours, silent.HoursProblem = 31.4, 9, "Google does not say what was before yesterday."
+	silent.EndedFrom, silent.EndedProblem = now.Add(-time.Hour), "GitHub is being asked for the earlier ones"
+	started := calm
+	started.Ended, started.Starts, started.History, started.Active = nil, nil, nil, false
+	started.EndedFrom, started.EndedProblem = now, "GitHub is being asked for the earlier ones"
+	started.Queues = append([]status.Queue(nil), calm.Queues...)
+	for i := range started.Queues {
+		started.Queues[i].Listening, started.Queues[i].Day = false, status.Count{}
+	}
+
+	block := regexp.MustCompile(`<section[^>]*>|<h2>[^<0-9]*`)
+	var want string
+	for _, one := range []struct {
+		name  string
+		fleet status.Fleet
+		says  []string
+	}{
+		{"calm", calm, []string{`<p class="quiet why">No job waits.</p>`}},
+		{"waits", f, []string{`<details id="why"><summary title="fleet: jobs waiting: 9, free slots: 0`, "<li>There are 8 VMs, and max_vms is 8.</li>"}},
+		{"silent", silent, []string{
+			`<a class="alarm" href="#reasons" title="Its VMs are not known, so 1 is counted for max_vms. The reason: no token">▲ No answer from aws for 3m00s</a>`,
+			"<li>aws does not answer: no token.", "▲ No new VMs: the VM hours are used up</a>", `title="Incomplete, +9.0 assumed. Google`,
+		}},
+		{"started", started, []string{"▲ Decides nothing now", "▲ no session</span>", "▲ Complete only since", "Jobs that ended, per hour"}},
+	} {
+		h := web.New(func() status.Fleet { return one.fleet }, log, "test")
+		_, page := get(t, h, "/")
+		if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+			_ = os.WriteFile(dir+"/steady-"+one.name+".html", []byte(page), 0o600)
+		}
+		for _, text := range one.says {
+			if !strings.Contains(untimed(page), text) {
+				t.Errorf("%s: the page lacks %q", one.name, text)
+			}
+		}
+		got := strings.Join(block.FindAllString(page, -1), "\n")
+		if want == "" {
+			want = got
+		} else if got != want {
+			t.Errorf("%s: other blocks than when all is calm:\n%s\nwant\n%s", one.name, got, want)
+		}
+	}
+}

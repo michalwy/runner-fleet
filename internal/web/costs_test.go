@@ -3,6 +3,7 @@ package web_test
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ func TestCostsOnPage(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "NaN") || strings.Contains(page, "ZgotmplZ") || strings.Contains(page, "▲ incomplete") || strings.Count(page, "<figure>") != 6 {
+	if strings.Contains(page, "NaN") || strings.Contains(page, "ZgotmplZ") || strings.Contains(page, "Incomplete") || strings.Count(page, "<figure>") != 6 {
 		t.Error("a wrong number, a gap or a missing chart")
 	}
 	if !strings.Contains(history, "Unused part of it") || strings.Contains(history, "NaN") {
@@ -112,12 +113,14 @@ func TestCostsOnPage(t *testing.T) {
 	// What is not known is named.
 	f.Costs.Clouds[1].Unpriced = 3.21
 	f.EndedFrom, f.EndedProblem = now.Add(-time.Hour), "GitHub is being asked for the earlier ones"
-	if _, page := get(t, h, "/"); !strings.Contains(page, "Without 3.2 VM hours whose price is not known. Not all jobs are known yet") || !strings.Contains(page, "▲ incomplete") {
+	if _, page := get(t, h, "/"); !strings.Contains(page, "Without 3.2 VM hours whose price is not known. Not all jobs are known yet") || !strings.Contains(page, `title="Incomplete. Without 3.2`) {
 		t.Error("the page does not say what is missing in the costs")
 	}
 
 	// Without any price the page is as it was.
 	f = plain
+	f.Profiles = slices.Clone(f.Profiles)
+	f.Profiles[0].Variants = f.Profiles[0].Variants[:1]
 	f.Costs, _ = status.CostsOf(now, time.Time{}, []status.Lifetime{{VMPrice: status.VMPrice{VM: "a", Slots: 1}, From: now.Add(-time.Hour), Until: now}}, nil)
 	for _, path := range []string{"/", "/jobs", "/history"} {
 		if _, page := get(t, h, path); strings.Contains(strings.ToLower(page), "estimated") || strings.Contains(page, ">Cost<") {

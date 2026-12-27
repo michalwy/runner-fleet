@@ -14,35 +14,30 @@
   {{if .HasPast}}<p class="pages"><a href="./" aria-current="page">Now</a><a href="statistics">Statistics</a></p>{{end}}
   {{if .Active}}<p class="good">● Working</p>{{else}}<p class="bad">▲ Decides nothing now</p>{{end}}
   <p class="quiet">Updated {{.Ago .Now}} ago, new every 10 seconds</p>
+  {{range .Clouds}}{{if .Problem}}<a class="alarm" href="#reasons" title="{{.Effect}} The reason: {{.Problem}}">▲ No answer from {{.Name}} for {{$.Ago .Since}}</a>{{end}}{{end}}
+  {{if .HoursUsed}}<a class="alarm" href="#reasons">▲ No new VMs: the VM hours are used up</a>{{end}}
 </header>
 {{template "clouds"}}
 <main>
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
 {{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.{{if .Priced}} The costs are those that the VMs would have.{{end}}</p>{{end}}
-{{range .Clouds}}{{if .Problem}}<p class="notice"><b class="bad">▲ No answer from {{.Name}} for {{$.Ago .Since}}.</b> {{.Effect}} The reason: {{.Problem}}</p>{{end}}{{end}}
 <section class="figures">
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
-  <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}{{with .SoftMaxVMs}}, soft limit {{.}}{{end}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
-  <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small></p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter>
-    {{with .HoursProblem}}<small class="bad" title="{{.}}">▲ incomplete, +{{hours $.AssumedHours}} assumed</small>{{end}}</div>
-  {{if .Priced}}{{with .Costs.Sum}}<div title="An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours, estimated</h2><p>{{money .USD}} <small>{{part .Unused}} unused</small></p>
-    {{with $.CostGap}}<small class="bad" title="{{.}}">▲ incomplete</small>{{end}}</div>{{end}}{{end}}
+  <div><h2>VMs{{with .SoftMaxVMs}}, soft limit {{.}}{{end}}</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
+  <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small>{{with .HoursProblem}} <small class="bad" title="Incomplete, +{{hours $.AssumedHours}} assumed. {{.}}">▲</small>{{end}}</p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
+  {{if .Priced}}{{with .Costs.Sum}}<div class="one" title="An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours, estimated</h2><p>{{money .USD}}{{with $.CostGap}} <small class="bad" title="Incomplete. {{.}}">▲</small>{{end}}{{if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}{{end}}
   {{range .Profiles}}{{if .Default}}
   <div><h2>Active for {{.Name}}</h2><p>{{.Active}} <small>{{if not .Until.IsZero}}for {{$.Ago .Until}} more {{end}}{{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</small></p></div>
   {{end}}{{end}}
 </section>
 
-{{with .Obstacles}}
 <section>
-  <h2>What keeps jobs waiting</h2>
-  <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
-</section>
-{{end}}
-<section>
-  <h2>Repositories</h2>
+  <div class="title"><h2>Repositories</h2>
+    {{- if or .Day.Lost .EndedGap}}<p class="quiet note">{{with .EndedGap}}<span class="bad" title="{{.}}">▲ {{.}}</span> {{end}}
+      {{- with .Day.Lost}}Lost: the VM was taken away. GitHub calls the job failed. {{$.Day.Repeated}} of {{.}} repeated.{{end}}</p>{{end}}</div>
   <div class="wide"><table class="repositories">
     <thead>
       <tr><td></td><th colspan="2" scope="colgroup"><span>Now</span></th><th colspan="{{if .Day.Others}}5{{else}}4{{end}}" scope="colgroup"><span>Ended in 24 hours</span></th><th colspan="{{if .Priced}}3{{else}}2{{end}}" scope="colgroup"><span>On average</span></th>{{if .Priced}}<th colspan="1" scope="colgroup"><span>In 24 hours</span></th>{{end}}</tr>
@@ -52,7 +47,7 @@
     {{range .Queues}}
     <tr>
       <td title="{{.Repository}}">{{$.Short .Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
-        {{- if .Paused}}<br><span class="bad">▲ paused, it is public</span>{{else if not .Listening}}<br><span class="bad">▲ no session with GitHub</span>{{end}}</td>
+        {{- if .Paused}} <span class="bad" title="It is public, so nothing starts for it">▲ paused</span>{{else if not .Listening}} <span class="bad" title="There is no session with GitHub">▲ no session</span>{{end}}</td>
       <td class="n now-n">{{template "count" .AllWaiting}}</td><td class="n now-n">{{template "count" .Running}}</td>
       <td class="n">{{template "count" (.Day.Of "succeeded")}}</td><td class="n">{{template "count" (.Day.Of "failed")}}</td><td class="n">{{template "count" (.Day.Of "canceled")}}</td>{{if $.Day.Others}}<td class="n">{{template "count" .Day.Others}}</td>{{end}}
       <td class="n">{{if .Day.Lost}}<span class="bad">{{.Day.Lost}}</span>{{else}}{{template "count" 0}}{{end}}</td>
@@ -61,29 +56,31 @@
     {{end}}
     </tbody>
   </table></div>
-  {{if or .Day.Lost .EndedGap}}<p class="quiet">{{with .Day.Lost}}Lost: the VM was taken away. GitHub calls the job failed. {{$.Day.Repeated}} of {{.}} repeated.{{end}}
-    {{with .EndedGap}}<span class="bad">▲ {{.}}</span>{{end}}</p>{{end}}
 </section>
 
 {{if .Priced}}
 <section>
-  <h2>Estimated cost in 24 hours</h2>
+  <div class="title"><h2>Estimated cost in 24 hours</h2>
+    <p class="quiet note">{{with .CostGap}}<span class="bad" title="{{.}}">▲ {{.}}</span> {{end}}Not the bill: {{template "estimate"}}</p></div>
   <div class="wide"><table class="costs">
     <thead><tr><th>Cloud</th><th class="n">VM hours</th><th class="n">Cost</th><th class="n" title="The slots that had a job">Jobs</th><th class="n" title="Of VMs that had a job in another slot">Empty slots</th><th class="n" title="While they started, waited for a job or were deleted">VMs without a job</th><th class="n" title="Empty slots and VMs without a job">Unused</th></tr></thead>
     <tbody>
-    {{range .Costs.Clouds}}<tr><td>{{with .Cloud}}{{template "cloud" .}} {{if eq . "google"}}Google Cloud{{else if eq . "aws"}}AWS{{end}}{{else}}not known{{end}}</td>{{template "cost" .}}</tr>
+    {{range .CloudCosts}}<tr><td>{{with .Cloud}}{{template "cloud" .}} {{if eq . "google"}}Google Cloud{{else if eq . "aws"}}AWS{{end}}{{else}}not known{{end}}</td>{{template "cost" .}}</tr>
     {{end}}
-    {{- if gt (len .Costs.Clouds) 1}}<tr class="sum"><td>All</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
+    {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>All</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
     </tbody>
   </table></div>
-  <p class="quiet">Not the bill: {{template "estimate"}}{{with .CostGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
 </section>
 {{end}}
-{{if .Ended}}<section>{{template "chart" .EndedChart}}</section>{{end}}
+<section>{{template "chart" .EndedChart}}</section>
 
 <div class="pair">
 <section>
   <h2>Jobs</h2>
+  {{with .Obstacles}}<details id="why"><summary title="{{range .}}{{.}}
+{{end}}">{{range .}}{{.}} {{end}}</summary>
+    <ul id="reasons">{{range .}}<li>{{.}}</li>{{end}}</ul></details>
+  {{else}}<p class="quiet why">No job waits.</p>{{end}}
   {{if or .Ended .Current}}
   {{with .LastJobs}}<div class="scroll" id="jobs" tabindex="0" role="region" aria-label="Jobs">{{template "jobs" .}}</div>
   <p class="quiet">{{with .More}}Not in the list: {{.}}. {{end}}<a href="jobs{{.Period.Query}}">All jobs</a></p>{{end}}
@@ -125,7 +122,6 @@
 </section>
 </div>
 
-{{if .History}}
 <section>
   <div class="title"><h2>Last {{.Period.Long}}</h2>{{template "periods" .Period}}</div>
   <div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div>
@@ -134,15 +130,16 @@
     {{if not .Begins.IsZero}}It goes back to {{day .Begins}}.{{end}}
     <a href="history{{.Period.Query}}">All numbers</a></p>
 </section>
-{{end}}
 
-<section>
+<section class="news">
   <h2>Last decisions and news</h2>
+  <div class="scroll" id="news" tabindex="0" role="region" aria-label="Last decisions and news">
   {{template "log" .Log}}
   {{with .Trouble}}
   <h3>Warnings and errors before that</h3>
   {{template "log" .}}
   {{end}}
+  </div>
   <p class="quiet"><a href="log{{.Period.Query}}">More of them</a></p>
 </section>
 
@@ -188,7 +185,7 @@
     <td>{{template "cloud" .Cloud}}</td>
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
     <td title="{{.Repository}}">{{$.Short .Repository}}</td>
-    <td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td>{{if $.Priced}}<td class="n">{{money .Cost}}</td>{{end}}</tr>
+    <td class="n">{{if eq .Result "waiting"}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Priced}}<td class="n">{{money .Cost}}</td>{{end}}</tr>
   {{end}}
   </tbody>
 </table></div>

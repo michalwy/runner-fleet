@@ -29,6 +29,10 @@ The small icon at VMs, kinds of VMs and jobs says in which cloud they are. A clo
 A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
 
+The page is new every 10 seconds, and **nothing on it moves when something comes or goes** on a wide screen: every block is always there. What keeps jobs waiting is
+one line in the block of the jobs. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
+does not answer, or the VM hours are used up.
+
 ## Jobs that wait or run
 
 They are at the top of the list of jobs, with the time that they have waited or run so far. When a job ends it moves down to the others.
@@ -85,7 +89,7 @@ status:
 
 ## What it costs
 
-If the price of any VM is known ([how](cost.md#where-the-prices-come-from)), the page shows what the VMs of the last 24 hours cost: in total and for each cloud, for each
+If the price of any VM, or of one that the configuration allows, is known ([how](cost.md#where-the-prices-come-from)), the page shows what the VMs of the last 24 hours cost: in total and for each cloud, for each
 repository, for each job, and as a chart. Without prices nothing about costs is there. **It is an estimate and not the bill:** the time from the creation of a VM until it is gone,
 at its last known price, with `extra_price`. Traffic, storage, snapshots, taxes and discounts are not in it. No decision and no limit depends on it.
 
@@ -122,7 +126,8 @@ last content stays, with a note of when it is from. The page tries again every 5
 whole page again, and then a failure ends in its error page.
 
 Times are written as how long ago they were. In the lists of jobs and decisions, those of more than an hour ago are the time itself, with the date
-if it was another day. Point at a time to see it to the second. The script keeps them right while the page is open, also without a connection. All
+if it was another day. Point at a time to see it to the second. The script counts them on each second, by the clock of the controller and also without
+a connection: so does the time that a job waits or runs, until it ends. Costs and all other numbers are new every 10 seconds. All
 times, those of the charts too, are in UTC.
 
 How to have hardly any gap at all is in [setup](setup.md#update).
