@@ -601,27 +601,10 @@ func (o overview) EndedGap() string {
 
 type vm struct{ status.VM }
 
-// Why is the cost of a job on this kind of VM when it was chosen by that. The whole reason is in Choice.
-func (v vm) Why() string {
-	switch v.ChosenBy {
-	case "":
-		return ""
-	case "order":
-		return "by order"
-	}
-	times, factor, jobs := "", cmp.Or(v.JobTime, 1), "jobs"
-	if factor != 1 {
-		times = fmt.Sprintf(" × %g", factor)
-	}
-	if v.Slots == 1 {
-		jobs = "job"
-	}
-	return fmt.Sprintf("Job estimate: $%.4f/h%s / %d %s = $%.4f", v.Price, times, v.Slots, jobs, v.Price*factor/float64(max(1, v.Slots)))
-}
-
-// Wasted is the part of the cost of the VM so far for slots without a job, or nothing if that is not known.
+// Wasted is the part of the cost of the VM so far for slots without a job, or nothing if that is not known. Before its first job that
+// would always be all of it.
 func (v vm) Wasted() string {
-	if v.Unused == nil || v.Cost <= 0 {
+	if v.Unused == nil || v.Cost <= 0 || *v.Unused/v.Cost >= 0.995 {
 		return ""
 	}
 	return fmt.Sprintf(", %.0f %% unused", 100**v.Unused/v.Cost)
@@ -711,12 +694,9 @@ func (v vm) Places() []bool {
 	return places
 }
 
-// Free has an element for each slot that can take a job.
-func (v vm) Free() []struct{} {
-	if v.State != status.Ready || v.Drained != "" {
-		return nil
-	}
-	return make([]struct{}, max(0, v.Slots-len(v.Runners)))
+// Idle tells whether nothing runs there and it is known since when.
+func (v vm) Idle() bool {
+	return v.State == status.Ready && len(v.Runners) == 0 && !v.IdleSince.IsZero()
 }
 
 // entry is a line of the log with its most important details apart.

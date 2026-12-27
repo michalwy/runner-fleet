@@ -194,7 +194,7 @@ page says since when. The number is at most a minute old. While the database doe
 left what such an hour usually cost in the last 28 days: the same hour of the day, working days and weekends apart. With less than a week of history it does not tell them apart and is called rough, with less than
 a day it takes the average of all hours, and with less than 12 hours there is none. The forecasts are for the VMs of the fleet only, and no decision depends on them.
 
-The card of a VM shows what it has cost since it was created, and the unused part. `Job estimate` below it is another number: [why this kind was chosen](cost.md#seeing-it). After a
+The card of a VM shows at the bottom what it has cost since it was created, and after its first job the unused part. Point at the machine to see [why this kind was chosen](cost.md#seeing-it). After a
 restart the unused part is missing until GitHub has said which jobs ended before.
 
 - **What is not known is named.** VMs without a known price are not in the cost, and the page says how many VM hours that are. Jobs that GitHub has not told yet make the

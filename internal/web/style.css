@@ -153,6 +153,7 @@ th.n:last-child, td.n:last-child { padding-right: 0; }
 article { min-width: 0; padding: 10px 12px; border-radius: 6px; background: var(--page); font-size: 14px; }
 article h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 14px; }
 article h3 > span { font-weight: normal; }
+article h3 > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { display: flex; align-items: center; gap: 6px; }
 .starting { color: var(--fill); }
 .working { color: var(--good); }
@@ -167,6 +168,9 @@ article h3 > span { font-weight: normal; }
 .slots i { width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 3px; }
 .slots .full { background: currentColor; }
 article p { margin: 0; }
+.vms > article { display: flex; flex-direction: column; }
+.foot { display: flex; gap: 14px; margin-top: auto; padding-top: 8px; color: var(--quiet); font-size: 12px; white-space: nowrap; }
+.id { overflow: hidden; margin-left: auto; text-overflow: ellipsis; }
 article ul { margin: 6px 0 0; padding: 0; list-style: none; }
 article li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; border-top: 1px solid var(--line); white-space: nowrap; }
 article li > * { overflow: hidden; text-overflow: ellipsis; }
