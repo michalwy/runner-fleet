@@ -97,6 +97,9 @@ at its last known price, with `extra_price`. Traffic, storage, snapshots, taxes 
 | VMs without a job | A whole VM while it started, waited for a job or was deleted |
 | Unused | Empty slots and VMs without a job, as a part of the cost. `wait_for_slot`, a soft limit, `idle_timeout` and the number of slots change it |
 
+The card of a VM shows what it has cost since it was created, and the unused part. `Job estimate` below it is another number: [why this kind was chosen](cost.md#seeing-it). After a
+restart the unused part is missing until GitHub has said which jobs ended before.
+
 - **What is not known is named.** VMs without a known price are not in the cost, and the page says how many VM hours that are. Jobs that GitHub has not told yet make the
   unused part too large, and the page says so too.
 - **After a restart** the clouds say when there were VMs, and GitHub which jobs ran on them. Only the prices of VMs that are gone have to come from

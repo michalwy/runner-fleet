@@ -122,7 +122,7 @@ func TestPricesOnPage(t *testing.T) {
 	for _, want := range []string{
 		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `0.4000 <small>configured</small>`, "not used</span>", "above max_price",
 		`<span class="quiet">not known</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
-		`title="the lowest cost: because">$0.0512/h × 1.25 / 2 jobs = $0.0320</p>`, `title="without a price, the only one of tier 1">by order</p>`, "Not all prices of google can be read", "it needs a permission",
+		`title="the lowest cost: because">Job estimate: $0.0512/h × 1.25 / 2 jobs = $0.0320</p>`, `title="without a price, the only one of tier 1">by order</p>`, "Not all prices of google can be read", "it needs a permission",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)

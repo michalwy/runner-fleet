@@ -294,7 +294,10 @@ type VM struct {
 	// PriceNow is the last one that is known.
 	PriceNow float64 `json:"price_now_usd_per_hour,omitempty"`
 	JobTime  float64 `json:"job_time,omitempty"`
-	Choice   string  `json:"chosen_because,omitempty"`
+	// Cost is what the VM has cost since it was created, in USD, and Unused the part of that for slots without a job. 0 and nil: not known.
+	Cost   float64  `json:"cost_usd,omitempty"`
+	Unused *float64 `json:"unused_cost_usd,omitempty"`
+	Choice string   `json:"chosen_because,omitempty"`
 	// ChosenBy is cost or time, or order if that should have counted but no price was known. It is empty if the variant only has an order.
 	ChosenBy string   `json:"chosen_by,omitempty"`
 	Runners  []Runner `json:"runners"`

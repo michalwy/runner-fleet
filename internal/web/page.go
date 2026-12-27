@@ -311,7 +311,15 @@ func (v vm) Why() string {
 	if v.Slots == 1 {
 		jobs = "job"
 	}
-	return fmt.Sprintf("$%.4f/h%s / %d %s = $%.4f", v.Price, times, v.Slots, jobs, v.Price*factor/float64(max(1, v.Slots)))
+	return fmt.Sprintf("Job estimate: $%.4f/h%s / %d %s = $%.4f", v.Price, times, v.Slots, jobs, v.Price*factor/float64(max(1, v.Slots)))
+}
+
+// Wasted is the part of the cost of the VM so far for slots without a job, or nothing if that is not known.
+func (v vm) Wasted() string {
+	if v.Unused == nil || v.Cost <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %.0f %% unused", 100**v.Unused/v.Cost)
 }
 
 // Oldest returns the VMs in an order in which they keep their places while others come.
