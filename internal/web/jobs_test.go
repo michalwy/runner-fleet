@@ -112,6 +112,9 @@ func TestJobsOfProfiles(t *testing.T) {
 			f.Ended[i].Repository, f.Ended[i].Ran, f.Ended[i].Waited = "example/shop-frontend-cloud", 83*time.Minute, 12*time.Minute+34*time.Second
 		}
 	}
+	for i, profile := range map[int]string{1: "fleet-large", 2: "fleet-release", 4: "fleet-large", 7: "fleet-large"} {
+		f.VMs[i].Profile = profile
+	}
 	for i := range f.Current {
 		f.Current[i].Profile = "fleet"
 		if !f.Current[i].Started.IsZero() {
@@ -135,6 +138,23 @@ func TestJobsOfProfiles(t *testing.T) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
+	headings := func() string {
+		_, page := get(t, h, "/")
+		var all []string
+		for _, m := range regexp.MustCompile(`<h3 class="of">(.*?)</h3>`).FindAllStringSubmatch(page, -1) {
+			all = append(all, regexp.MustCompile(`<[^>]*>`).ReplaceAllString(m[1], ""))
+		}
+		return strings.Join(all, "; ")
+	}
+	// The VM of "fleet" that finishes is full, and the broken and the deleted one take no job. The one that starts has no free slot yet.
+	if got, want := headings(), "fleet 4 VMs, 11 jobs, 0 free slots; fleet-large 3 VMs, 7 jobs, 1 free slot; fleet-release 1 VM, 4 jobs, 0 free slots"; got != want {
+		t.Errorf("the VMs are listed as %q, want %q", got, want)
+	}
+	f.Profiles = f.Profiles[1:] // somebody has taken one out of the configuration
+	if got := headings(); !strings.HasPrefix(got, "fleet-large ") || !strings.Contains(got, "; fleet 4 VMs") {
+		t.Errorf("a profile that is gone is not the last one: %q", got)
+	}
+	f.Profiles = append([]status.Profile{{Name: "fleet"}}, f.Profiles...)
 	_, page = get(t, h, "/jobs?profile=fleet-large")
 	if !strings.Contains(page, `<option value="fleet-large" selected>fleet-large</option>`) || strings.Contains(page, `<td class="profile" title="fleet">`) || strings.Contains(page, "<small>Ubicloud</small>") || strings.Count(page, "</i> waiting</span>") != 2 {
 		t.Error("the list has other profiles than the chosen one")

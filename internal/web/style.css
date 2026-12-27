@@ -139,6 +139,9 @@ th.n:last-child, td.n:last-child { padding-right: 0; }
 .costs tr > :first-child { padding-left: 0; }
 .sum td { font-weight: 600; }
 .vms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 12px; }
+.of { position: sticky; z-index: 1; top: 0; margin: 0; padding: 2px 0 6px; background: var(--card); font-size: 14px; }
+.of > span { margin-left: 8px; color: var(--quiet); font-weight: normal; font-variant-numeric: tabular-nums; }
+.vms + .of { margin-top: 10px; }
 article { min-width: 0; padding: 10px 12px; border-radius: 6px; background: var(--page); font-size: 14px; }
 article h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; font-size: 14px; }
 article h3 > span { font-weight: normal; }
