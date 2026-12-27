@@ -300,7 +300,8 @@ func (v *Verda) script(ctx context.Context, spec cloud.Spec) (string, error) {
 }
 
 // startup is short, because the rest is in the bundle, which can be tested without Verda. Switching the VM off does not end its costs, but the
-// guard and the controller delete a VM that is off. After a failure it stays off, because it would never report.
+// guard and the controller delete a VM that is off. After a failure it stays off, because it would never report. The function fetch is explained in
+// images/vm/bundle-install.sh.
 const startup = `#!/bin/bash
 shutdown -P +@MINUTES@
 systemctl disable --now ssh.socket ssh.service
@@ -311,15 +312,25 @@ cd /var/tmp/runner-fleet || exit
 cat > /etc/runner-fleet/mailbox.json << 'END'
 @LINKS@
 END
+fetch() {
+  local try from=- least=5000000
+  for try in 1 2 3 4 5 6 7 8; do
+    curl -sSf --connect-timeout 5 --speed-limit "$least" --speed-time 5 --continue-at "$from" --output "$2" "$1" && return
+    case $? in 22 | 33 | 36) from=0 ;; *) from=- ;; esac # after a refusal from the beginning
+    least=$((least / 4 + 1))
+    sleep "$try"
+  done
+  return 1
+}
 (
   set -euo pipefail
-  curl -sSf --retry 5 --retry-all-errors --output tools.tar '@TOOLS@'
+  fetch '@TOOLS@' tools.tar
   tar --extract --file tools.tar --no-same-owner
   ./install.sh '@IMAGE@'
 ) > /var/log/runner-fleet-install.log 2>&1
 result=$?
 echo "exit $result after $SECONDS s" >> /var/log/runner-fleet-install.log
-curl -sS --retry 2 --upload-file /var/log/runner-fleet-install.log '@LOG@'
+curl -sS --retry 2 --max-time 30 --upload-file /var/log/runner-fleet-install.log '@LOG@'
 [ "$result" = 0 ] || shutdown -P now
 `
 
