@@ -60,7 +60,7 @@ A VM that is **deleting** says why and for how long. Its runners are taken away 
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
 
 The page is new every 5 seconds, and **nothing on it moves when something comes or goes** on a wide screen: every block is always there. What keeps jobs waiting is
-one short line in the block of the jobs, with the most important reason for each profile. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
+one short line in the block of the jobs, with the most important reason for each profile. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing or waits for GitHub to take over, a cloud
 does not answer, or the VM hours are used up.
 
 When the numbers at the top are out of sight, **a thin bar with the most important ones stays at the top of the window**: the queue with the time that the oldest job waits, the jobs that run, the VMs and the VM hours

@@ -19,6 +19,8 @@ type Fleet struct {
 	// Active means that this controller has a session with GitHub and knows the VMs. Without it nothing is decided: it starts,
 	// another controller works, or GitHub or the cloud does not answer.
 	Active bool `json:"active"`
+	// WaitsFor is the repository and profile whose session with GitHub somebody else has, while this controller waits to take over.
+	WaitsFor string `json:"waits_for_session,omitempty"`
 	// Starting says that this controller has just started and does not know yet what the one before it knew.
 	Starting bool `json:"starting,omitempty"`
 	DryRun   bool `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
@@ -424,6 +426,9 @@ type Runner struct {
 
 // Reason is the most important of Obstacles in a few words, or nothing.
 func (f Fleet) Reason() string {
+	if f.WaitsFor != "" {
+		return "This controller waits until GitHub lets it take over"
+	}
 	if !f.Active {
 		return "This controller decides nothing now"
 	}
@@ -512,6 +517,11 @@ func short(d time.Duration) string {
 func (f Fleet) Obstacles() []string {
 	var all []string
 	say := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
+	if f.WaitsFor != "" { // it knows nothing else yet
+		say("This controller waits until GitHub lets it take over: there is still another session for %s. It is of another controller, or of one that has ended and that GitHub "+
+			"has not forgotten yet. Jobs wait at GitHub, and VMs go on with theirs.", f.WaitsFor)
+		return all
+	}
 	waiting, forSlot, soft := map[string]int{}, map[string]int{}, map[string]int{} // by profile
 	for _, q := range f.Queues {
 		switch {

@@ -74,7 +74,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	known := c.state(now)
 	_, ready := c.ready(now)
 	f := status.Fleet{
-		Name: s.Fleet, Now: now, Active: c.leads() && ready, CloudAnswered: c.cloudAnswered(), Clouds: c.cloudsNow(now),
+		Name: s.Fleet, Now: now, Active: c.leads() && ready, WaitsFor: c.waitsFor, CloudAnswered: c.cloudAnswered(), Clouds: c.cloudsNow(now),
 		SoftMaxVMs: rules.SoftMaxVMs, SoftMaxWait: rules.SoftMaxWait,
 		MaxVMs: s.Policy.MaxVMs, VMHours: known.VMHours, MaxVMHours: s.Policy.MaxVMHours,
 		AssumedHours: known.AssumedHours, HoursProblem: c.pastProblem(now),

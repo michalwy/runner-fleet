@@ -94,6 +94,10 @@ GitHub allows one listener for each scale set. That is also the lock between two
   than the 4 minutes above, so there are never two at work.
 - While a scale set has no session, its last number is old. Its runners stay, but it gets no new ones.
 
+- A session that is given up while GitHub still opens it is awaited and then closed. GitHub makes it all the same, and nobody else could close it: it would
+  be in the way of the next attempt, which would leave others behind, and so on without an end. This happened once in real use.
+- While a controller waits, its status page says for which scale set, and does not blame the limit of VM hours, of which it knows nothing yet.
+
 *To verify:* how long GitHub keeps the session of a controller that crashed; until then the next one waits.
 
 A number that is too high would create VMs for nothing, again and again. If GitHub still wants runners but has sent no news for 10
