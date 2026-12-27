@@ -34,7 +34,7 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 	}
 	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // only pretended jobs
 	r := &history.Report{Since: now.AddDate(0, 0, -20), Change: 1.12, VMCost: 21, Unpriced: 3, Repositories: []string{"example/app", "example/shop"},
-		Clouds: []string{"aws", "google"}, MachineTypes: []string{"c4d-standard-8", "m8g.2xlarge", "n4d-standard-8"}}
+		Clouds: []string{"aws", "google", "verda"}, MachineTypes: []string{"CPU-TURIN.8V.32G", "c4d-standard-8", "m8g.2xlarge", "n4d-standard-8"}}
 	for i := range int(q.To.Sub(q.From)/q.Step) + 1 {
 		n := 20 + random.IntN(40)
 		failed := random.IntN(6)
@@ -61,7 +61,7 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 			Result: []string{"succeeded", "failed"}[i%2], Ended: now.Add(-time.Duration(i*i*20+2) * time.Minute), Waited: 40 * time.Second, Ran: 200 * time.Second, URL: fmt.Sprintf("https://github.com/example/app/actions/runs/%d", i)}})
 	}
 	for i, m := range r.MachineTypes {
-		r.Machines = append(r.Machines, history.Group{Machine: m, Cloud: []string{"google", "aws", "google"}[i], JobTime: 1 + 0.1*float64(i), Measured: 1 + 0.15*float64(i), Change: 1,
+		r.Machines = append(r.Machines, history.Group{Machine: m, Cloud: []string{"verda", "google", "aws", "google"}[i], JobTime: 1 + 0.1*float64(i), Measured: 1 + 0.15*float64(i), Change: 1,
 			Numbers: history.Numbers{Jobs: 100 + i, Succeeded: 100, Failed: i, Waited: 40, Ran: 200 + 40*float64(i), LongRun: 420 + 60*float64(i), Cost: 1.2, Priced: 100}})
 	}
 	switch {
@@ -125,8 +125,9 @@ func TestStatisticsQuery(t *testing.T) {
 		"last=7d":                      {From: today.AddDate(0, 0, -6), Step: 24 * time.Hour, By: history.ByJob},
 		"last=24h":                     {From: now.UTC().Truncate(time.Hour).Add(-23 * time.Hour), Step: time.Hour, By: history.ByJob},
 		"last=no&by=no&sort=no&job=no": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob},
-		"by=machine&cloud=aws&machine=m8g.2xlarge&result=lost": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByMachine, Cloud: "aws", Machine: "m8g.2xlarge", Result: "lost"},
-		"job=example%2Fapp%7CCI%7Ca%7Cb":                       {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob, Job: history.JobID{Repository: "example/app", Workflow: "CI", Name: "a|b"}},
+		"by=machine&cloud=aws&machine=m8g.2xlarge&result=lost":        {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByMachine, Cloud: "aws", Machine: "m8g.2xlarge", Result: "lost"},
+		"by=machine&cloud=verda&machine=CPU-TURIN.8V.32G&result=lost": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByMachine, Cloud: "verda", Machine: "CPU-TURIN.8V.32G", Result: "lost"},
+		"job=example%2Fapp%7CCI%7Ca%7Cb":                              {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob, Job: history.JobID{Repository: "example/app", Workflow: "CI", Name: "a|b"}},
 		// Another repository was chosen after the job.
 		"job=example%2Fapp%7CCI%7Ca&repository=example/shop": {From: today.AddDate(0, 0, -29), Step: 24 * time.Hour, By: history.ByJob, Repository: "example/shop"},
 	} {
@@ -209,12 +210,12 @@ func TestSpeedMetrics(t *testing.T) {
 	speed = &history.Speed{
 		At:       now,
 		Jobs:     []history.JobSpeed{{JobID: history.JobID{Repository: "example/app", Workflow: "CI", Name: `test "a"`}, Cloud: "google", Machine: "n4d-standard-8", Ran: 262.5, Runs: 31}},
-		Machines: []history.MachineSpeed{{Cloud: "google", Machine: "n4d-standard-8", JobTime: 1, Measured: 1.25, Runs: 31, Busy: 0.5}, {Cloud: "aws", Machine: "m8g.2xlarge", JobTime: 1.1}},
+		Machines: []history.MachineSpeed{{Cloud: "google", Machine: "n4d-standard-8", JobTime: 1, Measured: 1.25, Runs: 31, Busy: 0.5}, {Cloud: "aws", Machine: "m8g.2xlarge", JobTime: 1.1}, {Cloud: "verda", Machine: "CPU-TURIN.8V.32G", JobTime: 0.9}},
 	}
 	_, all := get(t, h, "/metrics")
 	for _, want := range []string{
 		`runner_fleet_recent_job_run_seconds{repository="example/app",workflow="CI",job="test \"a\"",cloud="google",type="n4d-standard-8"} 262.5`,
-		`runner_fleet_machine_job_time{cloud="aws",type="m8g.2xlarge"} 1.1`, `runner_fleet_machine_job_time_measured{cloud="google",type="n4d-standard-8"} 1.25`,
+		`runner_fleet_machine_job_time{cloud="aws",type="m8g.2xlarge"} 1.1`, `runner_fleet_machine_job_time{cloud="verda",type="CPU-TURIN.8V.32G"} 0.9`, `runner_fleet_machine_job_time_measured{cloud="google",type="n4d-standard-8"} 1.25`,
 		`runner_fleet_machine_job_time_runs{cloud="aws",type="m8g.2xlarge"} 0`, `runner_fleet_machine_slots_used_ratio{cloud="google",type="n4d-standard-8"} 0.5`,
 	} {
 		if !strings.Contains(all, want+"\n") {

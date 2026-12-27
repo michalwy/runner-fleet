@@ -45,6 +45,7 @@ func TestAWS(t *testing.T) {
 		{"instance_profile: runner-fleet-vm", "instance_profile: arn:aws:iam::1:x", "provider.aws.instance_profile"},
 		{"role/runner-fleet-schedule", "user/runner-fleet-schedule", "provider.aws.schedule_role"},
 		{"type: m7i.xlarge", "type: n4d-standard-4", "profiles.fleet.vms[0][2].type"},
+		{"type: m7i.xlarge", "type: CPU-TURIN.4V.16G", "profiles.fleet.vms[0][2].type"},
 		{"type: e2-standard-4", "type: m7i.xlarge", "profiles.fleet.vms[1].type"},
 		{"zone: eu-central-1a", "zone: eu-central-1a, disk_type: pd-balanced", "profiles.fleet.vms[0][2].disk_type"},
 		{"zone: eu-central-1a", "zone: eu-central-1", "profiles.fleet.vms[0][2].zone"},

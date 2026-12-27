@@ -219,7 +219,7 @@ func (c *Verda) Handler() http.Handler {
 	})
 	api.HandleFunc("GET /verda/v1/instance-types", func(w http.ResponseWriter, _ *http.Request) {
 		var all []any
-		for i, kind := range []string{"CPU.4V.16G", "CPU.8V.32G"} {
+		for i, kind := range []string{"CPU-TURIN.4V.16G", "CPU-TURIN.8V.32G"} {
 			price := 0.1
 			if c.Prices != nil {
 				price = c.Prices(kind)
@@ -240,7 +240,7 @@ func (c *Verda) Handler() http.Handler {
 		var all []any
 		for _, l := range []string{"FIN-01", "FIN-03", "ICE-01"} {
 			kinds := []string{}
-			for _, kind := range []string{"CPU.4V.16G", "CPU.8V.32G"} {
+			for _, kind := range []string{"CPU-TURIN.4V.16G", "CPU-TURIN.8V.32G"} {
 				if c.Full == nil || !c.Full(l, kind, spot) {
 					kinds = append(kinds, kind)
 				}

@@ -58,7 +58,7 @@ func newBench(t *testing.T, in string) *bench {
 		}, w.Keys(), w.Endpoint)
 	case "verda":
 		b.vm.Zone = "FIN-03"
-		kind = cloud.Machine{Type: "CPU.4V.16G", Zone: b.vm.Zone, Spot: true, DiskType: "NVMe"}
+		kind = cloud.Machine{Type: "CPU-TURIN.4V.16G", Zone: b.vm.Zone, Spot: true, DiskType: "NVMe"}
 		b.cloud = verda.New(verda.Settings{Fleet: "example", Image: "24.04.base", Bundle: "runner-fleet/bundle", DiskGB: 50}, w.URL+"/verda/v1", w.Client,
 			w.VerdaSecret, &bucket.Bucket{S3: w.VerdaBucket(nil), Name: "my-ci-mailbox", Fleet: "example"}, slog.New(slog.DiscardHandler))
 	}

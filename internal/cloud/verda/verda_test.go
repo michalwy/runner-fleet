@@ -37,7 +37,7 @@ func guarded(s *verda.Settings) { s.GuardWithin = time.Hour }
 func spec(name string) cloud.Spec {
 	return cloud.Spec{
 		Name: name, Profile: "fleet", MaxRunTime: 2 * time.Hour, Orders: cloud.Orders{Limits: cloud.JobLimits{Memory: 6 << 30}},
-		Machine: cloud.Machine{Cloud: "verda", Type: "CPU.4V.16G", Zone: "FIN-03", Spot: true, DiskType: "NVMe"},
+		Machine: cloud.Machine{Cloud: "verda", Type: "CPU-TURIN.4V.16G", Zone: "FIN-03", Spot: true, DiskType: "NVMe"},
 	}
 }
 
@@ -89,7 +89,7 @@ func TestLifeOfAVM(t *testing.T) {
 		vm := create(t, v, s)
 		create(t, provider(w, func(s *verda.Settings) { s.Fleet = "other" }), spec("other-1"))
 		vms := list(t, v)
-		if len(vms) != 1 || vms[0].Ref != vm || vms[0].Profile != "fleet" || vms[0].Variant != "cheap" || !vms[0].Spot || vms[0].Stopped || vms[0].Type != "CPU.4V.16G" ||
+		if len(vms) != 1 || vms[0].Ref != vm || vms[0].Profile != "fleet" || vms[0].Variant != "cheap" || !vms[0].Spot || vms[0].Stopped || vms[0].Type != "CPU-TURIN.4V.16G" ||
 			vms[0].Orders.Limits.Memory != 6<<30 {
 			t.Fatalf("listed %+v", vms)
 		}
@@ -432,10 +432,12 @@ func TestToken(t *testing.T) {
 func TestPrices(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
-		w.Verda.Prices = func(kind string) float64 { return map[string]float64{"CPU.4V.16G": 0.05, "CPU.8V.32G": 0.09}[kind] }
-		small, large, unknown := cloud.Kind{Type: "CPU.4V.16G", Zone: "FIN-03"}, cloud.Kind{Type: "CPU.8V.32G", Zone: "FIN-01"}, cloud.Kind{Type: "CPU.1V.1G", Zone: "FIN-01"}
+		w.Verda.Prices = func(kind string) float64 {
+			return map[string]float64{"CPU-TURIN.4V.16G": 0.05, "CPU-TURIN.8V.32G": 0.09}[kind]
+		}
+		small, large, unknown := cloud.Kind{Type: "CPU-TURIN.4V.16G", Zone: "FIN-03"}, cloud.Kind{Type: "CPU-TURIN.8V.32G", Zone: "FIN-01"}, cloud.Kind{Type: "CPU-TURIN.1V.1G", Zone: "FIN-01"}
 		prices, err := provider(w).SpotPrices(t.Context(), []cloud.Kind{small, large, unknown})
-		if prices[small] != 0.05 || prices[large] != 0.09 || len(prices) != 2 || err == nil || !strings.Contains(err.Error(), "CPU.1V.1G") {
+		if prices[small] != 0.05 || prices[large] != 0.09 || len(prices) != 2 || err == nil || !strings.Contains(err.Error(), "CPU-TURIN.1V.1G") {
 			t.Errorf("prices %v, %v", prices, err)
 		}
 	})
