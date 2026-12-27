@@ -78,6 +78,24 @@ func (p *Postgres) Machines(ctx context.Context, from, to time.Time) (all []VMs,
 	return all, since, err
 }
 
+// Spent is part of Store.
+func (p *Postgres) Spent(ctx context.Context, from, to time.Time) (sum VMs, first time.Time, err error) {
+	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		r, args := &reader{tx: tx}, p.args(Query{From: from, To: to})
+		r.tables(ctx)
+		all, _ := r.machines(ctx, args)
+		for _, v := range all {
+			sum.Add(v)
+		}
+		r.all(ctx, "SELECT created FROM vms WHERE fleet = @fleet ORDER BY created LIMIT 1", args, func(scan func(...any) error) error { return scan(&first) })
+		return r.err
+	})
+	if e := (*pgconn.PgError)(nil); errors.As(err, &e) && e.Code == "42P01" {
+		return VMs{}, time.Time{}, nil // no table: nothing was ever saved
+	}
+	return sum, first, err
+}
+
 func (r *reader) machines(ctx context.Context, args pgx.NamedArgs) (all []VMs, since time.Time) {
 	r.all(ctx, machines, args, func(scan func(...any) error) error {
 		var v VMs

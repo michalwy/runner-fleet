@@ -39,7 +39,10 @@
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
   <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small>{{with .HoursProblem}} <small class="bad" title="Incomplete, +{{hours $.AssumedHours}} assumed. {{.}}">▲</small>{{end}}</p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
-  {{if .Priced}}{{with .Costs.Sum}}<div class="one" title="Of the fleet. An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours, estimated</h2><p>{{money .USD}}{{with $.CostGap}} <small class="bad" title="Incomplete. {{.}}">▲</small>{{end}}{{if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}{{end}}
+  {{if .Priced}}{{with .Costs.Sum}}<div class="one" title="Of the fleet. An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours<span>, estimated</span></h2><p>{{money .USD}}{{with $.CostGap}} <small class="bad" title="Incomplete. {{.}}">▲</small>{{end}}{{if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}
+  {{if .HasPast}}{{with .Month}}<div class="one" title="Of the fleet, since the month began in UTC
+{{- if not .Since.IsZero}}. Nothing is known about the time before {{.Since.Format "2 Jan, 15:04 UTC"}}{{end}}{{if and .Known .USD}}. {{part .Unused}} of it unused{{end}}. An estimate, not the bill: {{template "estimate"}}"><h2>Cost this month<span>, estimated</span></h2><p>{{money .USD}}
+    {{- with .Gap}} <small class="bad" title="{{.}}">▲</small>{{end}}{{if not .Since.IsZero}} <small>since {{.Since.Format "2 Jan"}}</small>{{else if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}{{end}}{{end}}
   {{range .Profiles}}{{if .Default}}
   <div><h2>Active for {{.Name}}</h2><p>{{.Active}} <small>{{if not .Until.IsZero}}for {{$.Ago .Until}} more {{end}}{{if $.CanSwitch}}<a href="switch?profile={{.Name}}">Switch</a>{{end}}</small></p></div>
   {{end}}{{end}}

@@ -31,6 +31,8 @@ type Store interface {
 	Report(ctx context.Context, q Query) (*Report, error)
 	// Machines returns what became of the VMs of each kind in some time, and since when it is known which were taken or refused; zero: not yet.
 	Machines(ctx context.Context, from, to time.Time) ([]VMs, time.Time, error)
+	// Spent returns the sum of what Machines does, and when the first VM was created that is still known; zero: none.
+	Spent(ctx context.Context, from, to time.Time) (VMs, time.Time, error)
 	// Day returns what the page about now shows of the 24 hours before.
 	Day(ctx context.Context, now time.Time) (status.Past, error)
 }
