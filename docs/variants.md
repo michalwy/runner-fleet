@@ -39,11 +39,14 @@ status:
 
 ## The password
 
-The page asks for the password with each switch, so there is no session and nothing to sign out from. It is in a file of its own, at least
-12 characters long, for example from `openssl rand -base64 24`. Without `password_file` the page only reads. After a wrong password
-nobody can switch for two seconds. The same password lets people [change settings](settings.md).
+Whoever switches has to sign in with the password. The browser then stays signed in for 7 days, also when the controller restarts or is updated. The same login lets
+people [change settings](settings.md), and with [`login_to_read`](watching.md#the-login) nobody can look at the pages without it.
 
-The page has no encryption. If others can listen on your network, put a proxy with TLS in front of it.
+- The password is in a file of its own, at least 12 characters long. Take a random one, for example from `openssl rand -base64 24`. Without `password_file` the page only reads.
+- After a wrong password nobody can sign in for two seconds. Whoever is signed in does not notice. The log says from where somebody signed in or tried to.
+- "Sign out" is at the top right of the page and makes this browser forget the login. **A new password ends all logins**, of every browser. The controller reads the file at its start.
+
+The page has no encryption, so whoever can listen on your network sees the password and the login. If others can, put a proxy with TLS in front of it.
 
 ## Where the choice is kept
 

@@ -49,6 +49,11 @@ func TestVariants(t *testing.T) {
 		t.Errorf("without variants: %+v", all)
 	}
 
+	only := strings.Replace(withVariants, "choices:\n  kubernetes: { config_map: runner-fleet-choices }\n", "", 1) + "  login_to_read: true\n"
+	if c, err := Parse([]byte(only)); err != nil || !c.Status.LoginToRead {
+		t.Errorf("a login only to look: %v", err)
+	}
+
 	for _, bad := range []struct{ old, new, message string }{
 		{"default_variant: cheap", "default_variant: slow", "profiles.fleet.default_variant"},
 		{"    default_variant: cheap\n", "", "profiles.fleet.default_variant"},
@@ -59,6 +64,7 @@ func TestVariants(t *testing.T) {
 		{"kubernetes: { config_map: runner-fleet-choices }", "file: { path: '' }", "choices.file.path"},
 		{"kubernetes: { config_map: runner-fleet-choices }", "file: { path: a }\n  kubernetes: { config_map: a }", "exactly one"},
 		{"choices:\n  kubernetes: { config_map: runner-fleet-choices }\n", "", "status.password_file"},
+		{"password_file: password", "login_to_read: true", "status.login_to_read"},
 	} {
 		text := strings.Replace(withVariants, bad.old, bad.new, 1)
 		if text == withVariants {

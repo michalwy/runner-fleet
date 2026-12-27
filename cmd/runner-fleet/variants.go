@@ -13,7 +13,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/policy"
 )
 
-// shortest is how long the password must be at least. It is the only thing between a person and the switch.
+// shortest is how long the password must be at least. It is the only thing between a person and the switch, and a cookie lets somebody try guesses without asking the controller.
 const shortest = 12
 
 // store returns where the chosen variants are kept. Another place needs a case here, a setting and a choices.Store.

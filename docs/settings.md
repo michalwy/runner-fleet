@@ -12,7 +12,7 @@ configuration and without a restart:
 | `profiles.<name>.idle_timeout` | How long a VM stays without a job, such as `90s` or `5m` |
 | `profiles.<name>.wait_for_slot` | How long jobs that would not fill a new VM wait for a slot of the others: `10m`, `0s` for not at all, or `forever` |
 
-It needs the same as the switch between [variants](variants.md), but no variants: a place for what you chose, and a password.
+It needs the same as the switch between [variants](variants.md), but no variants: a place for what you chose, and a password to sign in with.
 
 ```yaml
 choices:

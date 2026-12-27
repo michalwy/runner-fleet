@@ -11,7 +11,7 @@
 {{template "clouds"}}
 <main>
 {{with .Failure}}<section role="alert"><p class="bad">▲ {{.}}</p></section>{{end}}
-<form method="post" action="switch">
+<form method="post" action="switch?profile={{.Profile.Name}}">
 <input type="hidden" name="profile" value="{{.Profile.Name}}">
 <section>
   <h2>Variant</h2>
@@ -31,11 +31,6 @@
   </select></p>
   <p class="quiet">It counts for new VMs. The VMs of the other variant finish their jobs, get no new ones, and go. Until then they count
   for the limits, which stay the same.</p>
-</section>
-<section>
-  <h2>Password</h2>
-  <input type="text" name="username" value="runner-fleet" autocomplete="username" hidden>
-  <p><input type="password" name="password" autocomplete="current-password" aria-label="Password" required></p>
   <button>Switch</button>
 </section>
 </form>

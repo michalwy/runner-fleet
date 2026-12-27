@@ -1,5 +1,5 @@
 // Package web shows the state of the fleet: a page for people, metrics for Prometheus and an MCP server for AI
-// assistants. Everybody who reaches the port may read all of it, so it belongs on an internal network.
+// assistants. Everybody who reaches the port may read the last two, and the page too unless it needs a login, so it belongs on an internal network.
 package web
 
 import (
@@ -46,7 +46,7 @@ func style() []byte {
 	return b
 }
 
-//go:embed page.html switch.html settings.html history.html jobs.html log.html statistics.html style.css
+//go:embed page.html login.html switch.html settings.html history.html jobs.html log.html statistics.html style.css
 var files embed.FS
 
 // Server answers from copies of the state.
@@ -60,8 +60,6 @@ type Server struct {
 	Switch func(ctx context.Context, profile, variant string, until time.Time) error
 	// Set changes settings while the fleet runs. An empty value goes back to the configuration. Without it the page only shows them.
 	Set func(ctx context.Context, values map[string]string) error
-	// Password is what a person must know for both.
-	Password string
 	// Past answers for the page of the statistics. Without it there is none.
 	Past Past
 	// Icons are those of the places outside the fleet, by name. A place without one has its first letter.
@@ -70,6 +68,8 @@ type Server struct {
 	Speed func() *history.Speed
 	// Prometheus says that the history does not end at the start of the controller.
 	Prometheus bool
+
+	door *door // nil: there is no password, so nobody can change anything
 
 	mu        sync.Mutex
 	wrong     time.Time // the last wrong password
@@ -82,8 +82,11 @@ type Server struct {
 // New returns a server for a fleet. The log is where it reads the last decisions and the errors.
 func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 	s := &Server{fleet: fleet, log: log, mux: http.NewServeMux()}
-	s.page = template.Must(template.New("page.html").Funcs(functions).Funcs(template.FuncMap{"icon": func(place string) Icon { return s.Icons[place] }}).ParseFS(files, "page.html", "switch.html", "settings.html", "history.html", "jobs.html", "log.html", "statistics.html"))
+	s.page = template.Must(template.New("page.html").Funcs(functions).Funcs(template.FuncMap{"icon": func(place string) Icon { return s.Icons[place] }}).ParseFS(files, "page.html", "login.html", "switch.html", "settings.html", "history.html", "jobs.html", "log.html", "statistics.html"))
 	s.mux.HandleFunc("GET /{$}", s.overview)
+	s.mux.HandleFunc("GET /login", s.login)
+	s.mux.Handle("POST /login", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.enter)))
+	s.mux.Handle("POST /logout", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.leave)))
 	s.mux.HandleFunc("GET /history", s.history)
 	s.mux.HandleFunc("GET /jobs", s.jobs)
 	s.mux.HandleFunc("GET /statistics", func(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +116,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Cache-Control", "no-store")
-	s.mux.ServeHTTP(w, r)
+	if s.admit(w, r) {
+		s.mux.ServeHTTP(w, r)
+	}
 }
 
 // Serve answers on a listener until the context ends.
