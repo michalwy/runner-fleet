@@ -48,6 +48,19 @@ func TestReuseAndPacking(t *testing.T) {
 	}
 }
 
+func TestNoReuse(t *testing.T) {
+	profile := fleet
+	profile.Slots, profile.NoReuse = 1, true
+	jobs := []Job{{Queued: noon, Duration: time.Minute}, {Queued: noon, Duration: time.Minute}, {Queued: noon.Add(4 * time.Minute), Duration: time.Minute}}
+	r, err := Run(policy.Settings{MaxVMs: 4, MaxVMHours: 100, Profiles: map[string]policy.Profile{"fleet": profile}}, nil, queues, DefaultDelays, jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.VMs != 3 || r.Wait(0) != DefaultDelays.Boot+DefaultDelays.Runner {
+		t.Errorf("%d VMs and a shortest wait of %s, want one for each of 3 jobs", r.VMs, r.Wait(0))
+	}
+}
+
 // TestWaitForSlot has a short and a long job on one VM when another long one comes.
 func TestWaitForSlot(t *testing.T) {
 	jobs := []Job{

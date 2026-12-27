@@ -177,6 +177,7 @@ func (w *world) decide() error {
 	for _, a := range d.Stop {
 		v := w.find(a.VM)
 		v.runners = slices.DeleteFunc(v.runners, func(r *runner) bool { return r.Name == a.Runner })
+		v.Used = true
 	}
 	for _, a := range d.Start {
 		w.start(w.find(a.VM), a.Queue)
@@ -314,7 +315,7 @@ func (w *world) finish(v *vm, r *runner, took time.Duration) {
 	}
 	w.queues[r.Queue].running--
 	w.result.JobTime += took
-	v.runners = slices.DeleteFunc(v.runners, func(o *runner) bool { return o == r })
+	v.runners, v.Used = slices.DeleteFunc(v.runners, func(o *runner) bool { return o == r }), true
 	if !slices.ContainsFunc(v.runners, func(o *runner) bool { return o.Busy }) {
 		v.IdleSince = w.now
 	}

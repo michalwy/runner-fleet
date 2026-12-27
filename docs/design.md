@@ -183,6 +183,20 @@ then, so that VM is full at once and wastes hardly anything.
 - The wait counts from when GitHub assigns the job, or from when it was queued as soon as the REST API has said that. So the controller reports a capacity of 1000 instead of `max_vms` times the slots; otherwise the
   jobs that GitHub keeps back would begin to wait only when it is their turn.
 
+**A new VM for each job, if wanted.** With `reuse: false` in a profile, a VM gets one runner in its life, and goes as soon as that runner is gone. The rules:
+
+- It needs `slots: 1` for every kind of VM of the profile, and the configuration is refused otherwise: jobs beside each other would share a kernel all the same.
+- **What counts is the runner, not the job.** A job can begin and end between two reports, so "this runner had no job" may be wrong. A VM whose runner is gone is
+  never used again, whatever that runner did. The orders of the VM say so, and until they do they still name that runner. So a restart does not forget it.
+- Waiting for a slot would save nothing. `wait_for_slot` and the soft limit do not count for such a profile; `max_vms`, the daily limit and priorities do.
+- `idle_timeout` is only for a VM whose job never came, for example because it was cancelled. Its runner is not taken back for a job of another repository, because
+  the VM could not be used after that.
+- A runner that ends without a job makes its VM count as broken at once, so that its candidate is left alone for a while. Elsewhere the agent says that after three of them, and here there is
+  only one.
+- At `max_vms`, the next job waits until a VM is deleted and the new one has started.
+- Repeating lost jobs is independent of it, and `max_retries: 0` turns that off. A repeated job gets a new VM too.
+- When it is turned on for a fleet that runs, a VM that was used before gets no new runner. If it has a runner that waits already, that one may still take a job.
+
 **Docker's data in memory, if wanted.** Installing packages and unpacking images write many small files, and disks that are reached
 over the network are slow at that. With `docker_memory` the images and containers of a job's own Docker live in memory instead, up to
 that size. It is a part of the job's memory limit, so `job_memory` must be large enough for both. When it is full, the job gets "no
@@ -400,6 +414,7 @@ profiles:
           - { type: n4d-standard-8, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced, slots: 4 }    # also job_memory, docker_memory
   fleet-release:               # without variants
     slots: 1
+    reuse: false               # default true; false: each job gets a new VM, which goes after it
     job_memory: 12g
     docker_memory: 6g          # part of job_memory; without it Docker's data is on the disk
     idle_timeout: 2m
@@ -701,8 +716,8 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   with root in the job.
 - **Jobs of a VM share one Ethernet.** Root in a job can claim the address of the job beside it and so disturb its connections. What
   goes over TLS stays secret.
-- **What stays:** one kernel for all jobs of a VM, and VMs are reused. A kernel exploit in one job can reach the jobs beside it and
-  after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job. Jobs with
+- **What stays:** one kernel for all jobs of a VM, and VMs are reused by default. A kernel exploit in one job can reach the jobs beside it and
+  after it. Whoever does not accept that sets `slots: 1` and `reuse: false`, which gives one fresh VM per job (section 4). Jobs with
   production keys should run in such a profile or elsewhere.
 - **The status page can change two things: the active variant, and the settings in section 5.** The worst that somebody can do with them is
   to choose another variant from the configuration, to let VMs stay idle, or to let jobs wait, all within the same hard limits. It is off

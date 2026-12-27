@@ -51,6 +51,8 @@ type Profile struct {
 	Default     string             // the variant that is active without a choice
 	Choose      Choose             // if there are no variants
 	Soft        SoftLimit          // if there are no variants
+	// NoReuse gives every runner a new VM. Then waiting for a slot saves nothing, so WaitForSlot and the soft limit do not count.
+	NoReuse bool
 }
 
 // Variant is one kind of VM of a profile.
@@ -69,6 +71,9 @@ type SoftLimit struct {
 // SoftOf returns the soft limit of a variant.
 func (s Settings) SoftOf(profile, variant string) (vms int, wait time.Duration) {
 	p := s.Profiles[profile]
+	if p.NoReuse {
+		return 0, s.SoftMaxWait
+	}
 	own := p.Soft
 	if len(p.Variants) > 0 {
 		own = p.Variants[variant].Soft
@@ -227,6 +232,7 @@ type VM struct {
 	StartTime time.Duration // how long it may take until its agent reports. 0: StartTimeout
 	IdleSince time.Time     // since when it has had no job; without meaning while a runner is busy
 	Runners   []Runner      // ordered and not finished
+	Used      bool          // it had a runner that is not among them any more
 }
 
 // NoQueue is the queue of a runner whose repository or profile is not in the configuration any more.
@@ -585,6 +591,9 @@ func (p *plan) holds(q int) bool {
 // hasPlace tells whether a profile has a VM that will have a slot for a job that waits. One that gets no new runner any more does not count.
 // Without such a VM, waiting saves nothing.
 func (p *plan) hasPlace(name string) bool {
+	if p.settings.Profiles[name].NoReuse {
+		return false
+	}
 	return slices.ContainsFunc(p.Create, func(a Create) bool { return a.Candidate.Profile == name }) ||
 		slices.ContainsFunc(p.now.VMs, func(v VM) bool {
 			return v.Profile == name && p.claimed[v.Name] == "" && (p.accepts(v) || v.Phase == Starting && !p.leaves(v) && p.drained(v) == "")
@@ -676,8 +685,11 @@ func (p *plan) fuller(a, b VM) bool {
 	) < 0
 }
 
-// takeBack frees the slot of a runner that waits for a job which does not exist any more.
+// takeBack frees the slot of a runner that waits for a job which does not exist any more. A VM that is not used again has no slot after it.
 func (p *plan) takeBack(q int) bool {
+	if p.settings.Profiles[p.now.Queues[q].Profile].NoReuse {
+		return false
+	}
 	for _, v := range p.now.VMs {
 		if v.Profile != p.now.Queues[q].Profile || !p.accepts(v) || p.claimed[v.Name] != "" {
 			continue
@@ -751,6 +763,8 @@ func (p *plan) drained(v VM) string {
 		return fmt.Sprintf("there is no profile %s any more", v.Profile)
 	case p.now.Now.Sub(v.Created) >= profile.MaxAge:
 		return fmt.Sprintf("older than %s", profile.MaxAge)
+	case profile.NoReuse && v.Used:
+		return "it had its one job"
 	default:
 		return p.replaced(v)
 	}

@@ -31,6 +31,7 @@ func TestEarlierVersions(t *testing.T) {
 					Slots: 1, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, WaitForSlot: 10 * time.Minute, Soft: policy.SoftLimit{MaxVMs: new(0)},
 					Variants: map[string]policy.Variant{},
 				},
+				"fleet-fresh": {Slots: 1, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, NoReuse: true, Variants: map[string]policy.Variant{}},
 			},
 		},
 	}

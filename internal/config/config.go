@@ -136,6 +136,7 @@ type Profile struct {
 	MaxAge         Duration           `yaml:"max_age"`
 	WaitForSlot    Wait               `yaml:"wait_for_slot"` // 0: a job that finds no slot gets a new VM at once
 	MaxRetries     *int               `yaml:"max_retries"`   // 0: a lost job is not repeated
+	Reuse          *bool              `yaml:"reuse"`         // false: a VM gets one job and then goes; nil: true
 	DefaultVariant string             `yaml:"default_variant"`
 	Variants       map[string]Variant `yaml:"variants"`
 }
@@ -179,6 +180,9 @@ func (v Variant) Candidates() iter.Seq2[int, *VM] {
 		}
 	}
 }
+
+// OneJob tells whether every job gets a new VM.
+func (p Profile) OneJob() bool { return p.Reuse != nil && !*p.Reuse }
 
 // All returns the variants by name. A profile without variants has one without a name.
 func (p Profile) All() map[string]Variant {
@@ -688,6 +692,15 @@ func (p Profile) check(k *checker, name string, clouds []string) {
 	k.that(p.MaxAge >= Duration(10*time.Minute) && p.MaxAge <= Duration(7*24*time.Hour), "%s.max_age: need 10m to 168h", at)
 	k.that(p.WaitForSlot >= 0, "%s.wait_for_slot: need 0 or more, or forever", at)
 	k.that(*p.MaxRetries >= 0 && *p.MaxRetries <= 20, "%s.max_retries: need 0 to 20", at)
+	if p.OneJob() {
+		for _, v := range p.All() {
+			one := v.Slots <= 1 // 0 is reported below
+			for _, vm := range v.Candidates() {
+				one = one && v.Share(vm).Slots <= 1
+			}
+			k.that(one, "%s.reuse: false needs slots: 1 for every kind of VM, because each job gets a VM of its own", at)
+		}
+	}
 	if p.Variants == nil {
 		k.that(p.DefaultVariant == "", "%s.default_variant: there are no variants", at)
 		p.Variant.check(k, at, clouds)
@@ -780,8 +793,8 @@ func (c *Config) Policy() policy.Settings {
 	for name, p := range c.Profiles {
 		own := policy.Profile{
 			Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),
-			WaitForSlot: time.Duration(p.WaitForSlot),
-			Variants:    map[string]policy.Variant{}, Default: p.DefaultVariant, Choose: p.choose(), Soft: p.soft(),
+			WaitForSlot: time.Duration(p.WaitForSlot), NoReuse: p.OneJob(),
+			Variants: map[string]policy.Variant{}, Default: p.DefaultVariant, Choose: p.choose(), Soft: p.soft(),
 		}
 		for variant, v := range p.Variants {
 			own.Variants[variant] = policy.Variant{Slots: v.Slots, Choose: v.choose(), Soft: v.soft()}

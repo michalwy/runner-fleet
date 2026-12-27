@@ -111,7 +111,7 @@ func runSimulate(args []string, out io.Writer) error {
 		profile  policy.Profile
 		settings policy.Settings
 	}
-	choices := []choice{{policy.Profile{MaxAge: profile.MaxAge, Choose: profile.ChooseOf(*variant)}, policy.Settings{MaxVMHours: base.MaxVMHours}}}
+	choices := []choice{{policy.Profile{MaxAge: profile.MaxAge, NoReuse: profile.NoReuse, Choose: profile.ChooseOf(*variant)}, policy.Settings{MaxVMHours: base.MaxVMHours}}}
 	choices = each(choices, allSlots, func(c *choice, n int) { c.profile.Slots = n })
 	choices = each(choices, allIdle, func(c *choice, d time.Duration) { c.profile.IdleTimeout = d })
 	choices = each(choices, allHolds, func(c *choice, d time.Duration) { c.profile.WaitForSlot = d })

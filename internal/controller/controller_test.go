@@ -687,6 +687,10 @@ func randomStory(t *testing.T, seed uint64, second string) {
 		f.serve("example/web", number(2), "release")
 		labels["example/api"], labels["example/web"] = []string{"fleet", "release"}, []string{"release"}
 	}
+	oneJob := seed%4 == 3
+	if oneJob {
+		f.profile("release", func(p *policy.Profile) { p.Slots, p.NoReuse = 1, true })
+	}
 	if seed%4 > 1 {
 		f.alike()
 	}
@@ -751,7 +755,11 @@ func randomStory(t *testing.T, seed uint64, second string) {
 	calm = true
 	mu.Unlock()
 	repeated := 0
-	for _, j := range f.check(jobs, 24*time.Hour) {
+	all := f.check(jobs, 24*time.Hour)
+	if oneJob {
+		f.eachItsOwn(slices.DeleteFunc(slices.Clone(all), func(j pretend.Job) bool { return j.Label != "release" }))
+	}
+	for _, j := range all {
 		repeated += j.Attempts - 1
 		if j.Result == "succeeded" {
 			continue

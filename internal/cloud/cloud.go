@@ -109,7 +109,9 @@ type Orders struct {
 	Seq    int64     `json:"seq"` // never used twice
 	Limits JobLimits `json:"limits"`
 	// Slots is how many runners the VM was made for. The agent does not need it. 0: from a version that did not write it.
-	Slots   int      `json:"slots,omitempty"`
+	Slots int `json:"slots,omitempty"`
+	// Used means that the VM had a runner that is not in the orders any more. The agent does not need it either.
+	Used    bool     `json:"used,omitempty"`
 	Runners []Runner `json:"runners"`
 }
 

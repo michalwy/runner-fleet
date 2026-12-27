@@ -232,8 +232,9 @@ type Profile struct {
 	Name        string        `json:"name"`
 	IdleTimeout time.Duration `json:"-"`
 	MaxAge      time.Duration `json:"-"`
-	WaitForSlot time.Duration `json:"-"`        // before a new VM that would not be full; policy.Forever: as long as others have jobs
-	Variants    []Variant     `json:"variants"` // exactly one without a name if the profile has no variants
+	WaitForSlot time.Duration `json:"-"`                        // before a new VM that would not be full; policy.Forever: as long as others have jobs
+	OneJob      bool          `json:"one_job_per_vm,omitempty"` // a VM goes after its first job
+	Variants    []Variant     `json:"variants"`                 // exactly one without a name if the profile has no variants
 	Active      string        `json:"active_variant"`
 	Default     string        `json:"default_variant,omitempty"`
 	Until       time.Time     `json:"active_until,omitzero"` // then the default is active again
