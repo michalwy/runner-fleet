@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -192,6 +193,48 @@ func TestTwoControllersAtOnce(t *testing.T) {
 						t.Errorf("%s waited %s", j.Name, w)
 					}
 				}
+			})
+		})
+	}
+}
+
+// The controller before was killed, so GitHub keeps some of its sessions for a while. Sessions that the new one gives up while GitHub still opens
+// them must not stay either: they would be in the way of its next attempt, and so on without an end.
+func TestTakeOverFromAKilledController(t *testing.T) {
+	for seed := range 5 {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var killed atomic.Bool
+				var slow atomic.Int64
+				f := newFleet(t, func(r *http.Request) pretend.Trouble {
+					switch {
+					case !strings.Contains(r.URL.Path, "/sessions"):
+					case r.Method == http.MethodPost:
+						time.Sleep(time.Duration(slow.Add(1)*37%10) * 50 * time.Millisecond)
+					case killed.Load() && strings.Contains(r.URL.Path, "/example/web/"):
+						return pretend.Refused
+					}
+					return pretend.None
+				})
+				f.serve("example/api", 0, "fleet", "release")
+				f.serve("example/web", 0, "fleet", "release")
+				stop := f.start()
+				time.Sleep(time.Minute + time.Duration(seed)*time.Second)
+				killed.Store(true)
+				_ = stop()
+				killed.Store(false)
+				f.start()
+				time.Sleep(30 * time.Second)
+				if s := f.status(); s.Active || !strings.HasPrefix(s.WaitsFor, "example/web (") {
+					t.Errorf("after 30 seconds: active %v, waits for %q", s.Active, s.WaitsFor)
+				}
+				time.Sleep(150 * time.Second) // GitHub keeps the sessions for 2 minutes
+				if s := f.status(); !s.Active || s.WaitsFor != "" {
+					t.Errorf("after 3 minutes: active %v, waits for %q", s.Active, s.WaitsFor)
+				}
+				f.queueIn("example/web", "release", 1, time.Minute)
+				f.succeeded(f.check(1, 30*time.Minute))
 			})
 		})
 	}

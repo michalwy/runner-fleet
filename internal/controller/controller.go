@@ -150,6 +150,7 @@ type Controller struct {
 
 	mu          sync.Mutex
 	active      chan struct{}     // closed when no other controller works on this fleet
+	waitsFor    string            // the scale set that somebody else has while this controller waits, for people
 	reach       map[string]*reach // by cloud
 	homes       map[string]string // the cloud of every VM that this controller has heard of, by its name
 	vms         map[string]*vm    // by name
@@ -395,6 +396,7 @@ func (c *Controller) begin() {
 	if c.working() || !c.leads() || slices.ContainsFunc(c.queues, func(q *queue) bool { return !q.settled }) {
 		return
 	}
+	c.waitsFor = ""
 	close(c.active)
 }
 
@@ -533,6 +535,9 @@ func (c *Controller) attend(ctx context.Context, q *queue, settled func()) error
 			}
 			// With another session this controller still leads. Then it may be its own session that GitHub has not closed yet.
 			if !working {
+				c.mu.Lock()
+				c.waitsFor = fmt.Sprintf("%s (%s)", q.repo.Name, q.profile)
+				c.mu.Unlock()
 				return fmt.Errorf("%w: %w", errWait, err)
 			}
 			if !leads || time.Since(taken) >= takenFor {

@@ -170,6 +170,9 @@ func (c *Controller) part(in string) float64 {
 
 // pastProblem says for people why the VM hours are not complete, or nothing. The lock must be held.
 func (c *Controller) pastProblem(now time.Time) string {
+	if c.waitsFor != "" {
+		return "This controller asks the clouds only when it has taken over."
+	}
 	if c.holds(now) {
 		return "The cloud has not said yet which VMs existed before this controller started. No new VM is created before it does, or before " +
 			c.begunAt.Add(holdFor).UTC().Format("15:04 UTC") + "."

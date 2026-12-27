@@ -248,9 +248,9 @@ func (o overview) Begins() time.Time {
 
 func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
 
-// HoursUsed tells whether the limit of VM hours keeps new VMs away, as in Obstacles.
+// HoursUsed tells whether the limit of VM hours keeps new VMs away, as in Obstacles. A controller that waits for its turn does not know it.
 func (o overview) HoursUsed() bool {
-	return o.MaxVMHours > 0 && o.VMHours+o.AssumedHours >= o.MaxVMHours
+	return o.WaitsFor == "" && o.MaxVMHours > 0 && o.VMHours+o.AssumedHours >= o.MaxVMHours
 }
 
 // Ago is how long ago something was, or how long it is until then.

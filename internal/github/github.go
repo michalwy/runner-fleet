@@ -36,6 +36,13 @@ var ErrNotInstalled = errors.New("the GitHub App is not installed")
 // VMs for nothing, again and again.
 const freshAfter = 10 * time.Minute
 
+// openTime is how long the answer to a new session is awaited after nobody wants the session any more, only to close it. closeTime is for that.
+// Together they are shorter than the 30 seconds that Kubernetes gives a program to end.
+const (
+	openTime  = 15 * time.Second
+	closeTime = 10 * time.Second
+)
+
 // runnerGroup is the default group, the only one that a repository of a personal account has.
 const runnerGroup = 1
 
@@ -289,9 +296,37 @@ func (s *ScaleSet) Listen(ctx context.Context, handle func(Update)) error {
 	}
 }
 
+// open makes a session. If the context ends meanwhile, GitHub makes the session all the same, and without the answer nobody could close it. Then
+// it would keep every controller out until GitHub forgets it. So the answer is still awaited.
+func (s *ScaleSet) open(ctx context.Context) (*scaleset.MessageSessionClient, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	opening, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(ctx, func() {
+		if wait(opening, openTime) {
+			cancel()
+		}
+	})()
+	return s.client.MessageSessionClient(opening, s.id, "runner-fleet", scaleset.WithRetry(scaleset.DefaultRetryConfig()))
+}
+
+// wait tells whether the time has passed before the context ended.
+func wait(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 // listenOnce opens a session, which starts with fresh numbers. It returns nil when these are too old.
 func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
-	session, err := s.client.MessageSessionClient(ctx, s.id, "runner-fleet", scaleset.WithRetry(scaleset.DefaultRetryConfig()))
+	session, err := s.open(ctx)
 	if err != nil {
 		if errors.Is(err, scaleset.ConflictError) {
 			return fmt.Errorf("%w %s: %w", ErrTaken, s.name, err)
@@ -299,12 +334,15 @@ func (s *ScaleSet) listenOnce(ctx context.Context, handle func(Update)) error {
 		return fmt.Errorf("session of scale set %s: %w", s.name, err)
 	}
 	defer func() {
-		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTime)
 		defer cancel()
 		if err := session.Close(closing); err != nil {
 			s.log.Warn("session not closed; GitHub refuses the next one for a while", "scale_set", s.name, "error", err)
 		}
 	}()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	wanted, news := 0, time.Now()
 	s.mu.Lock()
 	s.answered = news

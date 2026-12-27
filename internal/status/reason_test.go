@@ -44,6 +44,9 @@ func TestReason(t *testing.T) {
 			f.Queues, f.Clouds[0].Problem = nil, "no token"
 		},
 		"This controller decides nothing now": func(f *status.Fleet) { f.Active = false },
+		"This controller waits until GitHub lets it take over": func(f *status.Fleet) {
+			f.Active, f.WaitsFor, f.AssumedHours = false, "example/app (fleet)", 80
+		},
 		"fleet: 3 jobs wait, for a VM · large: 1 job waits, for a VM": func(f *status.Fleet) {
 			f.Profiles = append(f.Profiles, status.Profile{Name: "large", Variants: f.Profiles[0].Variants})
 			f.Queues = append(f.Queues, status.Queue{Repository: "example/app", Profile: "large", Listening: true, Waiting: 1})

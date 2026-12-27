@@ -206,6 +206,16 @@ func TestEmpty(t *testing.T) {
 	}
 }
 
+// A controller that waits for its turn knows nothing about the VM hours, so the page must not blame them.
+func TestWaitsForTheOther(t *testing.T) {
+	_, page := get(t, server(func() status.Fleet {
+		return status.Fleet{Name: "example", Now: now, WaitsFor: "example/app (fleet)", MaxVMHours: 80, AssumedHours: 80}
+	}), "/")
+	if !strings.Contains(page, "Waits for GitHub to take over") || !strings.Contains(page, "another session for example/app (fleet)") || strings.Contains(page, "used up") {
+		t.Error("the page does not say what the controller waits for")
+	}
+}
+
 // A runner has a job, and GitHub has not said which.
 func TestJobWithoutAName(t *testing.T) {
 	f := status.Fleet{Name: "example", Now: now, Active: true, Profiles: []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}}}
