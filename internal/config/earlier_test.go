@@ -25,10 +25,10 @@ func TestEarlierVersions(t *testing.T) {
 			Profiles: map[string]policy.Profile{
 				"fleet": {
 					IdleTimeout: 2 * time.Minute, MaxAge: 6 * time.Hour, WaitForSlot: policy.Forever,
-					Variants: map[string]policy.Variant{"cheap": {Slots: 2}, "fast": {Slots: 3, Choose: policy.Choose{By: policy.ByTime, MaxPrice: 0.5, Similar: 0.05}}}, Default: "cheap",
+					Variants: map[string]policy.Variant{"cheap": {Slots: 2}, "fast": {Slots: 3, Choose: policy.Choose{By: policy.ByTime, MaxPrice: 0.5, Similar: 0.05}, Soft: policy.SoftLimit{MaxVMs: new(3), MaxWait: new(5 * time.Minute)}}}, Default: "cheap",
 				},
 				"fleet-release": {
-					Slots: 1, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, WaitForSlot: 10 * time.Minute,
+					Slots: 1, IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, WaitForSlot: 10 * time.Minute, Soft: policy.SoftLimit{MaxVMs: new(0)},
 					Variants: map[string]policy.Variant{},
 				},
 			},

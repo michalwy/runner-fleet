@@ -678,7 +678,8 @@ func (c *Controller) decide(ctx context.Context) {
 	}
 	c.goWithout()
 	rules, _ := c.rules()
-	d := policy.Decide(rules, c.state(now))
+	state := c.state(now)
+	d := policy.Decide(rules, state)
 	for _, a := range d.Stop {
 		v, r := c.runner(a.Runner)
 		r.stopping = true
@@ -719,8 +720,10 @@ func (c *Controller) decide(ctx context.Context) {
 				"reason", "they would not fill a new VM, and the others will have room")
 		}
 		if d.Soft[i] > 0 && q.soft == 0 {
-			c.log.Info("wait at the soft limit", "repository", q.repo.Name, "profile", q.profile, "jobs", d.Soft[i],
-				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", rules.SoftMaxVMs, rules.SoftMaxWait))
+			variant := rules.Profiles[q.profile].Active(state.Choices[q.profile], now)
+			most, longest := rules.SoftOf(q.profile, variant)
+			c.log.Info("wait at the soft limit", "repository", q.repo.Name, "profile", q.profile, "variant", variant, "jobs", d.Soft[i],
+				"reason", fmt.Sprintf("soft_max_vms is %d, and they have not waited for %s", most, longest))
 		}
 		q.held, q.soft = d.Held[i], d.Soft[i]
 		if q.repo.public {

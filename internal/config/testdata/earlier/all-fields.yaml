@@ -47,6 +47,8 @@ profiles:
         choose_by: time
         max_price: 0.5
         similar: 0.05
+        soft_max_vms: 3
+        soft_max_wait: 5m
         vms:
           - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced, job_time: 0.8, price: 0.2 }
   fleet-release:
@@ -54,6 +56,7 @@ profiles:
     job_memory: 12g
     docker_memory: 512m
     wait_for_slot: 10m
+    soft_max_vms: 0
     vms:
       - { type: e2-standard-4, zone: europe-west1-b }
       - - { type: e2-standard-4, zone: europe-west1-c }

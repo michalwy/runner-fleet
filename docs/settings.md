@@ -5,8 +5,10 @@ configuration and without a restart:
 
 | Setting | What it does |
 |---|---|
-| `limits.soft_max_vms` | With this many VMs or more, jobs wait for a slot, if their profile has a VM. `0` is no soft limit. It cannot be more than `max_vms` |
+| `limits.soft_max_vms` | With this many VMs of a [variant](variants.md) or more, its jobs wait for a slot. `0` is no soft limit. It counts for each variant by itself and cannot be more than `max_vms` |
 | `limits.soft_max_wait` | After this time, such as `15m`, a job may get a VM above the soft limit, up to `max_vms` |
+| `profiles.<name>.variants.<variant>.soft_max_vms`, `.soft_max_wait` | The same for one variant. `default`: as the one below `limits` |
+| `profiles.<name>.soft_max_vms`, `.soft_max_wait` | The same for a profile without variants |
 | `profiles.<name>.idle_timeout` | How long a VM stays without a job, such as `90s` or `5m` |
 | `profiles.<name>.wait_for_slot` | How long jobs that would not fill a new VM wait for a slot of the others: `10m`, `0s` for not at all, or `forever` |
 

@@ -92,7 +92,8 @@ type AWS struct {
 type Limits struct {
 	MaxVMs           int     `yaml:"max_vms"`
 	MaxVMHoursPerDay float64 `yaml:"max_vm_hours_per_day"`
-	// From SoftMaxVMs on, a new VM is only for a job that has waited for SoftMaxWait. 0: there is no soft limit.
+	// From SoftMaxVMs on, a new VM is only for a job that has waited for SoftMaxWait. 0: there is no soft limit. It counts for each variant by
+	// itself, and is for those that have none of their own.
 	SoftMaxVMs  int      `yaml:"soft_max_vms"`
 	SoftMaxWait Duration `yaml:"soft_max_wait"`
 }
@@ -118,6 +119,13 @@ type Variant struct {
 	ChooseBy string   `yaml:"choose_by"`
 	MaxPrice float64  `yaml:"max_price"` // USD for each hour of a VM, ExtraPrice included; 0: no limit
 	Similar  *float64 `yaml:"similar"`   // the part by which others may be worse than the best and are drawn too
+	// The soft limit of this variant. nil: that of Limits.
+	SoftMaxVMs  *int      `yaml:"soft_max_vms"`
+	SoftMaxWait *Duration `yaml:"soft_max_wait"`
+}
+
+func (v Variant) soft() policy.SoftLimit {
+	return policy.SoftLimit{MaxVMs: v.SoftMaxVMs, MaxWait: (*time.Duration)(v.SoftMaxWait)}
 }
 
 func (v Variant) choose() policy.Choose {
@@ -445,13 +453,27 @@ func (c *Config) check() error {
 
 	// Both limits are required: nobody should find out by the bill that there was none.
 	k.that(c.Limits.MaxVMs > 0, "limits.max_vms: need a number above 0")
-	k.that(c.Limits.SoftMaxVMs >= 0 && c.Limits.SoftMaxVMs <= max(0, c.Limits.MaxVMs), "limits.soft_max_vms: need a number from 0 to max_vms")
-	k.that(c.Limits.SoftMaxWait > 0, "limits.soft_max_wait: need more than 0")
+	k.softLimit("limits", c.Limits.SoftMaxVMs, c.Limits.SoftMaxWait, c.Limits.MaxVMs)
 	k.that(c.Limits.MaxVMHoursPerDay > 0, "limits.max_vm_hours_per_day: need a number above 0")
 
 	k.that(len(c.Profiles) > 0, "profiles: need at least one")
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
-		c.Profiles[name].check(&k, name, c.Provider.Names())
+		p := c.Profiles[name]
+		for variant, v := range p.All() {
+			at := "profiles." + name
+			if variant != "" {
+				at += ".variants." + variant
+			}
+			vms, wait := 0, Duration(1)
+			if v.SoftMaxVMs != nil {
+				vms = *v.SoftMaxVMs
+			}
+			if v.SoftMaxWait != nil {
+				wait = *v.SoftMaxWait
+			}
+			k.softLimit(at, vms, wait, c.Limits.MaxVMs)
+		}
+		p.check(&k, name, c.Provider.Names())
 	}
 
 	k.that(len(c.Repositories) > 0, "repositories: need at least one")
@@ -492,6 +514,11 @@ func (c *Config) check() error {
 	return errors.Join(k.errs...)
 }
 
+func (c *checker) softLimit(at string, vms int, wait Duration, maxVMs int) {
+	c.that(vms >= 0 && vms <= max(0, maxVMs), "%s.soft_max_vms: need a number from 0 to max_vms", at)
+	c.that(wait > 0, "%s.soft_max_wait: need more than 0", at)
+}
+
 func (p Profile) check(k *checker, name string, clouds []string) {
 	at := "profiles." + name
 	k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
@@ -507,6 +534,7 @@ func (p Profile) check(k *checker, name string, clouds []string) {
 	k.that(p.Slots == 0 && p.JobMemory == 0 && p.DockerMemory == 0 && p.VMs == nil,
 		"%s: slots, job_memory, docker_memory and vms belong into each of the variants", at)
 	k.that(p.ChooseBy == "" && p.MaxPrice == 0 && p.Similar == nil, "%s: choose_by, max_price and similar belong into the variants", at)
+	k.that(p.SoftMaxVMs == nil && p.SoftMaxWait == nil, "%s: soft_max_vms and soft_max_wait belong into the variants, or below limits for all", at)
 	_, known := p.Variants[p.DefaultVariant]
 	k.that(known, "%s.default_variant: need one of the variants", at)
 	for _, variant := range slices.Sorted(maps.Keys(p.Variants)) {
@@ -583,10 +611,10 @@ func (c *Config) Policy() policy.Settings {
 		own := policy.Profile{
 			Slots: p.Slots, IdleTimeout: time.Duration(p.IdleTimeout), MaxAge: time.Duration(p.MaxAge),
 			WaitForSlot: time.Duration(p.WaitForSlot),
-			Variants:    map[string]policy.Variant{}, Default: p.DefaultVariant, Choose: p.choose(),
+			Variants:    map[string]policy.Variant{}, Default: p.DefaultVariant, Choose: p.choose(), Soft: p.soft(),
 		}
 		for variant, v := range p.Variants {
-			own.Variants[variant] = policy.Variant{Slots: v.Slots, Choose: v.choose()}
+			own.Variants[variant] = policy.Variant{Slots: v.Slots, Choose: v.choose(), Soft: v.soft()}
 		}
 		s.Profiles[name] = own
 	}
