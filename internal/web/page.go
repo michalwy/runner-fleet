@@ -338,15 +338,41 @@ func (o overview) Outside(queue int) *outside {
 	if slices.ContainsFunc(o.Queues[:queue], func(q status.Queue) bool { return q.Repository == name }) {
 		return nil
 	}
+	return o.outside(func(repository string) bool { return repository == name })
+}
+
+// Watches tells whether the configuration wants repositories that cannot use the fleet, also before they are known.
+func (o overview) Watches() bool { return o.Elsewhere != nil && o.Elsewhere.Watched != nil }
+
+// Watched counts for all repositories that cannot use the fleet together, so that the table keeps its size.
+func (o overview) Watched() *outside {
+	return o.outside(func(repository string) bool {
+		return !slices.ContainsFunc(o.Queues, func(q status.Queue) bool { return q.Repository == repository })
+	})
+}
+
+// FleetColumns is how many columns of the table of repositories are about the fleet.
+func (o overview) FleetColumns() int {
+	n := 8
+	if o.Day().Others() > 0 {
+		n++
+	}
+	if o.Priced() {
+		n += 2
+	}
+	return n
+}
+
+func (o overview) outside(of func(repository string) bool) *outside {
 	n := &outside{}
 	for _, j := range o.Elsewhere.Current {
-		if j.Repository == name && !j.Started.IsZero() {
+		if of(j.Repository) && !j.Started.IsZero() {
 			n.Running++
 			n.Cost += j.Cost
 		}
 	}
 	for _, j := range o.Elsewhere.Ended {
-		if j.Repository == name {
+		if of(j.Repository) {
 			n.Ended++
 			n.Cost += j.Cost
 			if j.Result == "failed" {

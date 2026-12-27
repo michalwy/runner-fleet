@@ -317,6 +317,9 @@ type History struct {
 type Elsewhere struct {
 	MaxCallsPerHour int     `yaml:"max_calls_per_hour"` // to GitHub, for all repositories
 	Places          []Place `yaml:"places"`
+	// Repositories are looked at too, but cannot use the fleet: owner/name, or owner/* for all that the App can see.
+	Repositories []string `yaml:"repositories"`
+	GitHub       *GitHub  `yaml:"github"` // an App that only reads; nil: that of the fleet
 }
 
 // GitHubPlace is the place that is known without a configuration: the runners that GitHub hosts.
@@ -464,6 +467,7 @@ var (
 	// The name of the fleet becomes a label and the beginning of the names of VMs and runners.
 	fleetName   = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$`)
 	profileName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+	watchedName = regexp.MustCompile(`^[A-Za-z0-9-]+/([*]|[A-Za-z0-9._-]+)$`)
 	repoName    = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 	// A name in Kubernetes, without dots.
 	kubernetesName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -620,6 +624,16 @@ func (c *Config) check() error {
 
 func (e *Elsewhere) check(k *checker) {
 	k.that(e.MaxCallsPerHour >= 100 && e.MaxCallsPerHour <= 3000, "elsewhere.max_calls_per_hour: need 100 to 3000")
+	watched := map[string]bool{}
+	for i, r := range e.Repositories {
+		k.that(watchedName.MatchString(r), "elsewhere.repositories[%d]: need owner/name, or owner/* for all of them", i)
+		k.that(!watched[strings.ToLower(r)], "elsewhere.repositories[%d]: %s is there twice", i, r)
+		watched[strings.ToLower(r)] = true
+	}
+	if e.GitHub != nil {
+		k.that(e.GitHub.AppID > 0, "elsewhere.github.app_id: missing")
+		k.that(e.GitHub.PrivateKeyFile != "", "elsewhere.github.private_key_file: missing")
+	}
 	pattern := func(s string) bool {
 		_, err := path.Match(s, "")
 		return s != "" && err == nil

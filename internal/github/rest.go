@@ -21,6 +21,8 @@ type rest struct {
 	repo string // owner/name
 	http *http.Client
 	app  scaleset.JWTProvider
+	// owner is an account whose repositories are only read. Then there is no repo.
+	owner string
 
 	mu           sync.Mutex
 	installation int64
@@ -89,7 +91,12 @@ func (r *rest) exchange(ctx context.Context, method, path, token, mark string, b
 	return resp.Header, false, json.Unmarshal(b, reply)
 }
 
-// findInstallation asks where the App is installed for this repository.
+func isMissing(err error) bool {
+	var e *apiError
+	return errors.As(err, &e) && e.Status == http.StatusNotFound
+}
+
+// findInstallation asks where the App is installed for this repository or account.
 func (r *rest) findInstallation(ctx context.Context) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -103,13 +110,20 @@ func (r *rest) findInstallation(ctx context.Context) (int64, error) {
 	var reply struct {
 		ID int64 `json:"id"`
 	}
-	err = r.send(ctx, http.MethodGet, "/repos/"+r.repo+"/installation", app, nil, &reply)
-	var e *apiError
-	if errors.As(err, &e) && e.Status == http.StatusNotFound {
-		return 0, fmt.Errorf("%w for %s", ErrNotInstalled, r.repo)
+	of, paths := r.repo, []string{"/repos/" + r.repo}
+	if r.owner != "" { // nobody has said if it is a person or an organization
+		of, paths = r.owner, []string{"/users/" + r.owner, "/orgs/" + r.owner}
+	}
+	for _, path := range paths {
+		if err = r.send(ctx, http.MethodGet, path+"/installation", app, nil, &reply); !isMissing(err) {
+			break
+		}
+	}
+	if isMissing(err) {
+		return 0, fmt.Errorf("%w for %s", ErrNotInstalled, of)
 	}
 	if err != nil {
-		return 0, fmt.Errorf("installation of the GitHub App for %s: %w", r.repo, err)
+		return 0, fmt.Errorf("installation of the GitHub App for %s: %w", of, err)
 	}
 	r.installation = reply.ID
 	return reply.ID, nil
@@ -134,7 +148,11 @@ func (r *rest) installationToken(ctx context.Context) (string, error) {
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	path := fmt.Sprintf("/app/installations/%d/access_tokens", id)
-	if err := r.send(ctx, http.MethodPost, path, app, nil, &reply); err != nil {
+	var body any
+	if r.owner != "" { // who only reads needs no more, whatever the App may do
+		body = map[string]any{"permissions": map[string]string{"actions": "read", "metadata": "read"}}
+	}
+	if err := r.send(ctx, http.MethodPost, path, app, body, &reply); err != nil {
 		return "", fmt.Errorf("installation token: %w", err)
 	}
 	r.token, r.expires = reply.Token, reply.ExpiresAt

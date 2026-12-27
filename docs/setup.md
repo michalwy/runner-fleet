@@ -59,6 +59,8 @@ Create a GitHub App without a webhook and install it **only for the repositories
 
 Save a private key as a file for the controller.
 
+To see the jobs of other repositories too, take [a second App that only reads](elsewhere.md#other-repositories).
+
 ## 4. Controller
 
 Every commit on `main` that passed CI is published as `ghcr.io/michalwy/runner-fleet`, for linux/amd64 only, with two tags:

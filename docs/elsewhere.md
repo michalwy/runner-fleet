@@ -23,18 +23,42 @@ elsewhere:
   nowhere is `Other`.
 - **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: free
   minutes and discounts are not in it. Without a price there is no cost. The prices above are examples, so look up yours.
-- **Only the repositories of the configuration** are looked at. The GitHub App needs no other permission.
+- **Only the repositories of the fleet** are looked at, unless you name [others](#other-repositories). The GitHub App needs no other permission.
+
+## Other repositories
+
+The controller can look at repositories that do not use the fleet and cannot use it. Public ones are fine too, because nothing of the fleet runs for them.
+
+```yaml
+elsewhere:
+  repositories: ["example/*"]    # owner/name, or owner/* for all that the App can see
+  github:                        # an App of its own that only reads
+    app_id: 654321
+    private_key_file: /run/secrets/github-app-reader.pem
+```
+
+- **`owner/*`** means what the GitHub App is installed for. New repositories come by themselves within 15 minutes, and those that are archived are left out. If the App is installed for
+  selected repositories only, GitHub is the place to choose them.
+- **`github`:** take a second GitHub App for this. That of the fleet may administer each repository for which it is installed, so do not install it where the fleet does not work. The second one
+  needs no webhook and only the repository permissions *Actions: read* and *Metadata: read*. Install it for **all repositories** of the account, those of the fleet included: the controller
+  then asks for everything on this page with it, and its calls are not taken from those of the fleet. A private App can only be installed for the account that owns it.
+- **Its key is still a secret:** *Actions: read* covers the logs and artifacts of private repositories too, not only the list of jobs. The controller never asks for them, but whoever has the key
+  can.
+- **Without `github`** the App of the fleet is used, with a token that can only read. It sees only the repositories for which it is installed.
+- If the key is missing or does not work, the page and the log say so, and the fleet goes on.
 
 ## How many calls it takes
 
 GitHub allows an App 5000 calls in an hour, and the fleet needs some of them. Questions whose answer is still the same do not count, so a quiet repository takes almost none:
 
 - once a minute one for each repository in which a workflow run began, went on or ended;
+- one every 15 minutes for each 100 repositories that the App can see, only with `repositories`. One of those in which nothing has run for a day is looked at every 5 minutes, so its next job
+  is seen a little later;
 - once a minute one for each workflow run in which something changed, and one after its end;
 - after the start one for each workflow run of the last 24 hours, at most 100 in a minute and only while half of the calls are left. With a [database](statistics.md) only for those that ended
   since an earlier controller looked.
 
-`max_calls_per_hour` is the limit for all of that, 100 to 3000. Besides, the controller stops asking when GitHub allows fewer than 2000 more calls in the hour, until the next hour
+`max_calls_per_hour` is the limit for all of that, 100 to 3000. Besides, the controller stops asking when GitHub allows fewer than 2000 more calls in the hour (100 with an App of its own), until the next hour
 begins. Then these jobs are a little old, and the fleet goes on.
 
 Two [metrics](watching.md#metrics) show it: `runner_fleet_elsewhere_calls_total`, and `runner_fleet_github_calls_left`. In an hour without jobs the second one should fall by about as
@@ -43,7 +67,7 @@ much as the first one grows with `answer="changed"`. If it falls by those with `
 ## Where they are
 
 - **[Now](watching.md):** the list of jobs has all jobs at first, and the choice "Fleet" for those of the fleet only. Those elsewhere have the sign of GitHub or the first letter of their place where the
-  others have the icon of the cloud. The table of repositories has a part for them. Everything else on this page is about the fleet only.
+  others have the icon of the cloud. The table of repositories has a part for them, and one line for all repositories together that cannot use the fleet. Everything else on this page is about the fleet only.
 - **[Statistics](statistics.md):** all jobs count at first. Choose with "Where", and compare the places in the table "By Where". On the page of one job you see how long it takes in each place
   and what it costs there. VMs, lost and unused ones, are always those of the fleet.
 - The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has those that wait and run now, in `elsewhere`.

@@ -28,13 +28,17 @@ const (
 	again = 15 * time.Minute
 	// reserve is what the fleet needs of the calls that GitHub allows in an hour.
 	reserve = 2000
+	// few is the same if another App asks, whose calls the fleet does not need.
+	few = 100
 	// longest is how long a run can go on so that all its jobs of the last 24 hours are found.
 	longest = 6 * time.Hour
 	// margin is for news that GitHub shows late.
 	margin = 2 * time.Minute
 	// early is how many of the runs from before the start are read in one round. Those that go on must not wait for them.
-	early    = 100
-	refused  = 10 * time.Minute // how long nobody asks after GitHub refused
+	early   = 100
+	refused = 10 * time.Minute // how long nobody asks after GitHub refused
+	// rarely is how often a repository is looked at that cannot use the fleet and in which nothing has run for a day.
+	rarely   = 5 * time.Minute
 	callTime = time.Minute
 	maxPages = 20
 	maxTries = 5
@@ -61,13 +65,17 @@ type Watcher struct {
 	Fleet        string
 	Web          string // the address of GitHub's pages
 	Config       config.Elsewhere
-	Repositories []Repository
+	Repositories []Repository                        // those of the fleet
+	Accounts     []Account                           // with those of Config.Repositories
+	Own          bool                                // the calls are not those of the fleet, because another App asks
 	Leads        func() bool                         // only one controller asks
 	Recall       func(context.Context) (Past, error) // nil: nobody remembers anything
 	Log          *slog.Logger
 
 	repos []*repo
-	calls float64 // that are left
+	past  Past
+	found map[string]*found // by account
+	calls float64           // that are left
 	since time.Time
 	pause time.Time
 	fails map[string]bool // by repository, and "" for the past
@@ -78,12 +86,14 @@ type Watcher struct {
 
 type repo struct {
 	Repository
-	reader *github.Reader
-	runs   map[int64]*run
-	ended  map[int64]status.Job
-	listed time.Time // all of a day
-	read   time.Time
-	calls  status.Calls
+	watched bool // it cannot use the fleet
+	asked   time.Time
+	reader  *github.Reader
+	runs    map[int64]*run
+	ended   map[int64]status.Job
+	listed  time.Time // all of a day
+	read    time.Time
+	calls   status.Calls
 }
 
 type run struct {
@@ -100,9 +110,9 @@ func (r *run) unread() bool { return r.Done() && r.done < r.Attempt }
 
 // Run looks until the context ends.
 func (w *Watcher) Run(ctx context.Context) {
-	w.fails = map[string]bool{}
+	w.fails, w.found = map[string]bool{}, map[string]*found{}
 	for _, r := range w.Repositories {
-		w.repos = append(w.repos, &repo{Repository: r, runs: map[int64]*run{}, ended: map[int64]status.Job{}, calls: status.Calls{Repository: r.Name}})
+		w.repos = append(w.repos, newRepo(r))
 	}
 	w.calls, w.since = float64(w.Config.MaxCallsPerHour), time.Now()
 	tick := time.NewTicker(every)
@@ -123,6 +133,10 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 }
 
+func newRepo(r Repository) *repo {
+	return &repo{Repository: r, runs: map[int64]*run{}, ended: map[int64]status.Job{}, calls: status.Calls{Repository: r.Name}}
+}
+
 // Status returns what is known.
 func (w *Watcher) Status() *status.Elsewhere {
 	w.mu.Lock()
@@ -130,7 +144,7 @@ func (w *Watcher) Status() *status.Elsewhere {
 	s := w.result
 	s.Priced = slices.ContainsFunc(w.Config.Places, func(p config.Place) bool { return len(p.Prices) > 0 })
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
-	s.Calls = slices.Clone(s.Calls)
+	s.Calls, s.Watched = slices.Clone(s.Calls), slices.Clone(s.Watched)
 	for i, c := range s.Calls {
 		if !time.Now().Before(c.Until) { // GitHub has begun to count anew
 			s.Calls[i].Left, s.Calls[i].Until = 0, time.Time{}
@@ -153,12 +167,17 @@ func (w *Watcher) recall(ctx context.Context) {
 		}
 		return
 	}
+	w.past = past
 	for _, r := range w.repos {
-		r.read = past.Read[r.Name]
-		for _, j := range past.Jobs {
-			if j.Repository == r.Name {
-				r.ended[j.ID] = j
-			}
+		r.recall(past)
+	}
+}
+
+func (r *repo) recall(past Past) {
+	r.read = past.Read[r.Name]
+	for _, j := range past.Jobs {
+		if j.Repository == r.Name {
+			r.ended[j.ID] = j
 		}
 	}
 }
@@ -167,17 +186,22 @@ func (w *Watcher) round(ctx context.Context) {
 	now := time.Now()
 	most := float64(w.Config.MaxCallsPerHour)
 	w.calls, w.since = min(most, w.calls+most*now.Sub(w.since).Hours()), now
-	problem := ""
+	problem := w.find(ctx, now)
 	var todo []*job
 	var listed []*repo
 	for _, r := range w.repos {
-		if problem = w.stopped(now); problem != "" {
+		if r.watched && len(r.runs) == 0 && now.Sub(r.asked) < rarely {
+			continue
+		}
+		if stop := w.stopped(now); stop != "" {
+			problem = stop
 			break
 		}
 		if err := w.list(ctx, r, now); err != nil {
 			problem = w.failed(ctx, r, now, err)
 			continue
 		}
+		r.asked = now
 		listed = append(listed, r)
 		for _, run := range r.runs {
 			if run.unread() || !run.Done() {
@@ -239,12 +263,16 @@ func (w *Watcher) stopped(now time.Time) string {
 	if w.calls < 1 {
 		return "all calls of elsewhere.max_calls_per_hour are used"
 	}
+	keep, why := reserve, "the fleet needs the calls that GitHub still allows"
+	if w.Own {
+		keep, why = few, "GitHub allows only few more calls in this hour"
+	}
 	for _, r := range w.repos {
 		if r.reader == nil {
 			continue
 		}
-		if left, until := r.reader.Left(); now.Before(until) && left < reserve {
-			return "the fleet needs the calls that GitHub still allows"
+		if left, until := r.reader.Left(); now.Before(until) && left < keep {
+			return why
 		}
 	}
 	return ""
@@ -404,7 +432,13 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 
 func (w *Watcher) publish(now time.Time, problem string) {
 	s := status.Elsewhere{Problem: problem, Read: map[string]time.Time{}}
+	if len(w.Accounts) > 0 {
+		s.Watched = []string{}
+	}
 	for _, r := range w.repos {
+		if r.watched {
+			s.Watched = append(s.Watched, r.Name)
+		}
 		s.Calls = append(s.Calls, r.calls)
 		if !r.read.IsZero() {
 			s.Read[r.Name] = r.read

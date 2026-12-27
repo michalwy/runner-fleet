@@ -92,6 +92,8 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
 
 # elsewhere:                     # also shows the jobs of these repositories that run outside the fleet; {} for GitHub's own runners only: docs/elsewhere.md
 #   max_calls_per_hour: 1000     # to GitHub, for all repositories; default 1000
+#   repositories: ["example/*"]  # these too, although they cannot use the fleet: owner/name, or owner/* for all that the App can see; default: none
+#   github: { app_id: 654321, private_key_file: /run/secrets/github-app-reader.pem }    # an App that only reads; default: the one above
 #   places:
 #     - { name: Ubicloud, labels: ["ubicloud*"], prices: { ubicloud-standard-2: 0.001 } }    # prices: USD for each minute, only if a cost should be shown
 #     - { name: GitHub, prices: { "ubuntu-*": 0.006 } }    # GitHub's own runners are known without labels

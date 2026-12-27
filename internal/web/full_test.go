@@ -202,6 +202,22 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 			t.Errorf("%s has not %d jobs elsewhere", path, n)
 		}
 	}
+	if strings.Contains(all, "Others (") {
+		t.Error("a line for repositories that nobody wants to see")
+	}
+	f.Elsewhere.Watched = []string{"example/docs", "example/tools"}
+	f.Elsewhere.Ended = append(f.Elsewhere.Ended, status.Job{ID: 77, Name: "spelling", Repository: "example/docs", Place: "GitHub", Machine: "ubuntu-24.04", Runner: "GitHub Actions 7", Result: "failed", Ended: now.Add(-time.Minute), Ran: time.Minute, Cost: 0.006})
+	_, watched := get(t, h, "/")
+	if !strings.Contains(watched, `<td title="They cannot use the fleet: example/docs, example/tools">Others (2)</td><td colspan="10"></td><td class="n now-n"><span class="zero">0</span></td><td class="n">1</td><td class="n">1</td><td class="n">$0.006</td>`) ||
+		!strings.Contains(watched, "spelling") {
+		t.Error("the repositories that cannot use the fleet are missing")
+	}
+	if figures(watched) != figures(without) {
+		t.Error("their jobs are in the figures of the fleet")
+	}
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		_ = os.WriteFile(dir+"/watched.html", []byte(watched), 0o600)
+	}
 	f.Elsewhere.Problem, f.Elsewhere.Unread = "GitHub refused to answer", 3
 	if _, page := get(t, h, "/"); !strings.Contains(page, "of 3 workflow runs that are still to be read, news from outside the fleet, because GitHub refused to answer.") {
 		t.Error("the page does not say what is missing")
