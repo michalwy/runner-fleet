@@ -143,7 +143,9 @@ func (w *Watcher) Status() *status.Elsewhere {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s := w.result
-	s.Priced = slices.ContainsFunc(w.Config.Places, func(p config.Place) bool { return len(p.Prices) > 0 })
+	s.Priced = slices.ContainsFunc(w.Config.Places, func(p config.Place) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Values(p.Prices)), func(usd float64) bool { return usd > 0 })
+	})
 	s.Places = nil
 	for _, p := range w.Config.Places {
 		s.Places = append(s.Places, p.Name)
@@ -169,6 +171,9 @@ func (w *Watcher) recall(ctx context.Context) {
 	call, cancel := context.WithTimeout(ctx, callTime)
 	defer cancel()
 	past, err := w.Recall(call)
+	for i := range past.Jobs {
+		w.again(&past.Jobs[i])
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			w.Log.Warn("the earlier jobs outside the fleet are read from GitHub again", "error", err)
@@ -432,7 +437,9 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			continue
 		}
 		place, machine := w.place(j)
-		free := r.public != nil && *r.public && standard(place, machine) && (j.Group == "" || j.Hosted())
+		price, priced := Price(w.Config.Places, place, machine)
+		gratis := priced && price == 0
+		free := gratis || r.public != nil && *r.public && standard(place, machine) && (j.Group == "" || j.Hosted())
 		if before, ok := r.ended[j.ID]; ok && !before.Unsure { // the repository was as it was then
 			free = before.Free
 		}
@@ -440,7 +447,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			if free {
 				return 0
 			}
-			return w.cost(place, machine, ran)
+			return charged(price, ran)
 		}
 		url := fmt.Sprintf("%s/%s/actions/runs/%d", w.Web, r.Name, run.ID)
 		switch j.Status {
@@ -458,7 +465,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			known[had{j.Runner, j.Started}] = true
 			r.ended[j.ID] = status.Job{
 				ID: j.ID, Name: j.Name, Workflow: j.Workflow, Repository: r.Name, Runner: j.Runner, URL: url, Result: github.Result(j.Conclusion), Ended: j.Completed,
-				Waited: j.Waited(), Ran: j.Ran(), Place: place, Machine: machine, Cost: cost(j.Ran()), Free: free, Unsure: r.public == nil,
+				Waited: j.Waited(), Ran: j.Ran(), Place: place, Machine: machine, Cost: cost(j.Ran()), Free: free, Unsure: r.public == nil && !gratis,
 			}
 		}
 	}
@@ -527,16 +534,52 @@ var hosted = []string{"ubuntu-*", "windows-*", "macos-*"}
 
 // place returns where a job runs and the label that says so.
 func (w *Watcher) place(j github.AnyJob) (name, machine string) {
-	for _, p := range w.Config.Places {
-		if l := match(p.Labels, j.Labels); l != "" {
-			return p.Name, l
-		}
+	runner := j.Runner
+	if j.Hosted() {
+		runner = "" // GitHub chose the name
+	}
+	if name, machine = find(w.Config.Places, j.Labels, runner); name != "" {
+		return name, machine
 	}
 	l := match(hosted, j.Labels)
 	if j.Hosted() || l != "" && !slices.Contains(j.Labels, "self-hosted") {
 		return config.GitHubPlace, cmp.Or(l, first(j.Labels))
 	}
 	return Other, first(j.Labels)
+}
+
+// find returns the first configured place that fits, and the label.
+func find(places []config.Place, labels []string, runner string) (name, machine string) {
+	for _, p := range places {
+		if l := match(p.Labels, labels); l != "" {
+			return p.Name, l
+		}
+		if runner != "" && match(p.Runners, []string{runner}) != "" {
+			return p.Name, first(labels)
+		}
+	}
+	return "", ""
+}
+
+// Find returns the configured place of a job that had none when it ended, or nothing. Only one of its labels is still known.
+func Find(places []config.Place, machine, runner string) string {
+	name, _ := find(places, []string{machine}, runner)
+	return name
+}
+
+// again looks for the place of a job that an earlier configuration did not know.
+func (w *Watcher) again(j *status.Job) {
+	if j.Place != Other {
+		return
+	}
+	name := Find(w.Config.Places, j.Machine, j.Runner)
+	if name == "" {
+		return
+	}
+	j.Place = name
+	if usd, ok := Price(w.Config.Places, name, j.Machine); ok {
+		j.Cost, j.Free, j.Unsure = charged(usd, j.Ran), usd == 0, false
+	}
 }
 
 func first(labels []string) string {
@@ -563,15 +606,18 @@ func fits(pattern, label string) bool {
 	return ok
 }
 
-// cost is that of all minutes that began, or 0 without a price. The longest pattern is the most exact one.
-func (w *Watcher) cost(place, machine string, ran time.Duration) float64 {
-	price, by := 0.0, ""
-	for _, p := range w.Config.Places {
-		for pattern, usd := range p.Prices {
+// Price is that of a minute, if there is one. The longest pattern is the most exact one.
+func Price(places []config.Place, place, machine string) (usd float64, known bool) {
+	by := ""
+	for _, p := range places {
+		for pattern, price := range p.Prices {
 			if p.Name == place && fits(pattern, machine) && cmp.Or(cmp.Compare(len(pattern), len(by)), cmp.Compare(pattern, by)) > 0 {
-				price, by = usd, pattern
+				usd, by = price, pattern
 			}
 		}
 	}
-	return price * math.Ceil(ran.Minutes())
+	return usd, by != ""
 }
+
+// charged is the price of all minutes that began.
+func charged(usd float64, ran time.Duration) float64 { return usd * math.Ceil(ran.Minutes()) }

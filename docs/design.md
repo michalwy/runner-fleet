@@ -761,7 +761,8 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
     read, whichever App it is.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
   - **Places and prices are in the configuration.** The code knows only GitHub's own runners, and that the standard ones are free in a public repository. The list of runs says if it is one. That is
-    kept with each job, because a repository can change. Jobs that an earlier version saved without it get it once, from what the repository is then.
+    kept with each job, because a repository can change. A machine of one's own is known by the name of its runner, and its icon is a file of the installation: a page shows it as a picture, in which no
+    script runs. Jobs without a place get the one that a later configuration has for them. Jobs that an earlier version saved without it get it once, from what the repository is then.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is in the database, and a metric for each VM, which the controller reads back from
   Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.

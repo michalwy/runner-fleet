@@ -23,6 +23,7 @@ type memory struct {
 	vms      map[string]history.VM
 	writes   int
 	migrated int
+	settled  int
 	before   time.Time
 
 	elsewhere []status.Job
@@ -59,6 +60,18 @@ func (m *memory) SaveElsewhere(_ context.Context, jobs []status.Job, read map[st
 	m.Lock()
 	defer m.Unlock()
 	m.elsewhere, m.read = append(m.elsewhere, jobs...), read
+	return nil
+}
+
+func (m *memory) Settle(_ context.Context, unknown string, find history.Finder) error {
+	m.Lock()
+	defer m.Unlock()
+	m.settled++
+	for i, j := range m.elsewhere {
+		if place, _ := find(j.Machine, j.Runner); j.Place == unknown && place != "" {
+			m.elsewhere[i].Place = place
+		}
+	}
 	return nil
 }
 
@@ -118,5 +131,32 @@ func TestRecorder(t *testing.T) {
 		store.Unlock()
 		stop()
 		<-done
+	})
+}
+
+// The places of the configuration are given to earlier jobs once after the start, and again only if it failed.
+func TestRecorderSettles(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &memory{jobs: map[string]status.Job{}, vms: map[string]history.VM{}, down: true, elsewhere: []status.Job{{ID: 1, Place: "Other", Runner: "bench-1"}, {ID: 2, Place: "Other", Runner: "x"}}}
+		r := history.Recorder{
+			Store: store, Fleet: func() status.Fleet { return status.Fleet{Active: true, Now: time.Now()} }, Keep: 48 * time.Hour, Log: slog.New(slog.DiscardHandler),
+			Unknown: "Other", Find: func(_, runner string) (string, *float64) { return map[string]string{"bench-1": "Workshop"}[runner], nil },
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { r.Run(ctx); close(done) }()
+		time.Sleep(time.Minute)
+		store.Lock()
+		if store.settled != 0 {
+			t.Error("the store is down")
+		}
+		store.down = false
+		store.Unlock()
+		time.Sleep(5 * time.Minute)
+		cancel()
+		<-done
+		if store.settled != 1 || store.elsewhere[0].Place != "Workshop" || store.elsewhere[1].Place != "Other" {
+			t.Errorf("%d times: %+v", store.settled, store.elsewhere)
+		}
 	})
 }

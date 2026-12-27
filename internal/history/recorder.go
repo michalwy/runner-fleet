@@ -22,6 +22,9 @@ type Recorder struct {
 	Fleet func() status.Fleet
 	Keep  time.Duration
 	Log   *slog.Logger
+	// Find knows the places outside the fleet. Those without one were saved as Unknown. Nil: there are none.
+	Find    Finder
+	Unknown string
 
 	saved  map[string]status.Job // by runner
 	others map[int64]status.Job  // those saved that ran elsewhere
@@ -29,6 +32,7 @@ type Recorder struct {
 	vms    map[string]VM         // that are not saved as they were last
 	fails  bool
 	forgot time.Time
+	found  bool // the places are in the store
 	ready  bool // the store is what this version needs
 }
 
@@ -94,6 +98,10 @@ func (r *Recorder) record(ctx context.Context) {
 		err = r.Store.Save(ctx, jobs, vms)
 		if err == nil {
 			err = r.Store.SaveElsewhere(ctx, elsewhere, read, public)
+		}
+		if err == nil && r.Find != nil && !r.found {
+			err = r.Store.Settle(ctx, r.Unknown, r.Find)
+			r.found = err == nil
 		}
 		r.ready = err == nil // it may be another database now, for example an older backup
 	}

@@ -149,6 +149,32 @@ func (p *Postgres) SaveElsewhere(ctx context.Context, jobs []status.Job, read ma
 	return p.written(p.pool.SendBatch(ctx, &all).Close())
 }
 
+// settle keeps a cost that is known. As everywhere, each minute that began has its price.
+const settle = `UPDATE elsewhere e SET place = n.place, cost = coalesce(e.cost, nullif(n.price * ceil(e.ran / 60), 0)), free = CASE WHEN n.price = 0 THEN true ELSE e.free END
+FROM unnest($3::text[], $4::text[], $5::text[], $6::double precision[]) AS n (machine, runner, place, price)
+WHERE e.fleet = $1 AND e.place = $2 AND e.machine = n.machine AND e.runner = n.runner`
+
+// Settle is part of Store.
+func (p *Postgres) Settle(ctx context.Context, unknown string, find Finder) error {
+	rows, err := p.pool.Query(ctx, "SELECT DISTINCT machine, runner FROM elsewhere WHERE fleet = $1 AND place = $2", p.fleet, unknown)
+	if err != nil {
+		return p.written(err)
+	}
+	var machines, runners, places []string
+	var prices []*float64
+	var machine, runner string
+	_, err = pgx.ForEachRow(rows, []any{&machine, &runner}, func() error {
+		if place, price := find(machine, runner); place != "" {
+			machines, runners, places, prices = append(machines, machine), append(runners, runner), append(places, place), append(prices, price)
+		}
+		return nil
+	})
+	if err == nil && len(places) > 0 {
+		_, err = p.pool.Exec(ctx, settle, p.fleet, unknown, machines, runners, places, prices)
+	}
+	return p.written(err)
+}
+
 // Elsewhere is part of Store.
 func (p *Postgres) Elsewhere(ctx context.Context, since time.Time) (all []status.Job, read map[string]time.Time, err error) {
 	read = map[string]time.Time{}
@@ -216,11 +242,11 @@ const numbers = `count(*), count(*) FILTER (WHERE result = 'succeeded'), count(*
     coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited), 0), coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY waited), 0),
     coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
     coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
-    coalesce(sum(cost), 0), count(cost), count(*) FILTER (WHERE place <> ''), coalesce(sum(cost) FILTER (WHERE place <> ''), 0),
+    coalesce(sum(cost), 0), count(cost), count(*) FILTER (WHERE free), count(*) FILTER (WHERE place <> ''), coalesce(sum(cost) FILTER (WHERE place <> ''), 0),
     coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited) FILTER (WHERE place = ''), 0)`
 
 func (n *Numbers) fields() []any {
-	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced, &n.Elsewhere, &n.ElsewhereCost, &n.FleetWaited}
+	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced, &n.Free, &n.Elsewhere, &n.ElsewhereCost, &n.FleetWaited}
 }
 
 func (g *Group) key() []any {

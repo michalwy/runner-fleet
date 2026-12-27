@@ -20,12 +20,34 @@ elsewhere:
 
 - **`places`:** where a job runs is known by its label. In a pattern `*` stands for anything, and the first place that fits counts. GitHub's own runners are known without labels: by what GitHub
   says about the runner, and before the job has one by `ubuntu-*`, `windows-*` and `macos-*`. Give a larger runner of GitHub that has another name to `GitHub` with `labels`. What fits
-  nowhere is `Other`.
+  nowhere is `Other`. [Machines of your own](#machines-of-your-own) can be told apart by the name of the runner.
 - **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: free
-  minutes and discounts are not in it. Without a price there is no cost. The prices above are examples, so look up yours.
+  minutes and discounts are not in it. Without a price there is no cost, and with the price 0 it is free. The prices above are examples, so look up yours.
 - **Public repositories:** GitHub's standard runners are free there, so their jobs have no cost, whatever the price; when you point at the dash in a list, it says so. Larger runners of GitHub are
   charged also there, and are known by their labels: those with a size like `macos-latest-xlarge`, or with a name of your own. What counts is whether the repository was public when the job ran.
 - **Only the repositories of the fleet** are looked at, unless you name [others](#other-repositories). The GitHub App needs no other permission.
+
+## Machines of your own
+
+A runner that you installed yourself often has only general labels, such as `self-hosted` and `linux`. Then its name says where a job ran:
+
+```yaml
+elsewhere:
+  places:
+    - name: Workshop
+      runners: ["bench-*"]       # names of the runners, with the same patterns; labels work too, also both
+      prices: { "*": 0 }         # it costs nothing
+      icon_file: /etc/runner-fleet/icons/workshop.svg
+```
+
+- **`runners`:** the name is the one in the settings of the repository, under *Actions, Runners*. While a job waits it has no runner yet, so it is `Other` until it starts, unless one of `labels` fits.
+  Jobs of the fleet and those on GitHub's own runners never count, whatever the pattern.
+- **`prices`:** with `"*": 0` the lists have a dash and say that it is free. Without `prices` the cost is not known, and the page says so.
+- **`icon_file`:** an SVG, PNG or WebP picture of at most 200 KB, square if possible, that you give to the controller, for example from a ConfigMap. It is shown 16 pixels wide on light and on dark
+  ground. It is read at the start. If that fails, the log says why, and the place has its first letter as without an icon. Scripts in it do not run.
+- **`icon`** is the short way, instead of a file: one emoji, or one or two letters.
+- **Earlier jobs:** those that were `Other` get the new place after the start, also in the [database](statistics.md), with its price if they had none. The name of the runner is still known for each
+  of them, but only one of the labels: the first one that is not `self-hosted`. Jobs that had another place keep it.
 
 ## Other repositories
 

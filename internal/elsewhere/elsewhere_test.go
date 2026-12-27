@@ -1,6 +1,7 @@
 package elsewhere_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -120,6 +121,66 @@ func TestPlaces(t *testing.T) {
 		time.Sleep(25 * time.Hour)
 		if s = b.Status(); len(s.Ended) != 0 {
 			t.Errorf("after a day: %+v", s.Ended)
+		}
+	})
+}
+
+// A machine of one's own often has only general labels, so the name of its runner tells where a job ran.
+func TestRunners(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		b.Config.Places = []config.Place{
+			{Name: "Workshop", Labels: []string{"bench"}, Runners: []string{"Bench-*", "GitHub*", "example-*"}, Prices: map[string]float64{"*": 0}},
+			{Name: "Lab", Runners: []string{"lab"}, Prices: map[string]float64{"arm64": 0.01}},
+		}
+		if b.Status().Priced != true {
+			t.Error("a place has a price")
+		}
+		from := func(id int64, place, machine, runner string) status.Job {
+			return status.Job{ID: id, Name: "old", Repository: "example/app", Ended: time.Now().Add(-time.Hour), Ran: 61 * time.Second, Place: place, Machine: machine, Runner: runner}
+		}
+		b.Recall = func(context.Context) (elsewhere.Past, error) {
+			return elsewhere.Past{Jobs: []status.Job{
+				from(1001, "Other", "linux", "bench-1"), from(1002, "Other", "arm64", "lab"), from(1003, "Other", "linux", "lab-2"), from(1004, "Gone", "linux", "bench-1"),
+			}}, nil
+		}
+		jobs := b.begin("self-hosted", "linux", "arm64", "bench", "ubuntu-24.04", "fleet", "linux")
+		defer b.start(t)()
+		time.Sleep(90 * time.Second)
+		for _, j := range b.Status().Current {
+			if want := map[string]string{"on bench": "Workshop", "on ubuntu-24.04": "GitHub"}[j.Name]; j.Place != cmp.Or(want, "Other") {
+				t.Errorf("waiting: %+v", j)
+			}
+		}
+		for i, runner := range []string{"bench-1", "bench-2", "lab", "somebody", hosted + " 1", "example-0123abcd-0123", "nobody"} {
+			b.GitHub.Take(jobs[i], runner, map[bool]string{true: hosted, false: "Default"}[i == 4])
+		}
+		time.Sleep(61 * time.Second)
+		for _, j := range jobs {
+			b.GitHub.End(j, "succeeded")
+		}
+		time.Sleep(time.Minute)
+		type result struct {
+			place string
+			free  bool
+			cost  float64
+		}
+		want := map[string]result{
+			"bench-1": {"Workshop", true, 0}, "bench-2": {"Workshop", true, 0}, "lab": {"Lab", false, 0.02}, "somebody": {"Workshop", true, 0}, hosted + " 1": {"GitHub", false, 0},
+			"nobody": {"Other", false, 0}, "lab-2": {"Other", false, 0},
+		}
+		s := b.Status()
+		if len(s.Ended) != 10 {
+			t.Errorf("%d ended", len(s.Ended))
+		}
+		for _, j := range s.Ended {
+			w := want[j.Runner]
+			if j.ID == 1004 {
+				w = result{place: "Gone"} // it had a name of its own
+			}
+			if got := (result{j.Place, j.Free, j.Cost}); got != w {
+				t.Errorf("%s: %+v, want %+v", j.Runner, got, w)
+			}
 		}
 	})
 }
