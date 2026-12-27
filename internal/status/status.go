@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/policy"
@@ -18,8 +19,10 @@ type Fleet struct {
 	// Active means that this controller has a session with GitHub and knows the VMs. Without it nothing is decided: it starts,
 	// another controller works, or GitHub or the cloud does not answer.
 	Active bool `json:"active"`
-	DryRun bool `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
-	MaxVMs int  `json:"max_vms"`
+	// Starting says that this controller has just started and does not know yet what the one before it knew.
+	Starting bool `json:"starting,omitempty"`
+	DryRun   bool `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
+	MaxVMs   int  `json:"max_vms"`
 	// From SoftMaxVMs on, a new VM is only for a job that has waited for SoftMaxWait. 0: there is no soft limit.
 	SoftMaxVMs  int           `json:"soft_max_vms,omitempty"`
 	SoftMaxWait time.Duration `json:"-"`
@@ -52,6 +55,8 @@ type Fleet struct {
 	Ended        []Job     `json:"-"`
 	EndedFrom    time.Time `json:"last_24h_complete_from,omitzero"`
 	EndedProblem string    `json:"last_24h_incomplete_because,omitempty"`
+	// EndedAsked says that GitHub is being asked for them, so they will be complete soon.
+	EndedAsked bool `json:"-"`
 }
 
 // Cloud is one where the fleet has VMs.
@@ -133,6 +138,8 @@ type Current struct {
 	Started    time.Time     `json:"started,omitzero"`   // zero while it waits
 	Waited     time.Duration `json:"-"`                  // until it started; 0 if it is not known
 	Cost       float64       `json:"cost_usd,omitempty"` // so far
+	// Starting is set while a runner has a job and GitHub has not said which. It is probably this one, so no job is here twice.
+	Starting bool `json:"probably_starting,omitempty"`
 }
 
 // Totals count since the start of the controller.
@@ -339,6 +346,92 @@ type Runner struct {
 	Busy       bool      `json:"busy"`
 	Job        string    `json:"job,omitempty"` // unknown for a job that began before the controller
 	URL        string    `json:"url,omitempty"` // of the workflow run
+}
+
+// Reason is the most important of Obstacles in a few words, or nothing.
+func (f Fleet) Reason() string {
+	if !f.Active {
+		return "This controller decides nothing now"
+	}
+	var all []string
+	silent := map[string]bool{}
+	unknown := 0
+	for _, c := range f.Clouds {
+		if c.Problem != "" {
+			silent[c.Name] = c.Answered.IsZero()
+			unknown += c.Unknown
+		}
+	}
+	for _, p := range f.Profiles {
+		name := p.Name + ": "
+		if len(f.Profiles) == 1 {
+			name = ""
+		}
+		waiting, forSlot, soft, closed := 0, 0, 0, false
+		for _, q := range f.Queues {
+			if q.Profile != p.Name {
+				continue
+			}
+			if q.Paused || !q.Listening {
+				closed = true
+				continue
+			}
+			waiting, forSlot, soft = waiting+q.AllWaiting(), forSlot+q.ForSlot, soft+q.AtSoftLimit
+		}
+		if waiting == 0 {
+			if closed {
+				all = append(all, name+"not every repository has a session with GitHub")
+			}
+			continue
+		}
+		starting, free := 0, 0
+		for _, v := range f.VMs {
+			switch {
+			case v.Profile != p.Name:
+			case v.State == Starting:
+				starting++
+			case v.State == Ready && v.Drained == "":
+				free += max(0, v.Slots-len(v.Runners))
+			}
+		}
+		left := slices.ContainsFunc(p.Now().Candidates, func(c Candidate) bool { return !c.TooDear && !silent[c.Cloud] && !c.AloneUntil.After(f.Now) })
+		why := "for a VM"
+		switch {
+		case free > 0:
+			why = "a runner starts"
+		case starting > 0:
+			why = "a VM starts"
+			if starting > 1 {
+				why = fmt.Sprintf("%d VMs start", starting)
+			}
+		case f.VMHours+f.AssumedHours >= f.MaxVMHours:
+			why = "the VM hours of the day are used up"
+		case len(f.VMs)+unknown >= f.MaxVMs:
+			why = fmt.Sprintf("the limit of %d VMs is reached", f.MaxVMs)
+		case soft > 0:
+			why = fmt.Sprintf("soft limit of %d VMs, a new one after %s", f.SoftMaxVMs, short(f.SoftMaxWait))
+		case forSlot > 0:
+			why = "for a slot of the others"
+		case !left:
+			why = "no kind of VM is left to try"
+		}
+		jobs := "job waits"
+		if waiting > 1 {
+			jobs = "jobs wait"
+		}
+		all = append(all, fmt.Sprintf("%s%d %s, %s", name, waiting, jobs, why))
+	}
+	if len(all) == 0 {
+		for name := range silent {
+			all = append(all, name+" does not answer")
+		}
+		slices.Sort(all)
+	}
+	return strings.Join(all, " · ")
+}
+
+func short(d time.Duration) string {
+	return strings.NewReplacer("h0m0s", "h", "m0s", "m").Replace(d.String())
 }
 
 // Obstacles says what keeps jobs waiting now, in words for people. It is empty if no job waits.

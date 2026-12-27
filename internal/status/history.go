@@ -43,6 +43,7 @@ type Past struct {
 	Points []Point
 	Shares []Share
 	Prices []VMPrice // of the VMs, also those that are gone
+	Jobs   []Job     // that ended
 }
 
 // Start is a job that got a runner.

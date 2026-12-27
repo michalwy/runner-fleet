@@ -30,6 +30,7 @@ func TestSteadyPage(t *testing.T) {
 	started := calm
 	started.Ended, started.Starts, started.History, started.Active = nil, nil, nil, false
 	started.EndedFrom, started.EndedProblem = now, "GitHub is being asked for the earlier ones"
+	started.Starting, started.EndedAsked = true, true
 	started.Queues = append([]status.Queue(nil), calm.Queues...)
 	for i := range started.Queues {
 		started.Queues[i].Listening, started.Queues[i].Day = false, status.Count{}
@@ -49,12 +50,15 @@ func TestSteadyPage(t *testing.T) {
 		says  []string
 	}{
 		{"calm", calm, []string{`<p class="quiet why">No job waits.</p>`}},
-		{"waits", f, []string{`<details id="why"><summary title="fleet: jobs waiting: 9, free slots: 0`, "<li>There are 8 VMs, and max_vms is 8.</li>"}},
+		{"waits", f, []string{`<details id="why"><summary title="fleet: jobs waiting: 9, free slots: 0`, `">9 jobs wait, `, "<li>There are 8 VMs, and max_vms is 8.</li>"}},
 		{"silent", silent, []string{
 			`<a class="alarm" href="#reasons" title="Its VMs are not known, so 1 is counted for max_vms. The reason: no token">▲ No answer from aws for 3m00s</a>`,
 			"<li>aws does not answer: no token.", "▲ No new VMs: the VM hours are used up</a>", `title="Incomplete, +9.0 assumed. Google`,
 		}},
-		{"started", started, []string{"▲ Decides nothing now", "▲ no session</span>", "▲ Complete only since", "Jobs that ended, per hour"}},
+		{"started", started, []string{
+			"</i> Taking over</p>", "▲ no session</span>", "</i> GitHub is being asked for the jobs that ended before.", "Jobs that ended, per hour", " data-starting>",
+			"</i> More jobs are being loaded from GitHub.", "</i> Not known yet: this controller has just started.",
+		}},
 	} {
 		h := web.New(func() status.Fleet { return one.fleet }, log, "test")
 		_, page := get(t, h, "/")

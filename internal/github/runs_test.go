@@ -1,8 +1,12 @@
 package github_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -79,6 +83,45 @@ func TestEndedInTooManyRuns(t *testing.T) {
 		}
 		if _, from, err = r.Ended(t.Context(), begin.Add(4*time.Hour), func(string) bool { return true }); err != nil || !from.Equal(begin.Add(4*time.Hour)) {
 			t.Errorf("complete since %s: %v", from, err)
+		}
+	})
+}
+
+// The answers about many runs come at the same time, and a failure of one is a failure of all.
+func TestEndedAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var now, most atomic.Int64
+		var refuse atomic.Bool
+		w := pretend.NewWorld(t, func(r *http.Request) pretend.Trouble {
+			if !strings.HasSuffix(r.URL.Path, "/jobs") {
+				return pretend.None
+			}
+			most.Store(max(most.Load(), now.Add(1)))
+			defer now.Add(-1)
+			time.Sleep(time.Second)
+			if refuse.Load() && strings.Contains(r.URL.Path, "/runs/33/") {
+				return pretend.Refused
+			}
+			return pretend.None
+		})
+		r, err := open(t, w, "example/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		begin := time.Now()
+		for range 40 {
+			job := &pretend.Job{Name: "test", Label: "elsewhere"}
+			w.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: []*pretend.Job{job}})
+			w.GitHub.Cancel(job)
+		}
+		asked := time.Now()
+		ended, _, err := r.Ended(t.Context(), begin, func(string) bool { return true })
+		if took := time.Since(asked); err != nil || len(ended) != 40 || took > 10*time.Second || most.Load() != 8 {
+			t.Errorf("%d jobs after %s, %d calls at once: %v", len(ended), took, most.Load(), err)
+		}
+		refuse.Store(true)
+		if ended, _, err := r.Ended(t.Context(), begin, func(string) bool { return true }); err == nil || errors.Is(err, context.Canceled) || ended != nil {
+			t.Errorf("%d jobs although one call failed: %v", len(ended), err)
 		}
 	})
 }

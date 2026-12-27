@@ -35,6 +35,17 @@ func hash(s template.JS) string {
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// look changes with every version that changes the style or the script, so that a page that is open can tell.
+var look = hash(script + template.JS(style()))[:12]
+
+func style() []byte {
+	b, err := files.ReadFile("style.css")
+	if err != nil {
+		panic(err) // it is part of the program
+	}
+	return b
+}
+
 //go:embed page.html switch.html settings.html history.html jobs.html log.html statistics.html style.css
 var files embed.FS
 

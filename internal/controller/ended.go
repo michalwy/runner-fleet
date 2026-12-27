@@ -91,6 +91,9 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 		})
 	}
 	c.jobs.Fill(jobs)
+	for _, j := range jobs {
+		c.jobs.Learn(j.Runner, j.Waited, j.Workflow)
+	}
 	for _, j := range ended {
 		if !j.Started.IsZero() && c.begun[j.Runner] == nil {
 			c.know(j.Runner, j.Started, j.Waited(), j.Workflow)
@@ -108,17 +111,19 @@ func (c *Controller) addEnded(f *status.Fleet) {
 			j.Cloud = c.home(vmOf(j.Runner)) // the clouds may have answered later than GitHub
 		}
 		_, lost := c.lostRunners[j.Runner]
+		lost = lost || j.Lost // the history knows it
 		// An earlier controller may have noticed it.
 		if gone, ok := c.lostVMs[vmOf(j.Runner)]; ok && j.Result == "failed" && !j.Ended.Before(gone.Add(-notice)) {
 			lost = true
 		}
 		_, repeated := c.repeated[j.Runner]
 		_, givenUp := c.givenUp[j.Runner]
-		j.Lost, j.Repeated, j.GivenUp = lost, lost && (repeated || j.Repeated), givenUp
+		j.Lost, j.Repeated, j.GivenUp = lost, lost && (repeated || j.Repeated), givenUp || j.GivenUp
 	}
 	for _, r := range c.repos {
 		from, problem := r.from, r.problem
-		if !r.asked {
+		if !r.asked && !r.public {
+			f.EndedAsked = true
 			problem = "GitHub is being asked for the earlier ones"
 		}
 		if from.IsZero() {

@@ -16,7 +16,9 @@ const (
 	// together need at most 1800 of the 5000 calls that GitHub allows in an hour.
 	callPause = 2 * time.Second
 	// currentSoon is when to ask again if GitHub's API did not know all jobs yet, and currentEvery if nothing changes meanwhile.
-	currentSoon  = 15 * time.Second
+	currentSoon = 15 * time.Second
+	// nameSoon is the same if a runner has a job without a name. GitHub's messages name it late, and its API within seconds.
+	nameSoon     = 5 * time.Second
 	currentEvery = time.Minute
 )
 
@@ -125,7 +127,10 @@ func (c *Controller) learn(repo *repository, jobs []github.Live, asked time.Time
 		if q.repo != repo {
 			continue
 		}
-		if waiting, nameless := c.waiting(q); nameless > 0 || len(c.waitingJobs(q)) < waiting {
+		if waiting, nameless := c.waiting(q); nameless > 0 {
+			now.next = time.Now().Add(nameSoon)
+			break
+		} else if len(c.waitingJobs(q)) < waiting {
 			now.next = time.Now().Add(currentSoon)
 		}
 	}
@@ -134,15 +139,17 @@ func (c *Controller) learn(repo *repository, jobs []github.Live, asked time.Time
 // waitingJobs returns the jobs of a queue that waited at the last question and did not start since. The lock must be held.
 func (c *Controller) waitingJobs(q *queue) (jobs []github.Live) {
 	started := map[github.Job]bool{}
+	soon := map[string]bool{"": true} // GitHub knows that they have a job, and their VM has not said it yet
 	for _, v := range c.vms {
 		for _, r := range v.runners {
 			if r.queue == q && r.busy {
 				started[r.known()] = true
 			}
+			soon[r.Name] = !r.busy
 		}
 	}
 	for _, j := range q.repo.current.jobs {
-		if j.Runner == "" && slices.Contains(j.Labels, q.profile) && !started[j.Job] {
+		if soon[j.Runner] && slices.Contains(j.Labels, q.profile) && !started[j.Job] {
 			jobs = append(jobs, j)
 		}
 	}
@@ -158,8 +165,9 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 		}
 	}
 	var waiting, running []status.Current
+	hidden := map[string]bool{} // runners whose job is among those that wait
 	for i, q := range c.queues {
-		n := 0
+		n, first := 0, len(waiting)
 		for _, j := range c.waitingJobs(q) {
 			url := c.runURL(q.repo.Name, j.Run)
 			if ended[url+" "+j.Name].After(q.repo.current.asked) {
@@ -168,13 +176,17 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 			n++
 			waiting = append(waiting, status.Current{Name: j.Name, Repository: q.repo.Name, Profile: q.profile, URL: url, Queued: j.Queued})
 		}
+		known := len(hidden)
+		left, started := c.guess(f, q, waiting[first:], hidden)
+		waiting, running = append(waiting[:first], left...), append(running, started...)
+		n -= len(hidden) - known
 		if q.full() {
 			f.Queues[i].Held = max(0, n-f.Queues[i].Waiting)
 		}
 	}
 	for _, v := range c.vms {
 		for _, r := range v.runners {
-			if r.busy && r.queue != nil {
+			if r.busy && r.queue != nil && !hidden[r.Name] {
 				running = append(running, c.runs(r))
 			}
 		}
@@ -184,6 +196,45 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 		return cmp.Or(b.Started.Compare(a.Started), cmp.Compare(a.Runner, b.Runner))
 	})
 	f.Current = slices.Concat(waiting, running)
+}
+
+// guess finds the jobs of the runners that have one without a name among those that waited at the last question. Otherwise such a job would be in the
+// list twice, and one of the two would vanish with the name. If only one can be meant, it gets its name here and leaves those that wait. If not,
+// the oldest ones are marked, because GitHub mostly takes them first, and their runners are hidden. The lock must be held.
+func (c *Controller) guess(f *status.Fleet, q *queue, waiting []status.Current, hidden map[string]bool) (left, running []status.Current) {
+	var nameless []*runner
+	for _, v := range c.vms {
+		for _, r := range v.runners {
+			if r.queue == q && r.busy && r.known().Name == "" {
+				nameless = append(nameless, r)
+			}
+		}
+	}
+	slices.SortFunc(nameless, func(a, b *runner) int { return cmp.Or(a.since.Compare(b.since), cmp.Compare(a.Name, b.Name)) })
+	slices.SortFunc(waiting, func(a, b status.Current) int { return cmp.Or(a.Queued.Compare(b.Queued), cmp.Compare(a.Name, b.Name)) })
+	others, _ := c.waiting(q)
+	if len(nameless) == 1 && len(waiting) == 1 && others == 0 && !waiting[0].Queued.After(nameless[0].since) {
+		r, job := nameless[0], waiting[0]
+		for _, v := range f.VMs {
+			for i := range v.Runners {
+				if v.Runners[i].Name == r.Name {
+					v.Runners[i].Job, v.Runners[i].URL = job.Name, job.URL
+				}
+			}
+		}
+		started := c.runs(r)
+		started.Name, started.URL, started.Queued = job.Name, job.URL, job.Queued
+		started.Waited = max(started.Waited, started.Started.Sub(job.Queued))
+		hidden[r.Name] = true
+		return nil, []status.Current{started}
+	}
+	for i, r := range nameless {
+		if i == len(waiting) || waiting[i].Queued.After(r.since) {
+			break // it was queued after the last question
+		}
+		waiting[i].Starting, hidden[r.Name] = true, true
+	}
+	return waiting, nil
 }
 
 // runs describes the job of a busy runner.
