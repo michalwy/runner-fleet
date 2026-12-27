@@ -12,6 +12,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/policy"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 const (
@@ -110,12 +111,23 @@ func (c *Controller) failed(q *queue, f github.Finished) {
 // vmLost is called when the cloud has taken a VM or says that it will. What failed since the VM was last seen working was lost.
 func (c *Controller) vmLost(v *vm) {
 	c.lostVMs[v.Name] = time.Now()
+	if v.preempted || v.machine.Spot { // others can be gone too, for example if somebody deletes them
+		c.takenBack(v.Name, time.Now())
+	}
 	for _, f := range v.failures {
 		if !f.at.Before(v.seen.Add(-notice)) {
 			c.jobLost(f.queue, f.run, f.runner)
 		}
 	}
 	v.failures = nil
+}
+
+// takenBack notes for the statistics that the cloud took a VM. One without capacity may be in a list of the cloud for a moment, and then it is gone.
+func (c *Controller) takenBack(vm string, at time.Time) {
+	_, known := c.taken[vm]
+	if !known && !slices.ContainsFunc(c.refused, func(r status.Refused) bool { return r.VM == vm }) {
+		c.taken[vm] = at
+	}
 }
 
 // doubt returns when to look at the report of a VM before it is deleted, or zero. When the cloud takes a VM back, its jobs fail and it looks
@@ -179,6 +191,7 @@ func (c *Controller) recoverAll(ctx context.Context, in string) {
 			}
 			c.mu.Lock()
 			for name, at := range taken {
+				c.takenBack(name, at)
 				if _, ok := c.lostVMs[name]; !ok {
 					c.lostVMs[name] = at
 				}
@@ -259,7 +272,7 @@ func (c *Controller) recoverIn(ctx context.Context, repo *repository, at Source,
 func (c *Controller) repeatLost(ctx context.Context) {
 	c.mu.Lock()
 	now := time.Now()
-	for _, old := range []map[string]time.Time{c.lostVMs, c.lostRunners, c.givenUp, c.repeated} {
+	for _, old := range []map[string]time.Time{c.lostVMs, c.taken, c.lostRunners, c.givenUp, c.repeated} {
 		for name, since := range old {
 			if now.Sub(since) > repeatFor {
 				delete(old, name)

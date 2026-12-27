@@ -60,6 +60,18 @@ type Fleet struct {
 
 	// Elsewhere are the jobs of the same repositories outside the fleet, or nil if nobody looks. Nothing else here counts them.
 	Elsewhere *Elsewhere `json:"elsewhere,omitempty"`
+
+	// Taken says when the cloud took VMs back in the last 24 hours, and Refused are those that it had no capacity for. A new controller does not
+	// know the latter of the one before.
+	Taken   map[string]time.Time `json:"-"`
+	Refused []Refused            `json:"-"`
+}
+
+// Refused is a VM that was wanted, but the cloud had no capacity for it.
+type Refused struct {
+	VM, Profile, Variant string
+	Machine
+	At time.Time
 }
 
 // Elsewhere is what the repositories do outside the fleet.
@@ -342,6 +354,7 @@ type VM struct {
 	Variant string `json:"variant,omitempty"`
 	Machine
 	State     string    `json:"state"`
+	Asked     bool      `json:"-"` // the cloud has not said yet that it creates the VM
 	Created   time.Time `json:"created"`
 	IdleSince time.Time `json:"idle_since,omitzero"` // zero while a job runs
 	Slots     int       `json:"slots"`

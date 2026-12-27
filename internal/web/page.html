@@ -175,23 +175,40 @@
   {{range .Ignored}}<p class="bad">▲ What was saved for <code>{{.Name}}</code> does not count: {{.Problem}}</p>{{end}}
   {{range .PriceProblems}}<p class="bad">▲ Not all prices of {{.Cloud}} can be read for {{$.Ago .Since}}: {{.Reason}}. Older ones or the configuration count.</p>{{end}}
   {{template "facts" .Shared}}
-  <div class="profiles">
-  {{range $p := .Profiles}}
-  <div{{if gt (len .Variants) 1}} class="several"{{end}}>
-  <h3>{{.Name}}</h3>
+  {{$stats := .HasPast}}{{$price := .ByPrice}}{{$docker := .ForDocker}}{{$settings := .SettingColumns}}
+  {{range .ProfileTables}}
+  <article class="profile-card">
+  <header><h3>{{.Name}}</h3>{{template "facts" $.Facts .Profile}}</header>
   {{with .Problem}}<p class="bad">▲ {{.}}</p>{{end}}
-  {{template "facts" $.Facts .}}
-  <div class="variants">
-  {{range .Variants}}{{with at . $p $.Now}}
-    <article{{if .Active}} class="active"{{end}}>
-      {{if .Name}}<h3>{{.Name}} {{template "state" .}}</h3>{{end}}
-      {{template "variant" .}}
-    </article>
-  {{end}}{{end}}
-  </div>
-  </div>
+  <div class="wide"><table class="kinds{{if $stats}} counted{{end}}{{if $price}} priced{{end}}">
+    <colgroup><col class="order"><col class="machine"><col class="kind"><col class="zone"><col class="few"><col class="size">{{if $docker}}<col class="size">{{end}}{{if $price}}<col><col class="few"><col>{{end}}{{if $stats}}<col class="begin"><col><col class="size"><col><col class="few"><col><col><col>{{end}}</colgroup>
+    <thead>
+    {{if $stats}}<tr class="over"><th colspan="{{$settings}}"></th><th colspan="8">Last 24 hours</th></tr>{{end}}
+    <tr><th title="The first that has room is taken, or, if the variant is chosen by cost or time, the best as the prices are now. Of those with the same number, one is drawn for each new VM">Order</th><th>Machine</th><th>Kind</th><th>Zone</th><th class="n" title="Jobs per VM">Slots</th><th class="n" title="Memory per job">Memory</th>
+      {{- if $docker}}<th class="n" title="How much of the memory is for Docker's data">Docker</th>{{end}}
+      {{- if $price}}<th class="n" title="USD for each hour of the VM, with everything">Price</th><th class="n" title="How long a job takes, compared with the others">Job time</th><th class="n" title="Price x job time / jobs per VM, in USD: what a job costs that takes an hour at a job time of 1">Job cost</th>{{end}}
+      {{- if $stats}}<th class="n first" title="VMs that were created">Created</th><th class="n" title="The cloud took the VM back">Taken away</th><th class="n" title="A VM was wanted, but the cloud had no capacity for it">No capacity</th><th class="n" title="Hours in which the VMs were there">VM time</th><th class="n" title="Jobs that ended">Jobs</th><th class="n" title="Estimated, of the VMs">Cost</th><th class="n" title="The cost of the VMs divided by their jobs, so with the unused part">Per job</th><th class="n" title="The part of the cost for empty slots, and for the time before, between and after jobs">Unused</th>{{end}}</tr></thead>
+    {{range $v := .Groups}}
+    <tbody{{if .Active}} class="active"{{end}}>
+    <tr class="group"><td colspan="{{$settings}}"><b>{{or .Name "All machines"}}</b> {{if .Name}}{{template "state" .}}{{end}}
+      <small title="With this many VMs of the variant or more, a new one is only for a job that has waited so long">soft limit of VMs: {{if .SoftMaxVMs}}{{.SoftMaxVMs}}, longest wait {{brief .SoftMaxWait}}{{else}}none{{end}}</small>{{if not $stats}} <small>{{hours .VMHours}} VM hours in 24 hours</small>{{end}}</td>{{if $stats}}{{template "uses" .Sum}}{{end}}</tr>
+    {{range .Rows}}
+    <tr{{if .Gone}} class="gone"{{end}}><td>{{if .Gone}}<span class="quiet" title="Not in the configuration any more">–</span>{{else if not .AloneUntil.IsZero}}<span class="bad" title="Not tried for a while: {{.Reason}}">▲ {{stamp .AloneUntil $.Now}}</span>{{else if .TooDear}}<span class="quiet" title="Not used: above max_price">too dear</span>{{else}}{{.Tier}}{{end}}</td>
+      <td title="{{.Type}}">{{template "cloud" .Cloud}} {{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td><td title="{{.Zone}}">{{.Zone}}</td>
+      {{- if .Gone}}<td class="n">–</td><td class="n">–</td>{{else}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}</td>{{end}}
+      {{- if $docker}}<td class="n">{{with .DockerMemory}}{{size .}}{{else}}–{{end}}</td>{{end}}
+      {{- if $price}}<td class="n">{{if and $v.ChooseBy .Price}}{{if .PriceFrom.IsZero}}<span class="quiet" title="From the configuration">{{usd .Price}}</span>{{else}}{{usd .Price}}{{end}}{{else}}<span class="quiet"{{if $v.ChooseBy}} title="Not known"{{end}}>–</span>{{end}}</td><td class="n">{{if and $v.ChooseBy .JobTime}}{{.JobTime}}{{else}}–{{end}}</td><td class="n">{{if and $v.ChooseBy .Cost}}{{usd .Cost}}{{else}}–{{end}}</td>{{end}}
+      {{- if $stats}}{{template "uses" .Use}}{{end}}</tr>
+    {{end}}
+    </tbody>
+    {{end}}
+  </table></div>
+  {{range .Groups}}{{if .ChooseBy}}<p class="quiet">{{with .Name}}{{.}}: {{end}}{{template "chosen" .}}</p>
+  {{else if .Draws}}<p class="quiet">{{with .Name}}{{.}}: {{end}}Of those with the same number, one is drawn for each new VM.</p>{{end}}{{end}}
+  </article>
   {{end}}
-  </div>
+  {{if $price}}<p class="quiet">Prices are in USD for each hour of a VM, with everything. Without a price, the order in the configuration counts.</p>{{end}}
+  {{if $stats}}<p class="quiet">{{.UsesNote}}</p>{{end}}
   {{with .NoVariant}}<p class="quiet">{{hours .}} more VM hours in 24 hours are in no variant above. These VMs were gone before the controller started, and nobody knows of which variant they were.</p>{{end}}
 </section>
 </main>
@@ -282,6 +299,9 @@
 {{if .ChooseBy}}<p class="quiet">{{template "chosen" .}} Prices are in USD for each hour of a VM, with everything. Without a price, the order in the configuration counts.</p>
 {{else if .Draws}}<p class="quiet">Of those with the same number, one is drawn for each new VM.</p>{{end}}
 {{end}}
+{{/* What became of the VMs of some kinds. */}}
+{{define "uses"}}<td class="n first">{{template "count" .Created}}</td><td class="n">{{if .Taken}}<span class="bad">{{.Taken}}</span>{{else}}{{template "count" 0}}{{end}}</td><td class="n">{{template "count" .Refused}}</td><td class="n">{{if .Hours}}{{hours .Hours}} h{{else}}–{{end}}</td><td class="n">{{template "count" .Jobs}}</td>
+      <td class="n"{{with .Unpriced}} title="Without {{.}} VMs whose price is not known"{{end}}>{{money .Cost}}</td><td class="n">{{if .Jobs}}{{money .Each}}{{else}}–{{end}}</td><td class="n">{{if .Cost}}{{part .Unused}}{{else}}–{{end}}</td>{{end}}
 {{define "chosen"}}The {{if eq .ChooseBy "time"}}shortest time{{else}}lowest cost{{end}} of a job is chosen for each new VM
 {{- if .Similar}}. Those within {{percent .Similar}} of it count as equal, and one of them is drawn{{end}}{{if .MaxPrice}}. None above {{.MaxPrice}} USD an hour is used{{end}}.{{end}}
 {{define "state"}}<span>{{if .Active}}<b class="good">● active</b>{{if not .Profile.Until.IsZero}} for {{stamp .Profile.Until .Now}} more, then {{.Profile.Default}}{{end}}{{else if eq .Name .Profile.Default}}<span class="quiet">default</span>{{end}}</span>{{end}}

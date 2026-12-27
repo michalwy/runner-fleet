@@ -758,7 +758,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus or the database, and
   nothing waits for them.
 - **History of more than a day** ([manual](statistics.md)), only with `history` in the configuration: one row for each job and each VM in a PostgreSQL database.
-  It is for people only: for the statistics, and for the last 24 hours of the status page after a restart. No decision reads it, nothing waits for it, and a fleet without it, or whose database is down, works the same.
+  It is for people only: for the statistics, for what the machines of each profile did in the last 24 hours, and for the rest of these hours after a restart. No decision reads it, nothing waits for it, and a fleet without it, or whose database is down, works the same.
   - **A copy of the status:** twice a minute the controller that leads writes what is new in its own status. The status has the jobs of 24 hours, also after a restart, so whatever
     the database missed for less than a day is added later, without a queue that could be lost.
   - **What is not known does not replace what was known.** A new controller does not know the price or the variant of a VM any more, but the row still has it. The kind of

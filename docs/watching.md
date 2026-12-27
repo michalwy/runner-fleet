@@ -121,6 +121,25 @@ status:
 - The history is only for the page. No decision depends on it. The limit of VM hours is counted from what the cloud says.
 - A [dry run](dry-run.md) does not read it.
 
+## What the machines of a profile did
+
+Each profile has one table: a line for each kind of machine, with its settings on the left, and what became of its VMs in the last 24 hours on the right. The bold line of a variant is
+the sum. The numbers come from the [database](statistics.md), so without one there are only the settings.
+
+| Column | What it says |
+|---|---|
+| Order | Which kind is taken first. `▲` with a time: it is not tried for so long, because a VM of this kind failed. "Too dear": above `max_price` |
+| Created | VMs that the cloud began to create |
+| Taken away | VMs that the cloud took back, with a job or without |
+| No capacity | How often a VM was wanted, but the cloud had none or a quota was used up. The next kind was tried then |
+| VM time | Hours in which these VMs were there |
+| Jobs | Jobs that ended on them |
+| Cost, per job | Of the VMs, estimated, and divided by the jobs. So the unused part is in it |
+| Unused | The part of the cost for empty slots, and for the time before, between and after jobs |
+
+A line in grey, without an order, is a machine that is not in the configuration any more. The numbers are at most a minute old. If the database does not answer, the last ones stay, and the
+line below the tables says from when they are. For any other time see the table "VMs of the profiles" in the [statistics](statistics.md).
+
 ## What it costs
 
 If the price of any VM, or of one that the configuration allows, is known ([how](cost.md#where-the-prices-come-from)), the page shows what the VMs of the last 24 hours cost: in total and for each cloud, for each

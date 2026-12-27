@@ -75,5 +75,8 @@ func TestTakenAtAWS(t *testing.T) {
 		if j.Attempts != 2 {
 			t.Errorf("%d attempts", j.Attempts)
 		}
+		if n := len(f.status().Taken); n != 1 {
+			t.Errorf("%d VMs taken", n)
+		}
 	})
 }

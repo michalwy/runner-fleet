@@ -31,6 +31,8 @@ func (c *Controller) Status() status.Fleet {
 	c.addCurrent(&f)
 	c.addCosts(&f)
 	countEnded(&f)
+	c.refused = slices.DeleteFunc(c.refused, func(r status.Refused) bool { return f.Now.Sub(r.At) > day })
+	f.Taken, f.Refused = maps.Clone(c.taken), slices.Clone(c.refused)
 	return f
 }
 
@@ -85,7 +87,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
 		one := status.VM{
-			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Drained: drained[name],
+			Name: name, Profile: v.profile, Variant: v.variant, Machine: v.machine, State: states[v.phase], Asked: v.exists.IsZero(), Drained: drained[name],
 			Created: v.created, IdleSince: v.idleSince, Slots: v.slots, Price: v.price, PriceNow: c.paid[name].USD, JobTime: v.jobTime, Choice: v.choice, ChosenBy: v.chosenBy,
 		}
 		if v.phase == policy.Deleting || v.phase == policy.Broken {

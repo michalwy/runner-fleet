@@ -26,6 +26,7 @@ type memory struct {
 	settled  int
 	before   time.Time
 
+	gone      []string
 	elsewhere []status.Job
 	read      map[string]time.Time
 }
@@ -52,6 +53,18 @@ func (m *memory) Save(_ context.Context, jobs []status.Job, vms []history.VM) er
 	}
 	for _, v := range vms {
 		m.vms[v.Name] = v
+	}
+	return nil
+}
+
+func (m *memory) SaveGone(_ context.Context, taken map[string]time.Time, refused []status.Refused) error {
+	m.Lock()
+	defer m.Unlock()
+	for name := range taken {
+		m.gone = append(m.gone, name)
+	}
+	for _, v := range refused {
+		m.gone = append(m.gone, v.VM)
 	}
 	return nil
 }
@@ -122,6 +135,12 @@ func TestRecorder(t *testing.T) {
 		pass(time.Hour)
 		if len(store.elsewhere) != 2 || len(store.read) != 1 || store.writes != 3 {
 			t.Errorf("each job elsewhere is saved once, and not among those of the fleet: %+v", store)
+		}
+		f.VMs = []status.VM{{Name: "asked", Asked: true}}
+		f.Taken, f.Refused = map[string]time.Time{"short": time.Now()}, []status.Refused{{VM: "none"}}
+		pass(time.Hour)
+		if strings.Join(store.gone, " ") != "short none" || len(store.vms) != 1 {
+			t.Errorf("what became of a VM is saved once, and none that perhaps never exists: %+v", store)
 		}
 		f.Active, f.Ended = false, append(f.Ended, status.Job{Runner: "c"})
 		pass(time.Hour)

@@ -177,6 +177,9 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	level("VM not created", "vm", v.Name, "error", err)
 	c.mu.Lock()
 	c.block(v.candidate, err.Error())
+	if errors.Is(err, cloud.ErrNoCapacity) {
+		c.refused = append(c.refused, status.Refused{VM: v.Name, Profile: v.profile, Variant: v.variant, Machine: v.machine, At: time.Now()})
+	}
 	if errors.Is(err, cloud.ErrNotCreated) {
 		defer c.mu.Unlock()
 		c.forget(v)

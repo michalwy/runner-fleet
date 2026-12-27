@@ -23,7 +23,7 @@
   {{range .Eras}}<nav aria-label="Time">{{range .}}<a href="{{.Link}}"{{with .Help}} title="{{.}}"{{end}}{{if .Now}} aria-current="true"{{end}}>{{.Text}}</a>{{end}}</nav>
   {{end}}
   <form action="statistics" class="live">
-    {{with .View}}<input type="hidden" name="last" value="{{.Last}}"><input type="hidden" name="by" value="{{.By}}"><input type="hidden" name="sort" value="{{.Sort}}"><input type="hidden" name="dir" value="{{.Dir}}">{{end}}
+    {{with .View}}<input type="hidden" name="last" value="{{.Last}}"><input type="hidden" name="by" value="{{.By}}"><input type="hidden" name="sort" value="{{.Sort}}"><input type="hidden" name="dir" value="{{.Dir}}"><input type="hidden" name="vmsort" value="{{.VMSort}}"><input type="hidden" name="vmdir" value="{{.VMDir}}">{{end}}
     {{range .Filters}}{{template "filter" .}}
     {{end}}<button class="scriptless">Show</button>
     {{if .Filtered}}<a href="{{.View.All}}">Clear</a>{{end}}
@@ -92,6 +92,18 @@
     </tbody>
   </table></div>
 </section>
+{{if .VMs}}<section>
+  <h2>VMs of the profiles</h2>
+  <div class="wide"><table class="list became">
+    <thead><tr>{{range .KindColumns}}{{template "column" .}}{{end}}</tr></thead>
+    <tbody>
+    <tr class="group"><td colspan="4"><b>All</b></td>{{template "uses" .AllKinds}}</tr>
+    {{range .Kinds}}<tr><td>{{template "cloud" .Cloud}} {{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td><td>{{.Zone}}</td><td>{{.Profile}}{{with .Variant}} <small>{{.}}</small>{{end}}</td>{{template "uses" .}}</tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  <p class="quiet">{{.KindsNote}}</p>
+</section>{{end}}
 <section><h2>Last jobs</h2>{{template "past" (.Rows .Last)}}</section>
 {{end}}
 {{with .CostGap}}<p class="quiet">{{.}}</p>{{end}}

@@ -50,6 +50,10 @@ A dry run writes nothing.
 | Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |
 | Job time | Of a machine: how long the same jobs take on it, compared with the machine of the fleet that has most jobs. Next to it is `job_time` from the configuration. If they differ much, change it: [choice by cost](cost.md) |
 
+The table **"VMs of the profiles"** has a line for each kind of machine of each profile: how many VMs were created and taken away, how often there was no capacity, how long they were
+there, their jobs and what they cost. The columns are [those of the status page](watching.md#what-the-machines-of-a-profile-did), and a click on one sorts by it. A choice of a cloud or a machine
+counts here too. With a choice of a repository, a job or a result the table is not there, because VMs belong to all jobs.
+
 Days are those of UTC. The page is new every minute, or as often as you choose at the top right. Each time costs a few queries of the database, so 30 seconds is the shortest.
 
 ## What is kept
@@ -57,7 +61,8 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 | Table | Of each |
 |---|---|
 | `jobs` | Job that ended: repository, workflow, name, link, result, when it ended, how long it waited and ran, whether its VM was lost and whether it was repeated |
-| `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there |
+| `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there, and when the cloud took it back |
+| `refused` | VM that was wanted, but the cloud had no capacity: profile, variant, cloud, machine, zone and when |
 | `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
 
@@ -65,3 +70,5 @@ Both tables of jobs have what the job ran for too: GitHub's name of the event, t
 
 Nothing else is kept: no logs of jobs and no names of people. After `keep_days` the rows are deleted. You can ask the tables yourself, for example with
 Grafana, but a later version may add columns.
+
+Which VMs were taken back and which were refused is known since the first start of a version that saves it. The table `history_steps` has the time, as step 5.

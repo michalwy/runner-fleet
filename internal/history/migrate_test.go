@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,12 @@ func TestEarlierTables(t *testing.T) {
 			}
 			near(t, "cost", r.Now.Cost, 0.5)
 			one(t, p, 2)
+			vms, since, err := p.Machines(t.Context(), now.Add(-7*24*time.Hour), now)
+			if want := map[bool]int{true: 1}[n >= 5]; err != nil || len(vms) < 1 || vms[0].Variant != "cheap" && vms[len(vms)-1].Variant != "cheap" || since.IsZero() {
+				t.Errorf("VMs: %+v, %v, %v", vms, since, err)
+			} else if v := vms[slices.IndexFunc(vms, func(v history.VMs) bool { return v.Variant == "cheap" })]; v.Taken != want || v.Refused != want || v.Created != 1 {
+				t.Errorf("VMs: %+v", v)
+			}
 			others, read, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour))
 			if want := map[bool]int{true: 1}[n >= 2]; err != nil || len(others) != want || len(read) != want {
 				t.Errorf("elsewhere: %+v, %v, %v", others, read, err)

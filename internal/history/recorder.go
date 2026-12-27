@@ -30,6 +30,7 @@ type Recorder struct {
 	others map[int64]status.Job  // those saved that ran elsewhere
 	public map[string]bool       // the repositories whose earlier jobs are corrected
 	vms    map[string]VM         // that are not saved as they were last
+	gone   map[string]bool       // those saved that were taken or refused
 	fails  bool
 	forgot time.Time
 	found  bool // the places are in the store
@@ -38,7 +39,7 @@ type Recorder struct {
 
 // Run records until the context ends.
 func (r *Recorder) Run(ctx context.Context) {
-	r.saved, r.others, r.public, r.vms = map[string]status.Job{}, map[int64]status.Job{}, map[string]bool{}, map[string]VM{}
+	r.saved, r.others, r.public, r.vms, r.gone = map[string]status.Job{}, map[int64]status.Job{}, map[string]bool{}, map[string]VM{}, map[string]bool{}
 	tick := time.NewTicker(saveEvery)
 	defer tick.Stop()
 	for {
@@ -57,6 +58,9 @@ func (r *Recorder) record(ctx context.Context) {
 		return // another controller may know better
 	}
 	for _, v := range f.VMs {
+		if v.Asked {
+			continue // perhaps it never exists
+		}
 		r.vms[v.Name] = VM{
 			Name: v.Name, Profile: v.Profile, Variant: v.Variant, Machine: v.Machine, Slots: v.Slots, Price: v.Price, JobTime: v.JobTime,
 			Created: v.Created, Seen: f.Now,
@@ -91,11 +95,15 @@ func (r *Recorder) record(ctx context.Context) {
 	for _, v := range r.vms {
 		vms = append(vms, v)
 	}
+	taken, refused := r.goneOf(f)
 	err := r.migrate(ctx)
 	ctx, cancel := context.WithTimeout(ctx, saveTime)
 	defer cancel()
 	if err == nil {
 		err = r.Store.Save(ctx, jobs, vms)
+		if err == nil {
+			err = r.Store.SaveGone(ctx, taken, refused)
+		}
 		if err == nil {
 			err = r.Store.SaveElsewhere(ctx, elsewhere, read, public)
 		}
@@ -111,6 +119,12 @@ func (r *Recorder) record(ctx context.Context) {
 		}
 		for _, j := range elsewhere {
 			r.others[j.ID] = j
+		}
+		for name := range taken {
+			r.gone[name] = true
+		}
+		for _, v := range refused {
+			r.gone[v.VM] = true
 		}
 		for name := range public {
 			r.public[name] = true
@@ -131,6 +145,30 @@ func (r *Recorder) record(ctx context.Context) {
 		r.fails = false
 		r.Log.Info("the history can be written again")
 	}
+}
+
+// goneOf returns which VMs were taken or refused and are not saved so.
+func (r *Recorder) goneOf(f status.Fleet) (taken map[string]time.Time, refused []status.Refused) {
+	known := map[string]bool{}
+	is := func(vm string) bool {
+		if r.gone[vm] {
+			known[vm] = true
+		}
+		return r.gone[vm]
+	}
+	taken = map[string]time.Time{}
+	for name, at := range f.Taken {
+		if !is(name) {
+			taken[name] = at
+		}
+	}
+	for _, v := range f.Refused {
+		if !is(v.VM) {
+			refused = append(refused, v)
+		}
+	}
+	r.gone = known
+	return taken, refused
 }
 
 // elsewhere returns the jobs outside the fleet that are not saved as they are.

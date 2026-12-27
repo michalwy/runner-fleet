@@ -47,6 +47,9 @@ func TestLostJobIsRepeated(t *testing.T) {
 				if j.Attempts != 2 {
 					t.Errorf("%d attempts", j.Attempts)
 				}
+				if n := len(f.status().Taken); n != 1 {
+					t.Errorf("%d VMs taken", n)
+				}
 				if s := f.status().Queues[0].Totals; s.Lost != 1 || s.Repeated != 1 || s.GivenUp != 0 {
 					t.Errorf("%+v", s)
 				}
