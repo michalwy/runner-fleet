@@ -32,7 +32,8 @@ const (
 type Settings struct {
 	MaxVMs     int
 	MaxVMHours float64 // in the last 24 hours
-	// SoftMaxVMs is the number of VMs from which on a new one is only for a job that has waited for SoftMaxWait. 0: there is no such limit.
+	// SoftMaxVMs is the number of VMs from which on a new one is only for a job that has waited for SoftMaxWait, or that no VM could take.
+	// 0: there is no such limit.
 	SoftMaxVMs  int
 	SoftMaxWait time.Duration
 	// MaxVMsIn is the same as MaxVMs for the VMs of one cloud. One that is missing has no limit of its own.
@@ -110,6 +111,9 @@ type Queue struct {
 	// Ordinary asks for a VM that the cloud does not take back, if a new one is needed: a job here was lost again and again.
 	Ordinary bool
 	Backlog  Backlog // from the last decision
+	// Queued is since when the jobs wait that have not started, the oldest first, as far as GitHub names them. It can also name some that are
+	// not in Wanted yet, and they are the youngest. The Backlog alone begins anew with each controller.
+	Queued []time.Time
 	// Served is when the queue got its last runner or needed none. Of two queues with the same priority the older one goes first.
 	Served time.Time
 }
@@ -140,6 +144,17 @@ func (b Backlog) grow(missing int, now time.Time) Backlog {
 		b.Since = append(b.Since, now)
 	}
 	slices.SortFunc(b.Since, time.Time.Compare)
+	return b
+}
+
+// queued puts the ages right with what GitHub says about the jobs that wait, with or without a runner. The oldest get the runners, so those
+// without one come after them. Jobs that GitHub does not name yet are the youngest.
+func (b Backlog) queued(since []time.Time, waiting int) Backlog {
+	for i, at := range since[min(len(since), waiting-len(b.Since)):min(len(since), waiting)] {
+		if at.Before(b.Since[i]) {
+			b.Since[i] = at
+		}
+	}
 	return b
 }
 
@@ -353,7 +368,7 @@ func Decide(s Settings, now State) Decision {
 			}
 		}
 		p.free, p.jobs = append(p.free, free), append(p.jobs, p.demands[i].missing)
-		p.Held, p.Soft, p.Backlog = append(p.Held, 0), append(p.Soft, 0), append(p.Backlog, q.Backlog.grow(p.demands[i].missing, now.Now))
+		p.Held, p.Soft, p.Backlog = append(p.Held, 0), append(p.Soft, 0), append(p.Backlog, q.Backlog.grow(p.demands[i].missing, now.Now).queued(q.Queued, p.demands[i].waiting))
 	}
 
 	if now.Unknown > 0 {
@@ -443,7 +458,7 @@ func (p *plan) serve(q int, missing []int) bool {
 	if !p.underLimit || len(candidates) == 0 {
 		return false
 	}
-	if p.atSoftLimit() && p.waited(q) < p.settings.SoftMaxWait {
+	if p.atSoftLimit() && p.hasPlace(profile) && p.waited(q) < p.settings.SoftMaxWait {
 		p.Soft[q] = missing[q]
 		return false
 	}
@@ -523,13 +538,15 @@ func (p *plan) atSoftLimit() bool {
 	return p.settings.SoftMaxVMs > 0 && len(p.now.VMs)+len(p.Create) >= p.settings.SoftMaxVMs
 }
 
-// holds tells whether a job should wait for a slot of the VMs that its profile has, except if the jobs that wait fill a new one. It never
-// does without a VM that will have a slot: one that gets no new runner any more does not count.
+// holds tells whether a job should wait for a slot of the VMs that its profile has, except if the jobs that wait fill a new one.
 func (p *plan) holds(q int) bool {
 	name := p.now.Queues[q].Profile
-	if p.waited(q) >= p.settings.Profiles[name].WaitForSlot {
-		return false
-	}
+	return p.waited(q) < p.settings.Profiles[name].WaitForSlot && p.hasPlace(name)
+}
+
+// hasPlace tells whether a profile has a VM that will have a slot for a job that waits. One that gets no new runner any more does not count.
+// Without such a VM, waiting saves nothing.
+func (p *plan) hasPlace(name string) bool {
 	return slices.ContainsFunc(p.Create, func(a Create) bool { return a.Candidate.Profile == name }) ||
 		slices.ContainsFunc(p.now.VMs, func(v VM) bool {
 			return v.Profile == name && p.claimed[v.Name] == "" && (p.accepts(v) || v.Phase == Starting && !p.leaves(v) && p.drained(v) == "")
