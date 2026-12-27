@@ -272,7 +272,7 @@ func (c *Verda) Handler() http.Handler {
 			c.fault("isSpot is missing")
 		}
 		var all []any
-		for _, l := range []string{"FIN-01", "FIN-03", "ICE-01"} {
+		for _, l := range []string{"FIN-01", "FIN-03", "ICE-01", "us-southwest-1"} {
 			kinds := []string{}
 			for _, kind := range []string{"CPU-TURIN.4V.16G", "CPU-TURIN.8V.32G"} {
 				if c.Full == nil || !c.Full(l, kind, spot) {

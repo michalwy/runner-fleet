@@ -161,6 +161,39 @@ func TestLifeOfAVM(t *testing.T) {
 }
 
 // TestTaken: Verda takes VMs back without a word. A deletion by us or by the guard is something else.
+// TestLocations: a fleet may use several, and everything finds its VMs in all of them.
+func TestLocations(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		v := provider(w)
+		w.Verda.Full = func(location, _ string, _ bool) bool { return location == "FIN-03" }
+		if err := v.Create(t.Context(), spec("example-1")); !errors.Is(err, cloud.ErrNoCapacity) {
+			t.Errorf("not in stock: %v", err)
+		}
+		var refs []cloud.Ref
+		for _, name := range []string{"example-2", "example-3"} {
+			s := spec(name)
+			s.Machine.Zone = "us-southwest-1"
+			refs = append(refs, create(t, v, s))
+		}
+		if vms := list(t, v); len(vms) != 2 || vms[0].Zone != "us-southwest-1" {
+			t.Errorf("listed %+v", vms)
+		}
+		if err := v.Delete(t.Context(), refs[0]); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(4 * time.Hour) // past the end of the other one
+		if err := provider(w).Guard(t.Context()); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(time.Minute)
+		if a, b := w.Verda.VMs(), w.Verda.Disks(); len(a)+len(b) > 0 {
+			t.Errorf("left: %v, %v", a, b)
+		}
+		faultless(t, w)
+	})
+}
+
 // TestSSHKey: Verda wants a key, so the fleet makes one, once.
 func TestSSHKey(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

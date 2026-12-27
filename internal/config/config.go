@@ -491,7 +491,8 @@ var (
 	awsName        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	awsRole        = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
 	awsDisk        = regexp.MustCompile(`^gp[23]$`)
-	verdaLocation  = regexp.MustCompile(`^[A-Z]{2,4}-[0-9]{2}$`)
+	// Such as FIN-03 or us-southwest-1. The second kind looks like a region of AWS, whose zones have a letter at the end.
+	verdaLocation = regexp.MustCompile(`^([A-Z]{2,4}-[0-9]{2}|[a-z]{2}(-[a-z]+)+-[0-9]+)$`)
 	// Such as CPU-TURIN.8V.32G. The capital letter at the end tells it from a type of AWS.
 	verdaType    = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[0-9]+[A-Z])+$`)
 	verdaDisk    = regexp.MustCompile(`^NVMe$`)
@@ -745,11 +746,15 @@ func (v Variant) check(k *checker, at string, clouds []string) {
 			types, disks := googleName, googleName
 			switch vm.Cloud() {
 			case "":
-				k.that(false, "%s.zone: need a zone like europe-west1-b (Google), eu-central-1a (AWS) or FIN-01 (Verda)", at)
+				k.that(false, "%s.zone: need a zone like europe-west1-b (Google), eu-central-1a (AWS), or FIN-01 or us-southwest-1 (Verda)", at)
 				continue
 			case CloudAWS:
 				types, disks = awsType, awsDisk
 			case CloudVerda:
+				if awsRegion.MatchString(vm.Zone) && awsType.MatchString(vm.Type) {
+					k.that(false, "%s.zone: %s is no zone of AWS, because a letter is missing at the end", at, vm.Zone)
+					continue
+				}
 				types, disks = verdaType, verdaDisk
 			}
 			k.that(slices.Contains(clouds, vm.Cloud()), "%s.zone: %s belongs to a cloud that is not configured: provider.%s is missing", at, vm.Zone, vm.Cloud())
