@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/michalwy/runner-fleet/internal/status"
 )
@@ -47,6 +48,7 @@ var functions = template.FuncMap{
 	"part1":    func(v float64) string { return fmt.Sprintf("%.1f %%", 100*v) },
 	"part":     func(v float64) string { return fmt.Sprintf("%.0f %%", 100*v) },
 	"percent":  func(v float64) string { return fmt.Sprintf("%.3g %%", 100*v) },
+	"letter":   func(name string) string { r, _ := utf8.DecodeRuneInString(name); return strings.ToUpper(string(r)) },
 	"duration": took,
 	"average":  func(seconds float64) string { return took(time.Duration(seconds * float64(time.Second))) },
 	"size": func(n int64) string {
@@ -308,6 +310,58 @@ func (o overview) CostGap() string {
 
 func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
 
+// Outer are the jobs outside the fleet, or nil if nobody looks or wants to see them.
+func (o overview) Outer() *status.Elsewhere {
+	if !o.Period.Everywhere {
+		return nil
+	}
+	return o.Elsewhere
+}
+
+// AllEnded is how many jobs that ended can be in a list.
+func (o overview) AllEnded() int {
+	if e := o.Outer(); e != nil {
+		return len(o.Ended) + len(e.Ended)
+	}
+	return len(o.Ended)
+}
+
+// outside is what a repository did outside the fleet in 24 hours.
+type outside struct {
+	Running, Ended, Failed int
+	Cost                   float64
+}
+
+// Outside counts for the repository of a queue, or returns nil if an earlier queue has the same one.
+func (o overview) Outside(queue int) *outside {
+	name := o.Queues[queue].Repository
+	if slices.ContainsFunc(o.Queues[:queue], func(q status.Queue) bool { return q.Repository == name }) {
+		return nil
+	}
+	n := &outside{}
+	for _, j := range o.Elsewhere.Current {
+		if j.Repository == name && !j.Started.IsZero() {
+			n.Running++
+			n.Cost += j.Cost
+		}
+	}
+	for _, j := range o.Elsewhere.Ended {
+		if j.Repository == name {
+			n.Ended++
+			n.Cost += j.Cost
+			if j.Result == "failed" {
+				n.Failed++
+			}
+		}
+	}
+	return n
+}
+
+// OutsidePriced tells whether anything outside the fleet has a known cost.
+func (o overview) OutsidePriced() bool {
+	return o.Elsewhere != nil && (o.Elsewhere.Priced || slices.ContainsFunc(o.Elsewhere.Ended, func(j status.Job) bool { return j.Cost > 0 }))
+}
+
 // The states of jobs that have no result yet.
 const (
 	jobWaits  = "waiting"
@@ -330,10 +384,22 @@ func (o overview) LastJobs() jobRows { return o.jobs(listed, waiting, running) }
 
 func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	rows := jobRows{overview: o}
-	n := map[string]int{}
-	for _, j := range o.Current {
+	n, unknown := map[string]int{}, o.Waiting()
+	current, ended := o.Current, o.Ended
+	e := o.Outer()
+	if e != nil {
+		current, ended = slices.Concat(current, e.Current), slices.Concat(ended, e.Ended)
+		slices.SortStableFunc(current, func(a, b status.Current) int {
+			if a.Started.IsZero() != b.Started.IsZero() {
+				return map[bool]int{true: -1, false: 1}[a.Started.IsZero()]
+			}
+			return cmp.Or(b.Started.Compare(a.Started), b.Queued.Compare(a.Queued))
+		})
+		slices.SortStableFunc(ended, func(a, b status.Job) int { return b.Ended.Compare(a.Ended) })
+	}
+	for _, j := range current {
 		one := status.Job{
-			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost,
+			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Place: j.Place, Machine: j.Machine,
 			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
 		}
 		one.Ran = max(1, o.Now.Sub(j.Started))
@@ -342,6 +408,9 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 			one.Result, one.Ended, one.Waited, one.Ran, limit = jobWaits, j.Queued, max(1, o.Now.Sub(j.Queued)), 0, mostWaiting
 		}
 		n[one.Result]++
+		if j.Place == "" && one.Result == jobWaits {
+			unknown--
+		}
 		show := n[one.Result] <= limit
 		if j.Starting {
 			one.Result = jobStarts
@@ -350,18 +419,24 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 			rows.Rows = append(rows.Rows, one)
 		}
 	}
-	rows.Rows = append(rows.Rows, o.Ended[:min(len(o.Ended), max(0, most-len(rows.Rows)))]...)
+	rows.Rows = append(rows.Rows, ended[:min(len(ended), max(0, most-len(rows.Rows)))]...)
 	var more []string
 	for _, m := range []struct {
 		n    int
 		text string
 	}{
-		{n[jobWaits] - mostWaiting, "%d that wait"}, {o.Waiting() - n[jobWaits], "%d that wait and whose names GitHub has not said yet"},
+		{n[jobWaits] - mostWaiting, "%d that wait"}, {unknown, "%d that wait and whose names GitHub has not said yet"},
 		{n[jobRuns] - mostRunning, "%d that run"},
 	} {
 		if m.n > 0 {
 			more = append(more, fmt.Sprintf(m.text, m.n))
 		}
+	}
+	if e != nil && e.Unread > 0 {
+		more = append(more, fmt.Sprintf("jobs outside the fleet of %d workflow runs that are still to be read", e.Unread))
+	}
+	if e != nil && e.Problem != "" {
+		more = append(more, "news from outside the fleet, because "+e.Problem)
 	}
 	rows.More = strings.Join(more, ", ")
 	return rows

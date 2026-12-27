@@ -44,6 +44,7 @@ const usual = 2
 type view struct {
 	Last, By, Sort, Dir                      string
 	Repository, Job, Machine, Cloud, Outcome string
+	Where                                    string
 }
 
 // jobKey and jobOf put a job into an address. The name of a repository has no such sign.
@@ -60,8 +61,9 @@ func viewOf(r *http.Request) view {
 	v := view{
 		Last: r.FormValue("last"), By: r.FormValue("by"), Sort: r.FormValue("sort"), Dir: r.FormValue("dir"), Repository: r.FormValue("repository"),
 		Job: r.FormValue("job"), Machine: r.FormValue("machine"), Cloud: r.FormValue("cloud"), Outcome: r.FormValue("result"),
+		Where: r.FormValue("where"),
 	}
-	if by := history.By(v.By); by != history.ByRepository && by != history.ByMachine {
+	if by := history.By(v.By); by != history.ByRepository && by != history.ByMachine && by != history.ByPlace {
 		v.By = string(history.ByJob)
 	}
 	if j := jobOf(v.Job); j == (history.JobID{}) || v.Repository != "" && j.Repository != v.Repository {
@@ -81,7 +83,7 @@ func (v view) link() string {
 	q := url.Values{}
 	for _, p := range [][3]string{
 		{"last", v.Last, eras[usual].Name}, {"by", v.By, string(history.ByJob)}, {"sort", v.Sort}, {"dir", v.Dir}, {"repository", v.Repository}, {"job", v.Job},
-		{"machine", v.Machine}, {"cloud", v.Cloud}, {"result", v.Outcome},
+		{"machine", v.Machine}, {"cloud", v.Cloud}, {"result", v.Outcome}, {"where", v.Where},
 	} {
 		if p[1] != p[2] {
 			q.Set(p[0], p[1])
@@ -102,7 +104,7 @@ func (v view) query(now time.Time) history.Query {
 	now = now.UTC()
 	return history.Query{
 		From: now.Truncate(min(e.step, oneDay)).Add(-e.step*time.Duration(e.steps) + min(e.step, oneDay)), To: now, Step: e.step, By: history.By(v.By),
-		Repository: v.Repository, Machine: v.Machine, Cloud: v.Cloud, Result: v.Outcome, Job: jobOf(v.Job),
+		Repository: v.Repository, Machine: v.Machine, Cloud: v.Cloud, Result: v.Outcome, Job: jobOf(v.Job), Where: v.Where,
 	}
 }
 
@@ -157,6 +159,15 @@ func (p statistics) Filtered() bool { return p.View.All() != p.View.link() }
 // All is the same page about all jobs.
 func (v view) All() string { return view{Last: v.Last, By: v.By, Sort: v.Sort, Dir: v.Dir}.link() }
 
+// Outside tells whether there are jobs elsewhere to choose from. Without them the page does not mention them.
+func (p statistics) Outside() bool { return len(p.Places) > 0 || p.View.Where != "" }
+
+// Split tells whether the jobs of the page are partly in the fleet and partly not.
+func (p statistics) Split() bool { return p.Now.Elsewhere > 0 && p.Now.Elsewhere < p.Now.Jobs }
+
+// NoFleet tells whether no job of the page is of the fleet.
+func (p statistics) NoFleet() bool { return p.Now.Elsewhere == p.Now.Jobs }
+
 // AllJobs is the same page without the choice of a job.
 func (p statistics) AllJobs() string { p.View.Job = ""; return p.View.link() }
 
@@ -178,10 +189,14 @@ func (p statistics) Eras() (all []choice) {
 
 // Bys are the links between the groups.
 func (p statistics) Bys() (all []choice) {
-	for _, by := range []history.By{history.ByJob, history.ByRepository, history.ByMachine} {
+	groups := []history.By{history.ByJob, history.ByRepository, history.ByMachine}
+	if p.Outside() {
+		groups = append(groups, history.ByPlace)
+	}
+	for _, by := range groups {
 		v := p.View
 		v.By = string(by)
-		all = append(all, choice{Text: strings.ToUpper(v.By[:1]) + v.By[1:], Link: v.link(), Now: v.By == p.View.By})
+		all = append(all, choice{Text: cmp.Or(map[history.By]string{history.ByPlace: "Where"}[by], strings.ToUpper(v.By[:1])+v.By[1:]), Link: v.link(), Now: v.By == p.View.By})
 	}
 	return all
 }
@@ -233,7 +248,17 @@ func (p statistics) Filters() []filter {
 		}
 		f.Choices[at].Now = true
 	}
-	return all
+	if !p.Outside() {
+		return all
+	}
+	where := filter{Name: "where", Title: "Where", Set: p.View.Where != "", Choices: append([]choice{{Text: "Fleet", Value: history.Fleet}}, list(p.Places, same)...)}
+	if p.View.Where != "" && !slices.ContainsFunc(where.Choices, func(c choice) bool { return c.Value == p.View.Where }) {
+		where.Choices = append(where.Choices, choice{Text: p.View.Where, Value: p.View.Where})
+	}
+	for i := range where.Choices {
+		where.Choices[i].Now = where.Choices[i].Value == p.View.Where
+	}
+	return append([]filter{where}, all...)
 }
 
 func cloudName(name string) string {
@@ -255,9 +280,10 @@ type column struct {
 // columns are what the groups can be sorted by.
 var columns = map[string]func(a, b history.Group) int{
 	"name": func(a, b history.Group) int {
-		return cmp.Or(byText(a.Name, b.Name), byText(a.Repository, b.Repository), byText(a.Machine, b.Machine))
+		return cmp.Or(byText(a.Name, b.Name), byText(a.Repository, b.Repository), byText(a.Machine, b.Machine), byText(a.Place, b.Place))
 	},
 	"repository": func(a, b history.Group) int { return byText(a.Repository, b.Repository) },
+	"where":      func(a, b history.Group) int { return byText(spots(a), spots(b)) },
 	"job_time":   func(a, b history.Group) int { return cmp.Compare(a.Measured, b.Measured) },
 	"jobs":       func(a, b history.Group) int { return cmp.Compare(a.Jobs, b.Jobs) },
 	"failed":     func(a, b history.Group) int { return cmp.Compare(a.FailedPart(), b.FailedPart()) },
@@ -270,10 +296,18 @@ var columns = map[string]func(a, b history.Group) int{
 	"cost":       func(a, b history.Group) int { return cmp.Compare(a.Cost, b.Cost) },
 }
 
+func spots(g history.Group) string {
+	var all []string
+	for _, s := range g.Spots {
+		all = append(all, s.Place+s.Cloud)
+	}
+	return strings.Join(all, " ")
+}
+
 func byText(a, b string) int { return cmp.Compare(strings.ToLower(a), strings.ToLower(b)) }
 
 // text tells whether a column begins with the smallest value when somebody chooses it.
-func text(name string) bool { return name == "name" || name == "repository" }
+func text(name string) bool { return name == "name" || name == "repository" || name == "where" }
 
 // sorted returns the column that counts and whether the largest value is first.
 func (p statistics) sorted() (name string, down bool) {
@@ -314,8 +348,14 @@ func (p statistics) Columns() []column {
 		all = slices.Insert(all, 0, column{Name: "name", Title: "Machine"})
 	case history.ByRepository:
 		all = slices.Insert(all, 0, column{Name: "repository", Title: "Repository"})
+	case history.ByPlace:
+		all = slices.Insert(all, 0, column{Name: "name", Title: "Where"})
 	default:
-		all = slices.Insert(all, 0, column{Name: "name", Title: "Job"}, column{Name: "repository", Title: "Repository"})
+		first := []column{{Name: "name", Title: "Job"}, {Name: "repository", Title: "Repository"}}
+		if p.Outside() {
+			first = append(first, column{Name: "where", Title: "Where"})
+		}
+		all = slices.Insert(all, 0, first...)
 	}
 	now, down := p.sorted()
 	for i := range all {
@@ -343,6 +383,11 @@ func (p statistics) Into(g history.Group) string {
 	switch history.By(p.View.By) {
 	case history.ByMachine:
 		v.Machine, v.Cloud = g.Machine, g.Cloud
+		if g.Place != "" {
+			v.Where = g.Place
+		}
+	case history.ByPlace:
+		v.Where = cmp.Or(g.Place, history.Fleet)
 	case history.ByRepository:
 		v.Repository = g.Repository
 	default:
@@ -405,10 +450,17 @@ func (p statistics) Charts() []chart {
 		}
 		return fmt.Sprintf("$%.3g", v)
 	}
-	all := []chart{p.bars("Jobs "+p.each(), count, 1, value{"Succeeded", func(n history.Numbers) float64 { return float64(n.Succeeded) }},
-		value{"Not succeeded", func(n history.Numbers) float64 { return float64(n.Jobs - n.Succeeded) }})}
+	jobs := []value{{"Succeeded", func(n history.Numbers) float64 { return float64(n.Succeeded) }}, {"Not succeeded", func(n history.Numbers) float64 { return float64(n.Jobs - n.Succeeded) }}}
+	costs := []value{{"Cost", func(n history.Numbers) float64 { return n.Cost }}}
+	if p.Split() {
+		jobs = []value{{"Fleet", func(n history.Numbers) float64 { return float64(n.Jobs - n.Elsewhere) }}, {"Elsewhere", func(n history.Numbers) float64 { return float64(n.Elsewhere) }}}
+	}
+	if p.Split() && p.Now.ElsewhereCost > 0 {
+		costs = []value{{"Fleet", func(n history.Numbers) float64 { return n.Cost - n.ElsewhereCost }}, {"Elsewhere", func(n history.Numbers) float64 { return n.ElsewhereCost }}}
+	}
+	all := []chart{p.bars("Jobs "+p.each(), count, 1, jobs...)}
 	if p.Now.Priced > 0 {
-		all = append(all, p.bars("Cost "+p.each(), dollars, 0.0001, value{"Cost", func(n history.Numbers) float64 { return n.Cost }}))
+		all = append(all, p.bars("Cost "+p.each(), dollars, 0.0001, costs...))
 	}
 	return append(all,
 		p.times("Run time", value{"Middle", func(n history.Numbers) float64 { return n.Ran }}, value{"Slowest 10 %", func(n history.Numbers) float64 { return n.LongRun }}),

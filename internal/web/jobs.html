@@ -11,11 +11,12 @@
 <header>
   <h1>Jobs</h1>
   <p><a href="./{{.Period.Query}}">Back to {{.Name}}</a></p>
+  {{if .Elsewhere}}<nav aria-label="Which jobs"><a href="jobs{{(.Period.Of false).Query}}"{{if not .Period.Everywhere}} aria-current="true"{{end}}>Fleet</a><a href="jobs{{(.Period.Of true).Query}}"{{if .Period.Everywhere}} aria-current="true"{{end}}>All</a></nav>{{end}}
 </header>
 {{template "clouds"}}
 <main>
 <section>
-  <p class="quiet">Those that wait or run now, and the {{len .Ended}} that ended in the last 24 hours, the newest first.{{with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
+  <p class="quiet">Those that wait or run now, and the {{.AllEnded}} that ended in the last 24 hours, the newest first{{if .Outer}}, also outside the fleet{{end}}.{{with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
   {{with .AllJobs}}{{with .More}}<p class="quiet">Not in the list: {{.}}.</p>{{end}}
   {{template "jobs" .}}{{end}}
 </section>

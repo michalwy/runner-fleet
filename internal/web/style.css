@@ -9,6 +9,7 @@
   --fill: light-dark(#257de0, #338ced);
   --second: light-dark(#f47230, #e76624);
   --action: light-dark(#1b64be, #2370cd);
+  --other: light-dark(#6d4bd1, #7a5ae0);
   --good: light-dark(#006c10, #53c556);
   --bad: light-dark(#b3261e, #ff8a80);
   --leaves: light-dark(#8a5300, #f0b24a);
@@ -62,6 +63,8 @@ meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; backgroun
 meter::-webkit-meter-optimum-value { border-radius: 3px; background: var(--fill); }
 meter::-moz-meter-bar { border-radius: 3px; background: var(--fill); }
 .cloud { width: 16px; height: 13px; vertical-align: -1px; }
+.letter { display: inline-block; width: 16px; height: 16px; border-radius: 4px; background: var(--other); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.where { min-width: 76px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .wide { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -81,6 +84,7 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 #why summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 #why[open] summary { color: var(--quiet); }
 #why ul { scroll-margin-top: 100px; max-height: 200px; margin: 4px 0 0; overflow: auto; }
+.pair:has(> section > .title) > section > h2 { line-height: 33px; } /* as high as the one with a choice */
 .scroll { flex: 1; min-height: 0; margin: 0 -10px 8px 0; padding-right: 14px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--quiet) transparent; }
 .scroll .wide { overflow: visible; }
 .asked { margin: 12px 0; }

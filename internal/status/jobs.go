@@ -35,9 +35,10 @@ type Job struct {
 	GivenUp    bool          // lost more often than max_retries
 
 	// Only of a job elsewhere. It has no profile and no cloud.
-	ID      int64  // at GitHub
-	Place   string // where it ran
-	Machine string // the label that it asked for
+	ID    int64  // at GitHub
+	Place string // where it ran
+
+	Machine string // the kind of VM, or elsewhere the label that it asked for; only the history knows that of the fleet
 }
 
 // Jobs are those that ended in the last 24 hours.

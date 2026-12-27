@@ -35,25 +35,25 @@
 {{else}}
 {{$now := .Report.Now}}{{$before := .Report.Before}}
 <section class="figures">
-  <div><h2>Jobs</h2><p>{{$now.Jobs}}</p><small>{{.Against (.Whole $now.Jobs) (.Whole $before.Jobs) true}}</small></div>
+  <div><h2>Jobs</h2><p>{{$now.Jobs}}</p><small>{{if .Split}}{{$now.Elsewhere}} elsewhere{{else}}{{.Against (.Whole $now.Jobs) (.Whole $before.Jobs) true}}{{end}}</small></div>
   <div><h2>Failed</h2><p>{{part1 $now.FailedPart}}</p>{{if $before.Jobs}}<small>before: {{part1 $before.FailedPart}}</small>{{end}}</div>
-  <div><h2>VMs lost under jobs</h2><p>{{$now.Lost}}</p>{{if $before.Jobs}}<small>before: {{$before.Lost}}</small>{{end}}</div>
+  {{if not .NoFleet}}<div><h2>VMs lost under jobs</h2><p>{{$now.Lost}}</p>{{if $before.Jobs}}<small>before: {{$before.Lost}}</small>{{end}}</div>{{end}}
   <div title="The middle value of the jobs that succeeded. The change compares each job only on the same kind of machine"><h2>Run time, middle</h2><p>{{average $now.Ran}}</p><small>{{changed .Change false}}</small></div>
-  <div><h2>Waited, middle</h2><p>{{average $now.Waited}}</p><small>slowest 10 %: {{average $now.LongWait}}</small></div>
+  <div><h2>Waited, middle</h2><p>{{average $now.Waited}}</p><small>{{if .Split}}fleet: {{average $now.FleetWaited}}{{else}}slowest 10 %: {{average $now.LongWait}}{{end}}</small></div>
   {{if $now.Priced}}
-  <div title="An estimate, not the bill: {{template "estimate"}}"><h2>Cost, estimated</h2><p>{{money $now.Cost}}</p><small>{{.Against $now.Cost $before.Cost true}}</small></div>
+  <div title="An estimate, not the bill: {{template "estimate"}}{{if $now.ElsewhereCost}} Elsewhere: the configured price for each minute that began.{{end}}"><h2>Cost, estimated</h2><p>{{money $now.Cost}}</p><small>{{if and .Split $now.ElsewhereCost}}{{money $now.ElsewhereCost}} elsewhere{{else}}{{.Against $now.Cost $before.Cost true}}{{end}}</small></div>
   <div><h2>Cost of a job</h2><p>{{money $now.Each}}</p><small>{{.Against $now.Each $before.Each false}}</small></div>
-  {{if .VMCost}}<div title="Empty slots, and VMs while they had no job"><h2>Unused</h2><p>{{money .Idle}}</p><small>{{part .IdlePart}} of {{money .VMCost}} in all</small></div>{{end}}
+  {{if .VMCost}}<div title="Empty slots, and VMs while they had no job"><h2>Unused</h2><p>{{money .Idle}}</p><small>{{part .IdlePart}} {{if .Split}}of the fleet{{else}}of {{money .VMCost}} in all{{end}}</small></div>{{end}}
   {{end}}
 </section>
 <section><div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div></section>
 {{if .Job.Name}}
 <section>
-  <h2>The same job on each machine</h2>
+  <h2>The same job {{if .Split}}in each place{{else}}on each machine{{end}}</h2>
   <div class="wide"><table class="list">
-    <thead><tr><th>Machine</th><th class="n">Jobs</th><th class="n">Failed</th><th class="bars"><span class="key first">Middle</span> <span class="key second">Slowest 10 %</span></th><th class="n">Ran</th><th class="n">Slowest 10 %</th>{{if $now.Priced}}<th class="n">Cost each</th>{{end}}</tr></thead>
+    <thead><tr><th>Machine</th><th class="n">Jobs</th><th class="n">Failed</th>{{if .Outside}}<th class="n">Waited</th>{{end}}<th class="bars"><span class="key first">Middle</span> <span class="key second">Slowest 10 %</span></th><th class="n">Ran</th><th class="n">Slowest 10 %</th>{{if $now.Priced}}<th class="n">Cost each</th>{{end}}</tr></thead>
     <tbody>
-    {{range .Machines}}<tr><td>{{template "machine" .}}</td><td class="n">{{.Numbers.Jobs}}</td><td class="n">{{template "failed" .}}</td>
+    {{range .Machines}}<tr><td>{{template "machine" .}}</td><td class="n">{{.Numbers.Jobs}}</td><td class="n">{{template "failed" .}}</td>{{if $.Outside}}<td class="n">{{average .Waited}}</td>{{end}}
       <td class="bars"><svg viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true"><rect class="column" y="3" width="{{$.Bar .Ran}}" height="8"/><rect class="column second" x="{{$.Bar .LongRun}}" width="4" height="14"/></svg></td>
       <td class="n">{{average .Ran}}</td><td class="n">{{average .LongRun}}</td>{{if $now.Priced}}<td class="n">{{money .Each}}</td>{{end}}</tr>
     {{end}}
@@ -72,13 +72,14 @@
     <tbody>
     {{range $g := .Groups}}<tr>
       {{- range $.Columns}}
-      {{- if eq .Name "name"}}<td class="name">{{if $g.Name}}<a href="{{$.Into $g}}" title="{{$g.Name}}">{{$g.Name}}</a> <small>{{$g.Workflow}}</small>{{else if $g.Machine}}{{template "cloud" $g.Cloud}} <a href="{{$.Into $g}}">{{$g.Machine}}</a>{{else}}<span class="quiet">not known</span>{{end}}</td>
+      {{- if eq .Name "name"}}<td class="name">{{if $g.Name}}<a href="{{$.Into $g}}" title="{{$g.Name}}">{{$g.Name}}</a> <small>{{$g.Workflow}}</small>{{else if eq $.View.By "place"}}{{with $g.Place}}{{template "place" .}} {{else}}{{range $g.Spots}}{{if .Cloud}}{{template "cloud" .Cloud}} {{end}}{{end}}{{end}}<a href="{{$.Into $g}}">{{or $g.Place "Fleet"}}</a>{{else if $g.Machine}}{{template "where" $g}} <a href="{{$.Into $g}}">{{$g.Machine}}</a>{{else}}<span class="quiet">not known</span>{{end}}</td>
       {{- else if eq .Name "repository"}}<td title="{{$g.Repository}}">{{if $g.Name}}{{$.Short $g.Repository}}{{else}}<a href="{{$.Into $g}}">{{$.Short $g.Repository}}</a>{{end}}</td>
+      {{- else if eq .Name "where"}}<td class="where">{{range $g.Spots}}{{if or .Cloud .Place}}{{template "where" .}} {{end}}{{end}}</td>
       {{- else}}<td class="n">
         {{- if eq .Name "job_time"}}{{if $g.Measured}}{{printf "%.2f" $g.Measured}}{{else}}–{{end}}{{if $g.JobTime}} <small>set: {{$g.JobTime}}</small>{{end}}
         {{- else if eq .Name "jobs"}}{{$g.Numbers.Jobs}}
         {{- else if eq .Name "failed"}}{{template "failed" $g}}
-        {{- else if eq .Name "lost"}}{{template "count" $g.Lost}}
+        {{- else if eq .Name "lost"}}{{if eq $g.Elsewhere $g.Numbers.Jobs}}–{{else}}{{template "count" $g.Lost}}{{end}}
         {{- else if eq .Name "waited"}}{{average $g.Waited}}
         {{- else if eq .Name "ran"}}{{average $g.Ran}}
         {{- else if eq .Name "long"}}{{average $g.LongRun}}
@@ -97,7 +98,7 @@
 </main>
 </body>
 </html>
-{{define "machine"}}{{if .Machine}}{{template "cloud" .Cloud}} {{.Machine}}{{else}}<span class="quiet">not known</span>{{end}}{{end}}
+{{define "machine"}}{{if .Machine}}{{template "where" .}} {{.Machine}}{{else}}<span class="quiet">not known</span>{{end}}{{end}}
 {{define "failed"}}{{if .Numbers.Failed}}{{part1 .FailedPart}}{{else}}{{template "count" 0}}{{end}}{{end}}
 {{define "past"}}
 <div class="wide"><table class="jobs">
@@ -105,7 +106,7 @@
   <tbody>
   {{range .Jobs}}
   <tr>{{when .Ended $.At}}
-    <td>{{template "result" .Job}}</td><td>{{template "machine" .}}</td>
+    <td>{{template "result" .}}</td><td>{{template "machine" .}}</td>
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "no name"}}</a>{{else}}{{or .Name "no name"}}{{end}}</td>
     {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td><td class="n">{{money .Cost}}</td></tr>
   {{end}}

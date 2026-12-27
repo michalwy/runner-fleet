@@ -39,7 +39,11 @@ begins. Then these jobs are a little old, and the fleet goes on.
 
 ## Where they are
 
+- **[Now](watching.md):** the list of jobs has the choice "Fleet" or "All". It begins with the fleet. Those elsewhere have the sign of GitHub or the first letter of their place where the
+  others have the icon of the cloud. The table of repositories has a part for them. Everything else on this page is about the fleet only.
+- **[Statistics](statistics.md):** all jobs count at first. Choose with "Where", and compare the places in the table "By Where". On the page of one job you see how long it takes in each place
+  and what it costs there. VMs, lost and unused ones, are always those of the fleet.
 - The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has those that wait and run now, in `elsewhere`.
-- With a [database](statistics.md) each one that ended is kept in it, as long as the jobs of the fleet.
+- With a [database](statistics.md) each one that ended is kept in it, as long as the jobs of the fleet. Without one the page about now still has those of the last 24 hours.
 
 A job that is new or has ended is seen after a minute at most. A job that was cancelled before it had a runner is not kept.

@@ -49,6 +49,7 @@ const (
 	ByJob        By = "job"
 	ByRepository By = "repository"
 	ByMachine    By = "machine"
+	ByPlace      By = "place"
 )
 
 // Query says which jobs count. Empty fields count all.
@@ -57,6 +58,7 @@ type Query struct {
 	Step     time.Duration // of Report.Steps
 	By       By
 
+	Where                      string // Fleet, or the name of a place elsewhere
 	Repository, Cloud, Machine string
 	Result                     string // or Lost
 	Job                        JobID
@@ -65,8 +67,13 @@ type Query struct {
 // Lost is a result that GitHub does not know: the VM was taken away.
 const Lost = "lost"
 
+// Fleet is the choice of the jobs that ran in the fleet.
+const Fleet = "fleet"
+
 // All tells whether the query is about all jobs of some VMs, so that their costs can be compared.
-func (q Query) All() bool { return q.Repository == "" && q.Result == "" && q.Job == JobID{} }
+func (q Query) All() bool {
+	return (q.Where == "" || q.Where == Fleet) && q.Repository == "" && q.Result == "" && q.Job == JobID{}
+}
 
 // Before is the same query for as much time before it.
 func (q Query) Before() Query {
@@ -81,6 +88,11 @@ type Numbers struct {
 	Waited, LongWait, Ran, LongRun float64
 	Cost                           float64
 	Priced                         int // jobs whose cost is known
+
+	// Those that did not run in the fleet are in the numbers above too.
+	Elsewhere     int
+	ElsewhereCost float64
+	FleetWaited   float64 // Waited without them
 }
 
 // Each is the cost of a job, or 0.
@@ -95,10 +107,15 @@ type Step struct {
 	Numbers
 }
 
-// Group is a job, a repository or a machine.
+// Spot is a cloud of the fleet, or a place elsewhere.
+type Spot struct{ Cloud, Place string }
+
+// Group is a job, a repository, a machine or a place.
 type Group struct {
-	JobID          // of a repository only that
+	JobID                 // of a repository only that
+	Place          string // of a machine or a place; empty for the fleet
 	Cloud, Machine string
+	Spots          []Spot // where its jobs ran
 	Numbers
 	Change  float64   // of the run time of the same jobs on the same machines, as a factor; 0 if it is not known
 	Trend   []float64 // Ran of each step; 0 if there is none
@@ -108,11 +125,7 @@ type Group struct {
 }
 
 // Job is one that ended.
-type Job struct {
-	status.Job
-	Machine string
-	Cost    float64 // 0 if it is not known
-}
+type Job = status.Job
 
 // Report is the answer to a query.
 type Report struct {
@@ -129,13 +142,14 @@ type Report struct {
 
 	// What can be chosen in this time.
 	Repositories, Clouds, MachineTypes []string
+	Places                             []string // elsewhere
 	Jobs                               []JobID
 
 	places map[place]middle
 }
 
 // Idle is what VMs cost while they or some of their slots had nothing to do.
-func (r *Report) Idle() float64 { return max(0, r.VMCost-r.Now.Cost) }
+func (r *Report) Idle() float64 { return max(0, r.VMCost-(r.Now.Cost-r.Now.ElsewhereCost)) }
 
 var part = regexp.MustCompile(`\s*\(\d+(\s*[/,]\s*\d+)*\)$`)
 

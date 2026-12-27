@@ -282,7 +282,7 @@ func TestElsewhere(t *testing.T) {
 	if jobs[0] != full {
 		t.Errorf("%+v", jobs[0])
 	}
-	if r := report(t, p, month()); r.Now.Jobs != 0 {
+	if r := report(t, p, fleet()); r.Now.Jobs != 0 {
 		t.Errorf("%d jobs of the fleet", r.Now.Jobs)
 	}
 	if err := p.Forget(t.Context(), now.Add(-24*time.Hour)); err != nil {
@@ -293,5 +293,75 @@ func TestElsewhere(t *testing.T) {
 	}
 	if other, read, err := open(t, "another", file).Elsewhere(t.Context(), now.Add(-72*time.Hour)); err != nil || len(other)+len(read) > 0 {
 		t.Errorf("of another fleet: %v, %v, %v", other, read, err)
+	}
+}
+
+func TestReportElsewhere(t *testing.T) {
+	p := open(t, "example", database(t))
+	migrate(t, p)
+	fill(t, p)
+	alone := report(t, p, month())
+	if alone.Now.Elsewhere != 0 || len(alone.Places) != 0 {
+		t.Errorf("%+v", alone.Now)
+	}
+	var jobs []status.Job
+	for i := range 60 {
+		jobs = append(jobs, status.Job{ID: int64(i), Name: "test (1/2)", Workflow: "CI", Repository: "example/app", Runner: fmt.Sprint("r", i), Result: "succeeded", Ended: now.Add(-10*time.Minute - time.Duration(i)*7*time.Hour),
+			Waited: 2 * time.Second, Ran: 5 * time.Minute, Cost: 0.01, Place: []string{"GitHub", "Ubicloud"}[i%2], Machine: []string{"ubuntu-24.04", "ubicloud-standard-4"}[i%2]})
+	}
+	if err := p.SaveElsewhere(t.Context(), jobs, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := report(t, p, month())
+	if r.Now.Jobs != alone.Now.Jobs+60 || r.Now.Elsewhere != 60 || !reflect.DeepEqual(r.Places, []string{"GitHub", "Ubicloud"}) || r.Last[0].Place != "GitHub" || r.Last[0].Machine != "ubuntu-24.04" {
+		t.Errorf("%+v, %v, %+v", r.Now, r.Places, r.Last[0])
+	}
+	near(t, "cost", r.Now.Cost, alone.Now.Cost+0.6)
+	near(t, "cost elsewhere", r.Now.ElsewhereCost, 0.6)
+	near(t, "unused", r.Idle(), alone.Idle())
+	near(t, "wait of the fleet", r.Now.FleetWaited, alone.Now.Waited)
+	for _, g := range r.Groups {
+		if want := map[string]int{"test": 4, "e2e": 2}[g.Name]; len(g.Spots) != want {
+			t.Errorf("%s ran in %v", g.Name, g.Spots)
+		}
+	}
+	q := month()
+	q.Where = history.Fleet
+	if r := report(t, p, q); r.Now != alone.Now || !q.All() || r.VMCost != alone.VMCost {
+		t.Errorf("only the fleet: %+v, want %+v", r.Now, alone.Now)
+	}
+	q.Where = "Ubicloud"
+	if r := report(t, p, q); r.Now.Jobs != 30 || r.VMCost != 0 || len(r.Places) != 2 {
+		t.Errorf("only Ubicloud: %+v", r)
+	}
+	q = month()
+	q.By = history.ByPlace
+	if r := report(t, p, q); len(r.Groups) != 3 {
+		t.Errorf("by place: %+v", r.Groups)
+	}
+	q.By = history.ByMachine
+	for _, g := range report(t, p, q).Groups {
+		if g.Place == "" { // the reference is still one of the fleet
+			near(t, "measured time of "+g.Machine, g.Measured, map[string]float64{"slow-8": 1.4, "fast-8": 0.7}[g.Machine])
+		} else if g.Measured == 0 {
+			t.Errorf("%+v", g)
+		}
+	}
+	speed, err := p.Speed(t.Context(), now)
+	if err != nil || len(speed.Machines) != 2 {
+		t.Errorf("the speed is only about the fleet: %+v, %v", speed, err)
+	}
+}
+
+// A new version shows the statistics before the first controller has brought the tables to what it needs.
+func TestReportBeforeStep(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	if err := p.MigrateTo(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	fill(t, p)
+	if r := report(t, p, month()); r.Now.Jobs == 0 || r.Since.IsZero() {
+		t.Errorf("%+v", r.Now)
 	}
 }
