@@ -34,3 +34,6 @@ Code, comments, documentation, commits, pull requests and issues are in English.
 - Up to 8 minutes: one command that waits by itself.
 - Longer: end the turn. An event of the pull request or one scheduled wake-up brings the session back. CI here takes about 8 to 12
   minutes, so this is the usual case.
+- Schedule a fallback wake-up beside an event only where the event may not come (a conflict, a cancelled run) or nobody would
+  notice the stall. Delete it once it is not needed.
+- No progress messages between wake-ups. Results, blockers, questions, delays and answers are still said at once.
