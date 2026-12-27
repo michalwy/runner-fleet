@@ -34,7 +34,7 @@ func busyDay(hours int) status.Fleet {
 }
 
 func TestCharts(t *testing.T) {
-	for name, f := range map[string]status.Fleet{"day": busyDay(26), "start": busyDay(0), "hour": busyDay(2)} {
+	for name, f := range map[string]status.Fleet{"day": busyDay(26), "start": busyDay(0), "hour": busyDay(2), "nothing": fleet()} {
 		code, page := get(t, server(func() status.Fleet { return f }), "/")
 		if code != 200 {
 			t.Fatalf("%s: status %d: %s", name, code, page)
@@ -42,17 +42,14 @@ func TestCharts(t *testing.T) {
 		if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at them
 			_ = os.WriteFile(dir+"/charts-"+name+".html", []byte(page), 0o600)
 		}
-		if n := strings.Count(page, "<figure>"); n != 4 || strings.Contains(page, "NaN") || strings.Contains(page, "Inf") {
-			t.Errorf("%s: %d charts, want 4 with numbers", name, n)
+		if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "NaN") || strings.Contains(page, "Inf") {
+			t.Errorf("%s: %d charts, want 5 with numbers", name, n)
 		}
 		for _, want := range []string{"max_vms 8", "max_vm_hours_per_day 40", "11:50 to 12:00 UTC"} {
-			if !strings.Contains(page, want) && name != "start" {
+			if !strings.Contains(page, want) && name != "start" && name != "nothing" {
 				t.Errorf("%s: the page lacks %q", name, want)
 			}
 		}
-	}
-	if _, page := get(t, server(fleet), "/"); strings.Contains(page, "<figure>") {
-		t.Error("charts without a history")
 	}
 }
 
@@ -88,7 +85,7 @@ func TestPeriods(t *testing.T) {
 				t.Errorf("%q: the page lacks %q", query, text)
 			}
 		}
-		if n := strings.Count(page, "<figure>"); n != 4 || strings.Contains(page, "NaN") {
+		if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "NaN") {
 			t.Errorf("%q: %d charts", query, n)
 		}
 	}

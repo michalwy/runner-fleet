@@ -151,7 +151,7 @@ func TestPage(t *testing.T) {
 	page = untimed(page)
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
-		"There are 2 VMs, and max_vms is 2.", "not tried for 4m more", "3 jobs without a runner", "12.3 <small>of 100",
+		"There are 2 VMs, and max_vms is 2.", "not tried for 4m00s more", "3 jobs without a runner", "12.3 <small>of 100",
 		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs</dt><dd>none</dd>",
 		`<h3>fast <span><b class="good">● active</b> for 2h 30m more, then cheap</span></h3>`, `<h3>cheap <span><span class="quiet">default</span></span></h3>`,
 		"<td>n4d-standard-4</td><td>Spot</td>", "<td>e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
@@ -275,7 +275,7 @@ func TestIncompleteHours(t *testing.T) {
 		return status.Fleet{Name: "example", Now: now, VMHours: 12, MaxVMHours: 40, AssumedHours: 30.5, HoursProblem: "The cloud forgot them."}
 	})
 	_, page := get(t, h, "/")
-	for _, want := range []string{`title="The cloud forgot them.">▲ incomplete, +30.5 assumed`, "30.5 more are assumed"} {
+	for _, want := range []string{`title="Incomplete, +30.5 assumed. The cloud forgot them.">▲`, "30.5 more are assumed", "▲ No new VMs: the VM hours are used up"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -289,7 +289,7 @@ func TestIncompleteHours(t *testing.T) {
 	if _, page := get(t, server(func() status.Fleet { return f }), "/"); !strings.Contains(page, "7.2 "+lost) {
 		t.Error("the page does not say how many hours are in no variant")
 	}
-	if _, page := get(t, server(fleet), "/"); strings.Contains(page, "incomplete") || strings.Contains(page, lost) {
+	if _, page := get(t, server(fleet), "/"); strings.Contains(page, "Incomplete") || strings.Contains(page, "used up") || strings.Contains(page, lost) {
 		t.Error("complete hours are called incomplete")
 	}
 }
