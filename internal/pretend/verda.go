@@ -45,6 +45,7 @@ type Verda struct {
 	state
 	all     []*Server // also those that are gone
 	disks   []*Disk
+	keys    []map[string]string // for SSH
 	objects map[string]stored
 	tokens  map[string]time.Time // and their ends
 	calls   map[string][]time.Time
@@ -122,6 +123,23 @@ func (c *Verda) Disks() (names []string) {
 		names = append(names, d.Name+" "+d.Status)
 	}
 	return names
+}
+
+// SSHKeys returns the names of the keys.
+func (c *Verda) SSHKeys() (names []string) {
+	c.Lock()
+	defer c.Unlock()
+	for _, k := range c.keys {
+		names = append(names, k["name"])
+	}
+	return names
+}
+
+// RemoveSSHKeys deletes all.
+func (c *Verda) RemoveSSHKeys() {
+	c.Lock()
+	defer c.Unlock()
+	c.keys = nil
 }
 
 // AddDisk puts a disk without a VM there.
@@ -216,6 +234,22 @@ func (c *Verda) Handler() http.Handler {
 	})
 	api.HandleFunc("GET /verda/v1/balance", func(w http.ResponseWriter, _ *http.Request) {
 		respond(w, 200, map[string]any{"amount": c.Balance, "currency": "usd"})
+	})
+	api.HandleFunc("GET /verda/v1/sshkeys", func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, 200, append([]map[string]string{}, c.keys...))
+	})
+	api.HandleFunc("POST /verda/v1/sshkeys", func(w http.ResponseWriter, r *http.Request) {
+		b := read[map[string]string](r)
+		if b["name"] == "" || !publicKey.MatchString(b["key"]) {
+			c.fault("not a public key: %v", b)
+			refuseVerda(w, 400, "invalid_request")
+			return
+		}
+		c.last++
+		id := fmt.Sprintf("key-%d", c.last)
+		c.keys = append(c.keys, map[string]string{"id": id, "name": b["name"], "key": b["key"]})
+		w.WriteHeader(201)
+		_, _ = io.WriteString(w, id)
 	})
 	api.HandleFunc("GET /verda/v1/instance-types", func(w http.ResponseWriter, _ *http.Request) {
 		var all []any
@@ -328,8 +362,8 @@ func (c *Verda) Handler() http.Handler {
 	})
 }
 
-func refuseVerda(w http.ResponseWriter, status int, code string) {
-	respond(w, status, map[string]any{"code": code, "message": "pretended"})
+func refuseVerda(w http.ResponseWriter, status int, code string, message ...string) {
+	respond(w, status, map[string]any{"code": code, "message": strings.Join(append([]string{"pretended"}, message...), ": ")})
 }
 
 func (c *Verda) server(id string) *Server {
@@ -342,6 +376,7 @@ func (c *Verda) server(id string) *Server {
 
 var (
 	linksFile = regexp.MustCompile(`(?s)> /etc/runner-fleet/mailbox.json << 'END'\n(.*?)\nEND\n`)
+	publicKey = regexp.MustCompile(`^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43} \S+$`)
 	link      = regexp.MustCompile(`'(https?://[^']*)'`)
 )
 
@@ -356,15 +391,23 @@ func (c *Verda) deploy(w http.ResponseWriter, r *http.Request) {
 	labels, _ := b["tags"].([]any)
 	diskLabels, _ := disk["tags"].([]any)
 	spot, _ := b["is_spot"].(bool)
-	_, keys := b["ssh_key_ids"].([]any)
+	keys, _ := b["ssh_key_ids"].([]any)
 	file, inside := linksFile.FindStringSubmatch(script), minutes.FindStringSubmatch(script)
 	size, _ := disk["size"].(float64)
 	switch {
-	case text("location_code") == "", text("hostname") == "", text("description") == "", text("image") != "24.04.base", !keys, len(labels) == 0, len(labels) > 10,
+	case text("location_code") == "", text("hostname") == "", text("description") == "", text("image") != "24.04.base", len(labels) == 0, len(labels) > 10,
 		!strings.HasPrefix(script, "#!"), len(script) > 65536, diskText("name") == "", size < 30, len(diskLabels) == 0,
 		(diskText("on_spot_discontinue") != "") != spot, b["spot_min_commitment"] == true && !spot:
 		c.fault("a wrong order: %v", b)
 		refuseVerda(w, 400, "invalid_request")
+		return
+	case len(keys) == 0:
+		refuseVerda(w, 400, "invalid_request", "SSH keys must be provided if image is not an OS volume")
+		return
+	case slices.ContainsFunc(keys, func(id any) bool {
+		return !slices.ContainsFunc(c.keys, func(k map[string]string) bool { return k["id"] == id })
+	}):
+		refuseVerda(w, 400, "invalid_request", "there is no such SSH key")
 		return
 	case file == nil, inside == nil:
 		c.fault("%s has no mailbox or does not plan its own end", text("hostname"))

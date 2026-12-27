@@ -240,8 +240,14 @@ func (a *api) create(ctx context.Context, n newInstance) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The answer is the bare id. Verda's own libraries also expect an object.
-	var i instance
+	return bareID(b)
+}
+
+// bareID reads the answer to an order, which is the id alone. Verda's own libraries also expect an object.
+func bareID(b []byte) (string, error) {
+	var i struct {
+		ID string `json:"id"`
+	}
 	if json.Unmarshal(b, &i) == nil && i.ID != "" {
 		return i.ID, nil
 	}
@@ -289,6 +295,25 @@ func (a *api) deleteInstance(ctx context.Context, i instance) error {
 		}
 	}
 	return nil
+}
+
+type sshKey struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (a *api) sshKeys(ctx context.Context) (all []sshKey, err error) {
+	err = a.call(ctx, http.MethodGet, "/sshkeys", nil, &all)
+	return all, err
+}
+
+// addSSHKey takes the public half and returns the id.
+func (a *api) addSSHKey(ctx context.Context, name, public string) (string, error) {
+	b, err := a.raw(ctx, http.MethodPost, "/sshkeys", map[string]string{"name": name, "key": public})
+	if err != nil {
+		return "", err
+	}
+	return bareID(b)
 }
 
 type volume struct {

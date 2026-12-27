@@ -78,6 +78,9 @@ type Verda struct {
 	cleaned  time.Time
 	afforded time.Time // when the balance was enough
 	guarded  time.Time // the last sign of the guard that was read
+
+	keyMu sync.Mutex // also held while the key is looked for, so that there is one
+	keyID string
 }
 
 // known is an instance that Create made.
@@ -149,6 +152,9 @@ func (v *Verda) create(ctx context.Context, spec cloud.Spec) error {
 	id, err := v.api.create(ctx, order)
 	if err != nil {
 		switch s := status(err); {
+		case s == http.StatusBadRequest || s == http.StatusNotFound:
+			v.forgetSSHKey()
+			return fmt.Errorf("%w: %w", cloud.ErrNotCreated, err)
 		case s == http.StatusServiceUnavailable:
 			return fmt.Errorf("%w: %w", cloud.ErrNoCapacity, err)
 		case s == http.StatusTooManyRequests:
@@ -195,6 +201,10 @@ func (v *Verda) prepare(ctx context.Context, spec cloud.Spec) (n newInstance, er
 			return n, fmt.Errorf("%s/%s is not in the bucket; without the bundle a VM is of no use", v.settings.Bundle, part)
 		}
 	}
+	key, err := v.sshKey(ctx)
+	if err != nil {
+		return n, fmt.Errorf("SSH key: %w", err)
+	}
 	if err := v.bucket.Write(ctx, v.mail(spec.Name, "orders"), spec.Orders); err != nil {
 		return n, fmt.Errorf("first orders: %w", err)
 	}
@@ -205,7 +215,7 @@ func (v *Verda) prepare(ctx context.Context, spec cloud.Spec) (n newInstance, er
 	own := tags{{tagFleet, v.settings.Fleet}}
 	n = newInstance{
 		Type: m.Type, Image: v.settings.Image, Hostname: spec.Name, Description: "runner-fleet " + v.settings.Fleet, Location: m.Zone,
-		Spot: m.Spot, SpotMinCommitment: m.Spot && v.settings.SpotMinCommitment, SSHKeys: []string{}, StartupScript: script,
+		Spot: m.Spot, SpotMinCommitment: m.Spot && v.settings.SpotMinCommitment, SSHKeys: []string{key}, StartupScript: script,
 		OSVolume: osVolume{Name: spec.Name, Size: v.settings.DiskGB, Tags: own},
 		Tags:     append(own[:1:1], tag{tagProfile, spec.Profile}, tag{tagEnd, strconv.FormatInt(time.Now().Add(spec.MaxRunTime).Unix(), 10)}),
 	}
@@ -294,6 +304,7 @@ func (v *Verda) script(ctx context.Context, spec cloud.Spec) (string, error) {
 const startup = `#!/bin/bash
 shutdown -P +@MINUTES@
 systemctl disable --now ssh.socket ssh.service
+rm -f /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys
 umask 077
 mkdir -p /etc/runner-fleet /var/tmp/runner-fleet
 cd /var/tmp/runner-fleet || exit

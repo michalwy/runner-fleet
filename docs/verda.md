@@ -104,6 +104,7 @@ profiles:
 - `max_age` is at most `160h` for a profile with VMs at Verda, because the links to the mailbox end after a week.
 - With several clouds give each its own `max_vms`, for [the same reasons as at AWS](aws.md#5-configuration). If Verda does not answer, the others go on.
 - The files are read each time, so new keys need no restart.
+- In the account there will be an SSH key `runner-fleet-` and the name of the fleet, because Verda creates no VM without one. The controller adds it and nobody has its private half.
 - [Choosing by cost](cost.md) works without any other permission. Verda has the same price in all locations.
 - Only amd64 types.
 

@@ -657,6 +657,8 @@ a metadata service. Whoever got them all the same could read the one-job configu
 
 **The start of a VM.** The start script is short: it holds the links, fetches the small part of the bundle and starts what is in it. The packages are installed while the image of the jobs is
 downloaded. CI installs the same bundle on an Ubuntu without Docker, and runs the tests of the VM image on it. The VM closes its own firewall and its SSH, because Verda has no firewall in front of it.
+Verda creates no VM without an SSH key. So the controller adds one named `runner-fleet-` and the fleet, if there is none with that name, and throws its private half away. All controllers of the fleet use it; two that start at once may add
+two, which does no harm. The VM deletes it at its first start.
 Because this takes longer than a VM from an image, a provider can say how long its VMs may take until the first report (`cloud.Slow`): 10 minutes here instead of 5.
 
 **Creating.** The controller first asks for the guard's sign, the balance and the stock, and for the bundle. The order itself is never repeated: if its answer is lost, the VM is found by its name and deleted. "No capacity" and "too many orders" mean: try
