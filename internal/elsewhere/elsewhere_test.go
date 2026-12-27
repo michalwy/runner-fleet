@@ -1,0 +1,247 @@
+package elsewhere_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/config"
+	"github.com/michalwy/runner-fleet/internal/elsewhere"
+	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/pretend"
+)
+
+type bench struct {
+	*pretend.World
+	*elsewhere.Watcher
+	log *strings.Builder
+}
+
+func set(t *testing.T) *bench {
+	w := pretend.NewWorld(t, nil)
+	b := &bench{World: w, log: &strings.Builder{}}
+	b.Watcher = &elsewhere.Watcher{
+		Fleet: "example", Web: "https://github.com", Leads: func() bool { return true }, Log: slog.New(slog.NewTextHandler(b.log, nil)),
+		Config: config.Elsewhere{MaxCallsPerHour: 1000, Places: []config.Place{
+			{Name: "Example", Labels: []string{"example-*"}, Prices: map[string]float64{"example-*": 0.001, "example-large": 0.002}},
+			{Name: "GitHub", Prices: map[string]float64{"ubuntu-24.04": 0.006}},
+		}},
+		Repositories: []elsewhere.Repository{{Name: "example/app", Profiles: []string{"fleet"}, Open: func(ctx context.Context) (*github.Reader, error) {
+			r, err := github.Open(ctx, github.Address{Web: w.URL, API: w.URL + "/api/v3"}, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", w.Client, slog.New(slog.DiscardHandler))
+			if err != nil {
+				return nil, err
+			}
+			return r.Reader(), nil
+		}}},
+	}
+	return b
+}
+
+// start returns what stops it.
+func (b *bench) start(t *testing.T) (stop func()) {
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { b.Run(ctx); close(done) }()
+	return func() { cancel(); <-done }
+}
+
+// asks returns how many calls counted in that time.
+func (b *bench) asks(d time.Duration) int {
+	b.GitHub.Lock()
+	before := b.GitHub.Asks
+	b.GitHub.Unlock()
+	time.Sleep(d)
+	b.GitHub.Lock()
+	defer b.GitHub.Unlock()
+	return b.GitHub.Asks - before
+}
+
+func (b *bench) begin(labels ...string) (jobs []*pretend.Job) {
+	for _, l := range labels {
+		jobs = append(jobs, &pretend.Job{Name: "on " + l, Label: l})
+	}
+	b.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: jobs})
+	return jobs
+}
+
+const hosted = "GitHub Actions"
+
+func TestPlaces(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		jobs := b.begin("fleet", "example-large", "example-small", "ubuntu-24.04", "big-one", "my-machine", "never")
+		defer b.start(t)()
+		time.Sleep(90 * time.Second)
+		s := b.Status()
+		if len(s.Current) != 6 || s.Current[0].Place == "" || !s.Current[0].Started.IsZero() {
+			t.Fatalf("waiting: %+v", s.Current)
+		}
+		b.GitHub.Take(jobs[0], "example-0123abcd-0123", "Default")
+		b.GitHub.Take(jobs[1], "vm1", "Default")
+		b.GitHub.Take(jobs[2], "vm2", "Default")
+		b.GitHub.Take(jobs[3], hosted+" 1", hosted)
+		b.GitHub.Take(jobs[4], hosted+" 2", hosted)
+		b.GitHub.Take(jobs[5], "mine", "Default")
+		time.Sleep(61 * time.Second)
+		if s = b.Status(); len(s.Current) != 6 || s.Current[0].Name != "on never" || s.Current[1].Started.IsZero() || s.Current[1].URL != "https://github.com/example/app/actions/runs/1" {
+			t.Errorf("running: %+v", s.Current)
+		}
+		for i, j := range jobs {
+			b.GitHub.End(j, map[bool]string{true: "failed", false: "succeeded"}[i == 5])
+		}
+		time.Sleep(time.Minute)
+		s = b.Status()
+		if len(s.Current) != 0 || len(s.Ended) != 5 || s.Problem != "" || s.Unread != 0 { // one never ran, and one is of the fleet
+			t.Fatalf("ended: %+v", s)
+		}
+		want := map[string]struct {
+			place string
+			cost  float64
+		}{
+			"on example-large": {"Example", 0.004}, "on example-small": {"Example", 0.002}, "on ubuntu-24.04": {"GitHub", 0.012}, "on big-one": {"GitHub", 0},
+			"on my-machine": {"Other", 0},
+		}
+		for _, j := range s.Ended {
+			if w := want[j.Name]; j.Place != w.place || math.Abs(j.Cost-w.cost) > 1e-9 || "on "+j.Machine != j.Name || j.Ran != 61*time.Second || j.Workflow != "CI" || j.ID == 0 {
+				t.Errorf("%+v, want %+v", j, w)
+			}
+		}
+		time.Sleep(25 * time.Hour)
+		if s = b.Status(); len(s.Ended) != 0 {
+			t.Errorf("after a day: %+v", s.Ended)
+		}
+	})
+}
+
+// Jobs that were not repeated are in the answer about the next attempt again.
+func TestRepeated(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		jobs := b.begin("ubuntu-24.04", "example-large")
+		defer b.start(t)()
+		b.GitHub.Take(jobs[0], hosted+" 1", hosted)
+		b.GitHub.Take(jobs[1], "vm1", "Default")
+		time.Sleep(61 * time.Second)
+		b.GitHub.End(jobs[0], "succeeded")
+		b.GitHub.End(jobs[1], "failed")
+		time.Sleep(3 * time.Hour)
+		r, err := github.Open(t.Context(), github.Address{Web: b.URL, API: b.URL + "/api/v3"}, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", b.Client, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.RepeatFailed(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(61 * time.Second)
+		if s := b.Status(); len(s.Current) != 1 || len(s.Ended) != 2 {
+			t.Errorf("again: %+v", s)
+		}
+		b.GitHub.Take(jobs[1], "vm2", "Default")
+		b.GitHub.End(jobs[1], "succeeded")
+		time.Sleep(61 * time.Second)
+		if s := b.Status(); len(s.Current) != 0 || len(s.Ended) != 3 {
+			t.Errorf("after the second attempt: %+v", s)
+		}
+	})
+}
+
+func TestCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		b.Config.MaxCallsPerHour = 400
+		for range 300 {
+			j := b.begin("ubuntu-24.04")[0]
+			b.GitHub.Take(j, hosted, hosted)
+			b.GitHub.End(j, "succeeded")
+			time.Sleep(time.Minute)
+		}
+		live := b.begin("ubuntu-24.04")[0]
+		stop := b.start(t)
+		if n := b.asks(time.Second); n > 110 {
+			t.Errorf("%d calls at once", n)
+		}
+		if s := b.Status(); len(s.Current) != 1 || s.Unread == 0 || s.Problem != "" {
+			t.Errorf("what goes on comes first: %+v", s.Current)
+		}
+		if n := b.asks(time.Hour); n > 400 || n < 100 {
+			t.Errorf("%d calls in the first hour", n)
+		}
+		time.Sleep(time.Hour)
+		if s := b.Status(); s.Unread != 0 || len(s.Ended) != 300 {
+			t.Errorf("%d unread, %d ended", s.Unread, len(s.Ended))
+		}
+		if n := b.asks(time.Hour); n > 0 {
+			t.Errorf("%d calls in an hour without news", n)
+		}
+		b.GitHub.Take(live, hosted, hosted)
+		if n := b.asks(2 * time.Minute); n != 2 {
+			t.Errorf("%d calls for one job that began", n)
+		}
+		s := b.Status()
+		stop()
+
+		// The next controller knows it from the history.
+		next := set(t)
+		next.World = b.World
+		next.Repositories = b.Repositories
+		next.Recall = func(context.Context) (elsewhere.Past, error) { return elsewhere.Past{Jobs: s.Ended, Read: s.Read}, nil }
+		defer next.start(t)()
+		if n := next.asks(time.Minute); n > 10 {
+			t.Errorf("%d calls after a restart", n)
+		}
+		if s := next.Status(); len(s.Ended) != 300 || len(s.Current) != 1 || s.Unread != 0 {
+			t.Errorf("after a restart: %d ended, %d now, %d unread", len(s.Ended), len(s.Current), s.Unread)
+		}
+	})
+}
+
+func TestFleetFirst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		leads := false
+		b.Leads = func() bool { b.GitHub.Lock(); defer b.GitHub.Unlock(); return leads }
+		b.Recall = func(context.Context) (elsewhere.Past, error) { return elsewhere.Past{}, errors.New("down") }
+		b.begin("ubuntu-24.04")
+		defer b.start(t)()
+		if n := b.asks(time.Hour); n > 0 {
+			t.Errorf("%d calls without leading", n)
+		}
+		b.GitHub.Lock()
+		leads, b.GitHub.Left = true, 1500
+		b.GitHub.Unlock()
+		if n := b.asks(30 * time.Minute); n > 1 {
+			t.Errorf("%d calls although the fleet needs them", n)
+		}
+		if s := b.Status(); !strings.Contains(s.Problem, "the fleet needs") {
+			t.Errorf("problem: %q", s.Problem)
+		}
+		b.GitHub.Lock()
+		b.GitHub.Left = 4000
+		b.GitHub.Unlock()
+		time.Sleep(time.Hour)
+		if s := b.Status(); s.Problem != "" || len(s.Current) != 1 {
+			t.Errorf("later: %+v", s)
+		}
+	})
+}
+
+func TestOneRepositoryFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		b.Repositories = append(b.Repositories, elsewhere.Repository{Name: "example/api", Open: func(context.Context) (*github.Reader, error) { return nil, errors.New("down") }})
+		b.begin("ubuntu-24.04")
+		defer b.start(t)()
+		time.Sleep(time.Hour)
+		if n := strings.Count(b.log.String(), "cannot be read"); n != 1 {
+			t.Errorf("%d lines about it: %s", n, b.log)
+		}
+		if s := b.Status(); len(s.Current) != 1 || !strings.Contains(s.Problem, "example/api") {
+			t.Errorf("the other repository: %+v", s)
+		}
+	})
+}

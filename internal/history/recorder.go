@@ -24,6 +24,7 @@ type Recorder struct {
 	Log   *slog.Logger
 
 	saved  map[string]status.Job // by runner
+	others map[int64]status.Job  // those saved that ran elsewhere
 	vms    map[string]VM         // that are not saved as they were last
 	fails  bool
 	forgot time.Time
@@ -32,7 +33,7 @@ type Recorder struct {
 
 // Run records until the context ends.
 func (r *Recorder) Run(ctx context.Context) {
-	r.saved, r.vms = map[string]status.Job{}, map[string]VM{}
+	r.saved, r.others, r.vms = map[string]status.Job{}, map[int64]status.Job{}, map[string]VM{}
 	tick := time.NewTicker(saveEvery)
 	defer tick.Stop()
 	for {
@@ -72,6 +73,7 @@ func (r *Recorder) record(ctx context.Context) {
 		}
 	}
 	r.saved = known
+	elsewhere, read := r.elsewhere(f)
 	var vms []VM
 	for _, v := range r.vms {
 		vms = append(vms, v)
@@ -81,11 +83,17 @@ func (r *Recorder) record(ctx context.Context) {
 	defer cancel()
 	if err == nil {
 		err = r.Store.Save(ctx, jobs, vms)
+		if err == nil {
+			err = r.Store.SaveElsewhere(ctx, elsewhere, read)
+		}
 		r.ready = err == nil // it may be another database now, for example an older backup
 	}
 	if err == nil {
 		for _, j := range jobs {
 			r.saved[j.Runner] = j
+		}
+		for _, j := range elsewhere {
+			r.others[j.ID] = j
 		}
 		clear(r.vms)
 		if f.Now.Sub(r.forgot) >= forgetEvery {
@@ -103,6 +111,24 @@ func (r *Recorder) record(ctx context.Context) {
 		r.fails = false
 		r.Log.Info("the history can be written again")
 	}
+}
+
+// elsewhere returns the jobs outside the fleet that are not saved as they are.
+func (r *Recorder) elsewhere(f status.Fleet) (jobs []status.Job, read map[string]time.Time) {
+	if f.Elsewhere == nil {
+		return nil, nil
+	}
+	known := map[int64]status.Job{}
+	for _, j := range f.Elsewhere.Ended {
+		if before, ok := r.others[j.ID]; ok {
+			known[j.ID] = before
+		}
+		if known[j.ID] != j {
+			jobs = append(jobs, j)
+		}
+	}
+	r.others = known
+	return jobs, f.Elsewhere.Read
 }
 
 // migrate has its own time, and only the history waits for it. If it fails, it begins again with the next try.

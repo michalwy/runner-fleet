@@ -57,6 +57,20 @@ type Fleet struct {
 	EndedProblem string    `json:"last_24h_incomplete_because,omitempty"`
 	// EndedAsked says that GitHub is being asked for them, so they will be complete soon.
 	EndedAsked bool `json:"-"`
+
+	// Elsewhere are the jobs of the same repositories outside the fleet, or nil if nobody looks. Nothing else here counts them.
+	Elsewhere *Elsewhere `json:"elsewhere,omitempty"`
+}
+
+// Elsewhere is what the repositories do outside the fleet.
+type Elsewhere struct {
+	Current []Current `json:"current_jobs"` // in the order of those of the fleet
+	Ended   []Job     `json:"-"`            // in the last 24 hours, the newest first
+	// Unread is how many workflow runs of this time are still to be looked at, and Problem says why nothing is read at all.
+	Unread  int    `json:"unread_runs,omitempty"`
+	Problem string `json:"problem,omitempty"`
+	// Read says until when all workflow runs of a repository that ended were read.
+	Read map[string]time.Time `json:"-"`
 }
 
 // Cloud is one where the fleet has VMs.
@@ -140,6 +154,9 @@ type Current struct {
 	Cost       float64       `json:"cost_usd,omitempty"` // so far
 	// Starting is set while a runner has a job and GitHub has not said which. It is probably this one, so no job is here twice.
 	Starting bool `json:"probably_starting,omitempty"`
+	// Only of a job elsewhere, which has no profile: where it runs, and the label that it asks for.
+	Place   string `json:"place,omitempty"`
+	Machine string `json:"machine,omitempty"`
 }
 
 // Totals count since the start of the controller.

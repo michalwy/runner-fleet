@@ -17,6 +17,10 @@ type Store interface {
 	Migrate(ctx context.Context) error
 	// Save adds jobs that ended and VMs. What is there already is completed: something that is not known does not replace what was known.
 	Save(ctx context.Context, jobs []status.Job, vms []VM) error
+	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
+	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time) error
+	// Elsewhere returns what SaveElsewhere has saved. The jobs are those that ended since a time.
+	Elsewhere(ctx context.Context, since time.Time) ([]status.Job, map[string]time.Time, error)
 	// Forget removes what ended before a time.
 	Forget(ctx context.Context, before time.Time) error
 	Report(ctx context.Context, q Query) (*Report, error)

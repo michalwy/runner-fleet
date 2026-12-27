@@ -90,3 +90,8 @@ status:
 history:
   postgres: { url_file: /run/secrets/database-url }
   keep_days: 90
+elsewhere:
+  max_calls_per_hour: 500
+  places:
+    - { name: Example, labels: ["example-*"], prices: { example-large: 0.002, "example-*": 0.001 } }
+    - { name: GitHub, prices: { ubuntu-24.04: 0.006 } }

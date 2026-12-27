@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,9 +29,10 @@ type Config struct {
 	Limits       Limits             `yaml:"limits"`
 	Profiles     map[string]Profile `yaml:"profiles"`
 	Repositories []Repository       `yaml:"repositories"`
-	Choices      *Choices           `yaml:"choices"` // nil: every profile uses its default variant
-	Status       *Status            `yaml:"status"`  // nil: the controller listens nowhere
-	History      *History           `yaml:"history"` // nil: nothing is remembered for longer than a day
+	Choices      *Choices           `yaml:"choices"`   // nil: every profile uses its default variant
+	Status       *Status            `yaml:"status"`    // nil: the controller listens nowhere
+	History      *History           `yaml:"history"`   // nil: nothing is remembered for longer than a day
+	Elsewhere    *Elsewhere         `yaml:"elsewhere"` // nil: jobs outside the fleet are not looked at
 }
 
 // GitHub names the GitHub App that the controller acts as.
@@ -311,6 +313,22 @@ type History struct {
 	KeepDays int `yaml:"keep_days"`
 }
 
+// Elsewhere is about the jobs of the repositories that do not run in the fleet. They are only shown.
+type Elsewhere struct {
+	MaxCallsPerHour int     `yaml:"max_calls_per_hour"` // to GitHub, for all repositories
+	Places          []Place `yaml:"places"`
+}
+
+// GitHubPlace is the place that is known without a configuration: the runners that GitHub hosts.
+const GitHubPlace = "GitHub"
+
+// Place is somewhere else where jobs run.
+type Place struct {
+	Name   string             `yaml:"name"`
+	Labels []string           `yaml:"labels"` // patterns with *; the runner has one of them
+	Prices map[string]float64 `yaml:"prices"` // USD for each minute, by the same kind of patterns
+}
+
 // Duration is written like 90s, 5m or 12h.
 type Duration time.Duration
 
@@ -401,6 +419,9 @@ func (c *Config) setDefaults() {
 		}
 	}
 	setDefault(&c.Limits.SoftMaxWait, Duration(15*time.Minute))
+	if c.Elsewhere != nil {
+		setDefault(&c.Elsewhere.MaxCallsPerHour, 1000)
+	}
 	if c.History != nil {
 		setDefault(&c.History.KeepDays, 365)
 	}
@@ -591,7 +612,33 @@ func (c *Config) check() error {
 		k.that(h.Postgres != nil && h.Postgres.URLFile != "", "history.postgres.url_file: missing")
 		k.that(h.KeepDays >= 2 && h.KeepDays <= 3650, "history.keep_days: need 2 to 3650")
 	}
+	if e := c.Elsewhere; e != nil {
+		e.check(&k)
+	}
 	return errors.Join(k.errs...)
+}
+
+func (e *Elsewhere) check(k *checker) {
+	k.that(e.MaxCallsPerHour >= 100 && e.MaxCallsPerHour <= 3000, "elsewhere.max_calls_per_hour: need 100 to 3000")
+	pattern := func(s string) bool {
+		_, err := path.Match(s, "")
+		return s != "" && err == nil
+	}
+	seen := map[string]bool{"": true, "all": true, "fleet": true, "elsewhere": true, "other": true} // the page has these words
+	for i, p := range e.Places {
+		at := fmt.Sprintf("elsewhere.places[%d]", i)
+		name := strings.ToLower(p.Name)
+		k.that(!seen[name] && len(p.Name) <= 30, "%s.name: need a name of its own, at most 30 long, and not all, fleet, elsewhere or other", at)
+		seen[name] = true
+		k.that(len(p.Labels) > 0 || p.Name == GitHubPlace, "%s.labels: missing", at)
+		for _, l := range p.Labels {
+			k.that(pattern(l), "%s.labels: need labels like example-* and not %q", at, l)
+		}
+		for _, l := range slices.Sorted(maps.Keys(p.Prices)) {
+			k.that(pattern(l), "%s.prices: need labels like example-* and not %q", at, l)
+			k.that(isPrice(p.Prices[l]), "%s.prices.%s: need USD for each minute, like 0.006", at, l)
+		}
+	}
 }
 
 func (c *checker) softLimit(at string, vms int, wait Duration, maxVMs int) {

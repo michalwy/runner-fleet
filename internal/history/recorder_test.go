@@ -24,6 +24,9 @@ type memory struct {
 	writes   int
 	migrated int
 	before   time.Time
+
+	elsewhere []status.Job
+	read      map[string]time.Time
 }
 
 func (m *memory) Migrate(context.Context) error {
@@ -49,6 +52,13 @@ func (m *memory) Save(_ context.Context, jobs []status.Job, vms []history.VM) er
 	for _, v := range vms {
 		m.vms[v.Name] = v
 	}
+	return nil
+}
+
+func (m *memory) SaveElsewhere(_ context.Context, jobs []status.Job, read map[string]time.Time) error {
+	m.Lock()
+	defer m.Unlock()
+	m.elsewhere, m.read = append(m.elsewhere, jobs...), read
 	return nil
 }
 
@@ -94,6 +104,11 @@ func TestRecorder(t *testing.T) {
 		pass(time.Hour)
 		if store.writes != 3 || store.jobs["b"].Workflow != "CI" {
 			t.Errorf("%d writes, want one more for the change: %+v", store.writes, store.jobs)
+		}
+		f.Elsewhere = &status.Elsewhere{Ended: []status.Job{{ID: 1}, {ID: 2}}, Read: map[string]time.Time{"example/app": time.Now()}}
+		pass(time.Hour)
+		if len(store.elsewhere) != 2 || len(store.read) != 1 || store.writes != 3 {
+			t.Errorf("each job elsewhere is saved once, and not among those of the fleet: %+v", store)
 		}
 		f.Active, f.Ended = false, append(f.Ended, status.Job{Runner: "c"})
 		pass(time.Hour)

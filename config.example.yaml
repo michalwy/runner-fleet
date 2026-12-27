@@ -89,3 +89,9 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
 # history:                       # jobs and VMs of the past, for statistics of more than 24 hours: docs/statistics.md
 #   postgres: { url_file: /run/secrets/database-url }    # with postgresql://user:password@host:5432/database
 #   keep_days: 365               # default 365
+
+# elsewhere:                     # also shows the jobs of these repositories that run outside the fleet; {} for GitHub's own runners only: docs/elsewhere.md
+#   max_calls_per_hour: 1000     # to GitHub, for all repositories; default 1000
+#   places:
+#     - { name: Ubicloud, labels: ["ubicloud*"], prices: { ubicloud-standard-2: 0.001 } }    # prices: USD for each minute, only if a cost should be shown
+#     - { name: GitHub, prices: { "ubuntu-*": 0.006 } }    # GitHub's own runners are known without labels

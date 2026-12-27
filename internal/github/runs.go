@@ -20,6 +20,19 @@ const (
 	Cancelled = "cancelled"
 )
 
+// Result translates a conclusion into the word that GitHub's messages use.
+func Result(conclusion string) string {
+	switch conclusion {
+	case "success":
+		return "succeeded"
+	case Failure, "timed_out":
+		return "failed"
+	case Cancelled:
+		return "canceled"
+	}
+	return conclusion
+}
+
 // Run is one workflow run.
 type Run struct {
 	ID         int64  `json:"id"`
@@ -28,6 +41,7 @@ type Run struct {
 	Attempt    int    `json:"run_attempt"`
 
 	Created time.Time `json:"created_at"`
+	Updated time.Time `json:"updated_at"`
 }
 
 // Done tells whether the current attempt has ended. Before that GitHub repeats nothing.
