@@ -657,7 +657,7 @@ the next candidate.
 the controller runs that is seconds ago. If none ran, it is the time of its last sign, and a job that failed by itself in between is repeated once without need.
 The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but only for keys of an owner or administrator, so nothing depends on it.
 
-**What only a trial can show:** whether tags come back in the list as they were sent, whether the object storage takes the links and tells when nothing has changed (the agent works without that, too), how long the installation takes there, whether the image has all other
+**What only a trial can show:** whether tags come back in the list as they were sent, whether the object storage takes the links and tells when nothing has changed (the agent works without that, too), how long the installation takes there (on GitHub's machine half a minute, without the download), whether the image has all other
 packages, and whether there is a metadata service at a public address.
 
 ## 7. Security
