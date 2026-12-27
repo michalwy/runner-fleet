@@ -166,6 +166,8 @@ type Controller struct {
 	waits       map[string]wait      // of jobs that got a runner, by its name
 	begun       map[string]*begun    // runners whose job waited nobody knows how long yet
 	since       time.Time            // the first session with GitHub
+	made        time.Time            // when New was called
+	recalled    bool                 // the history has said which jobs ended before
 	begunAt     time.Time            // the start of this controller
 	repeated    map[string]time.Time // runners whose lost job was started again
 	lostVMs     map[string]time.Time // that the cloud took, and when
@@ -220,7 +222,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 		prices: map[cloud.Kind]price{}, priceless: map[string]*priceless{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
-		paid: map[string]paid{}, spent: map[string]float64{},
+		paid: map[string]paid{}, spent: map[string]float64{}, made: time.Now(),
 	}
 	for name := range clouds {
 		n.reach[name] = &reach{unsure: make(chan struct{}, 1), back: make(chan struct{}, 1)}

@@ -207,6 +207,22 @@ func TestEmpty(t *testing.T) {
 	}
 }
 
+// A runner has a job, and GitHub has not said which.
+func TestJobWithoutAName(t *testing.T) {
+	f := status.Fleet{Name: "example", Now: now, Active: true, Profiles: []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}}}
+	f.VMs = []status.VM{{Name: "example-1", Profile: "fleet", State: status.Ready, Slots: 2, Runners: []status.Runner{{Name: "example-1-ab", Busy: true}}}, {Name: "example-2", Profile: "fleet", State: status.Ready, Slots: 1}}
+	f.Current = []status.Current{
+		{Name: "lint", Repository: "example/app", Queued: now.Add(-20 * time.Second)}, {Name: "test", Repository: "example/app", Queued: now.Add(-30 * time.Second), Starting: true},
+		{Repository: "example/app", Runner: "example-1-cd", Started: now.Add(-10 * time.Second)},
+	}
+	_, page := get(t, server(func() status.Fleet { return f }), "/")
+	for text, want := range map[string]int{`</i> waiting</span>`: 1, `</i> starting</span>`: 1, `</i> running</span>`: 1, ">name follows</span>": 2, "a job</": 0, `<span class="state working"`: 1, `<span class="state idle"`: 1} {
+		if n := strings.Count(page, text); n != want {
+			t.Errorf("%q is in the page %d times, want %d", text, n, want)
+		}
+	}
+}
+
 func TestDryRun(t *testing.T) {
 	h := server(func() status.Fleet { return status.Fleet{Name: "example", Now: now, DryRun: true} })
 	if _, page := get(t, h, "/"); !strings.Contains(page, "Dry run: the jobs are real") {

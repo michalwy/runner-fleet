@@ -26,11 +26,22 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 
 The small icon at VMs, kinds of VMs and jobs says in which cloud they are. A cloud without an icon shows its name.
 
+The top right of each VM says with an icon and a word what it does, with a square for each slot, which is full while a job is in it:
+
+| | |
+|---|---|
+| **starting** | It was ordered and has not said yet that it is ready |
+| **working** | It has at least one job |
+| **idle** | It is ready and has no job |
+| **finishing** | It gets no new job, for example because another variant is active, and goes after its last one |
+| **deleting** | See below |
+| **broken** | Something is wrong with it, or the cloud takes it back. It gets no new job |
+
 A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
 
 The page is new every 5 seconds, and **nothing on it moves when something comes or goes** on a wide screen: every block is always there. What keeps jobs waiting is
-one line in the block of the jobs. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
+one short line in the block of the jobs, with the most important reason for each profile. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
 does not answer, or the VM hours are used up.
 
 ## Jobs that wait or run
@@ -38,7 +49,8 @@ does not answer, or the VM hours are used up.
 They are at the top of the list of jobs, with the time that they have waited or run so far. When a job ends it moves down to the others.
 
 GitHub's messages do not name every job, so the controller asks for the names: at most every few seconds, and only while something waits or a
-name is missing. New jobs can be in the numbers some seconds before they are in the list. The question costs one call for each workflow run that
+name is missing. A job is never in the list twice: if a runner has one and GitHub has not said which, the job that has waited longest is shown as "starting" until
+the name comes, usually after a few seconds. New jobs can be in the numbers some seconds before they are in the list. The question costs one call for each workflow run that
 goes on, and all repositories together take at most 1800 of the 5000 calls that GitHub allows in an hour.
 
 If the fleet is full or at a limit, GitHub keeps the other jobs back and does not count them. The page finds them within a minute and counts them
@@ -51,11 +63,12 @@ repeated, and how long they waited and ran on average. A chart shows them per ho
 page ends after 100 jobs, and `/jobs` has all.
 
 This **survives a restart**, without a database and without Prometheus. After its start the controller asks GitHub which jobs of the last 24
-hours ran on runners of this fleet. So the jobs that ended while no controller ran are there too.
+hours ran on runners of this fleet. So the jobs that ended while no controller ran are there too. With a [database](statistics.md) they are there at once, and GitHub only adds
+those that the database lacks.
 
 - It needs no permission that the fleet does not have already. It is one call for each workflow run, at most 300 for each repository, once
   for each start. With more runs the oldest ones are missing.
-- It happens in the background and can take some minutes. The page says since when the list is complete, and why not for longer.
+- It happens in the background, with 8 calls at a time, and takes from seconds to a few minutes. Meanwhile the list says that more jobs are being loaded. The page says since when the list is complete, and why not for longer.
 - Jobs that ended without ever having a runner are not in it.
 
 ## The last 24 hours
@@ -66,9 +79,12 @@ every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so 
 are always the sum of the 24 hours before each point, because that is what the daily limit counts.
 
 The history is in the memory of the controller, so it begins again when that restarts. Only the waits come back from GitHub, for the jobs
-that ended in the last 24 hours.
+that ended in the last 24 hours. The time before the start can come from two places, and both together are fine too.
 
-If a Prometheus collects the metrics below, the controller can read the time before its start back from there. It needs no database then:
+**With a [database](statistics.md)** the controller works it out from the jobs and VMs in there, right after its start and without a setting: the charts, the VM hours of the variants, and
+the prices of VMs that are gone. A running or waiting job is only in it after it has ended, and the last seconds before the start can be missing.
+
+**With a Prometheus** it works without a database. If one collects the metrics below, the controller can read the time before its start back from there:
 
 ```yaml
 status:
@@ -107,7 +123,7 @@ restart the unused part is missing until GitHub has said which jobs ended before
 - **What is not known is named.** VMs without a known price are not in the cost, and the page says how many VM hours that are. Jobs that GitHub has not told yet make the
   unused part too large, and the page says so too.
 - **After a restart** the clouds say when there were VMs, and GitHub which jobs ran on them. Only the prices of VMs that are gone have to come from
-  [Prometheus](#the-last-24-hours). Without it their hours are among those of unknown price for a day.
+  the [database or Prometheus](#the-last-24-hours). Without them their hours are among those of unknown price for a day.
 - Prices are only read for profiles with `choose_by`. For others, `price` of each entry of `vms` counts.
 
 For longer times use the counters in Prometheus. This is the cost of the last 30 days, and the unused part of it:
@@ -124,7 +140,9 @@ The counters lack the time in which no controller ran.
 A small script gets the new content every 5 seconds. The list at the top right changes that to 10 seconds, 30 seconds, a minute or never, and the button beside it loads the
 page at once. The browser remembers the choice, for this page and for the [statistics](statistics.md) apart. With "Off" the page says in red how old it is, and its times still
 count on. A load only reads what the controller has in memory: it asks neither GitHub nor a cloud nor Prometheus, so it costs no calls. While the controller does not answer, or a proxy in front of it answers with an error, the
-last content stays, with a note of when it is from. The page tries again every 5 seconds and goes on by itself. Without scripts the browser loads the
+last content stays, with a note of when it is from. The page tries again every 5 seconds and goes on by itself. A new controller needs up to a minute until it has the
+sessions with GitHub and knows the VMs. For so long, at most 2 minutes, an open page keeps what it shows too and says that a new controller takes over. If the new version has another look, the
+page then loads itself once as a whole. Without scripts the browser loads the
 whole page again every 10 seconds, and then a failure ends in its error page.
 
 Times are written as how long ago they were. In the lists of jobs and decisions, those of more than an hour ago are the time itself, with the date
@@ -153,7 +171,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_vm_hours`, `runner_fleet_vm_hours_limit` | | VM hours of the last 24 hours, and `max_vm_hours_per_day` |
 | `runner_fleet_vm_hours_assumed` | | Hours that count for the limit too, for a time before the start of which nothing is known. 0 if the VM hours are complete |
 | `runner_fleet_variant_active` | `profile`, `variant` | 1 if new VMs are of this [variant](variants.md) |
-| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours. VMs that were deleted before the start are in it only if [Prometheus is read](#the-last-24-hours) |
+| `runner_fleet_variant_vm_hours` | `profile`, `variant` | The part of a variant in the VM hours. VMs that were deleted before the start are in it only with [a database or Prometheus](#the-last-24-hours) |
 | `runner_fleet_price_usd_per_hour` | `cloud`, `type`, `zone`, `spot` | What a kind of VM costs, with `extra_price`, as far as it is known: [by cost](cost.md) |
 | `runner_fleet_vm_price_usd_per_hour` | `vm`, `cloud`, `slots` | What a VM that exists costs now, if that is known. The series ends with the VM |
 | `runner_fleet_cost_usd_total` | `cloud` | [Estimated cost](#what-it-costs) of the VMs, in USD |

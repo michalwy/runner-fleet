@@ -83,3 +83,71 @@ func TestCurrentJobs(t *testing.T) {
 		}
 	})
 }
+
+// GitHub names the job of a runner late. Until then it is in the list only once, and the numbers agree.
+func TestJobWithoutAName(t *testing.T) {
+	for _, jobs := range []int{1, 2, 3} {
+		synctest.Test(t, func(t *testing.T) {
+			var silent atomic.Bool
+			f := newFleet(t, func(r *http.Request) pretend.Trouble {
+				if silent.Load() && strings.Contains(r.URL.Path, "/actions/runs") {
+					return pretend.Refused
+				}
+				return pretend.None
+			})
+			f.start()
+			time.AfterFunc(30*time.Second, func() {
+				silent.Store(true)
+				f.world.GitHub.Lock()
+				defer f.world.GitHub.Unlock()
+				f.world.GitHub.Mute = true // the messages name nothing either
+			})
+			time.AfterFunc(80*time.Second, func() { silent.Store(false) })
+			var all []string
+			for i := range jobs {
+				all = append(all, string(rune('a'+i)))
+				f.world.GitHub.Queue(all[i], "fleet", 20*time.Minute)
+				time.Sleep(2 * time.Second)
+			}
+			nameless, sure := 0, 0
+			for range 400 {
+				time.Sleep(500 * time.Millisecond)
+				s := f.status()
+				busy, marked, named := 0, 0, 0
+				for _, v := range s.VMs {
+					for _, r := range v.Runners {
+						if r.Busy {
+							busy++
+						}
+						if r.Busy && r.Job != "" {
+							named++
+						}
+					}
+				}
+				var got []string
+				for _, j := range s.Current {
+					got = append(got, j.Name)
+					if j.Starting {
+						marked++
+					}
+				}
+				slices.Sort(got)
+				if marked > 0 {
+					nameless++
+				}
+				if jobs == 1 && silent.Load() && named == 1 {
+					sure++
+				}
+				if marked != busy-named || len(s.Current) > 0 && !slices.Equal(got, all) || len(names(s.Current, true)) != named {
+					t.Fatalf("%d run, %d of them have a name, %d are marked: %+v", busy, named, marked, s.Current)
+				}
+			}
+			if (jobs == 1) != (nameless == 0) || (jobs == 1) != (sure > 0) {
+				t.Errorf("%d jobs: %d times without a name, %d times with the only one that it can be", jobs, nameless, sure)
+			}
+			if got := names(f.status().Current, true); !slices.Equal(got, all) {
+				t.Errorf("at the end %q run", got)
+			}
+		})
+	}
+}

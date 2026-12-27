@@ -20,6 +20,8 @@ type Store interface {
 	// Forget removes what ended before a time.
 	Forget(ctx context.Context, before time.Time) error
 	Report(ctx context.Context, q Query) (*Report, error)
+	// Day returns what the page about now shows of the 24 hours before.
+	Day(ctx context.Context, now time.Time) (status.Past, error)
 }
 
 // VM is one that exists or existed.

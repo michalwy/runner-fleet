@@ -284,6 +284,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		defer store.Close()
 		recorder := history.Recorder{Store: store, Fleet: fleet.Status, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
 		defer beside(ctx, recorder.Run)()
+		defer beside(ctx, func(ctx context.Context) { history.Recall(ctx, store, fleet.Remember, log) })()
 		past = store
 		meter := history.Meter{Store: store, Leads: func() bool { return fleet.Status().Active }, Log: log}
 		defer beside(ctx, meter.Run)()

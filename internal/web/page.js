@@ -23,7 +23,7 @@
     }
     document.body.classList.toggle("off", !pause());
   }
-  let timer, turn = 0, lost = false, ahead;
+  let timer, turn = 0, lost = false, held = false, ahead;
 
   // How far the controller's clock is ahead of the one here. Each answer was on its way for a while, so it says too little, and the
   // largest is the best: with it no time ever goes back. If they are far apart, somebody has set a clock.
@@ -88,7 +88,15 @@
       return; // somebody has chosen something else meanwhile
     }
     lost = !next;
-    if (next) {
+    // A new controller does not know yet what the one before it knew. Until it does, what is here is better.
+    held = !!next && "starting" in next.body.dataset && !("starting" in document.body.dataset);
+    if (held) {
+      document.getElementById("lost").hidden = true;
+      document.getElementById("change")?.removeAttribute("hidden");
+    } else if (next && next.body.dataset.look !== document.body.dataset.look) {
+      location.reload(); // another version, with a style and a script of its own
+      return;
+    } else if (next) {
       show(next);
     } else {
       const note = document.getElementById("lost");
@@ -106,8 +114,8 @@
 
   function wait() {
     clearTimeout(timer);
-    if (lost || pause()) {
-      timer = setTimeout(refresh, lost ? soon : pause());
+    if (lost || held || pause()) {
+      timer = setTimeout(refresh, lost || held ? soon : pause());
     }
   }
 
@@ -126,6 +134,7 @@
     const open = [...document.querySelectorAll("details[open]")].map((e) => e.id);
     const [x, y] = [scrollX, scrollY];
     document.title = next.title;
+    delete document.body.dataset.starting;
     Object.assign(document.body.dataset, next.body.dataset);
     compare();
     document.body.replaceChildren(...next.body.childNodes);

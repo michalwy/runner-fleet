@@ -711,17 +711,20 @@ packages, and whether there is a metadata service at a public address.
   broken or goes says why and since when.
 - **Jobs that wait or run** are in the same list as those that ended. The messages do not name jobs for which there is no room, and tell a new
   controller nothing about the jobs that run already. So the controller asks the REST API, only while there is something it does not know, with
-  a pause after each answer that grows with the number of calls. Decisions use only one thing of it: how long the jobs have waited (section 4).
+  a pause after each answer that grows with the number of calls. Decisions use only one thing of it: how long the jobs have waited (section 4). The VM says at once that a runner has a
+  job, and GitHub says only later which. Until then no job may be in the list twice: the runner's job is the one that waits if only one does, and otherwise the oldest one is marked as
+  probably starting.
 - **Jobs that ended in the last 24 hours:** results, losses and repeats for each repository, average waiting and running time, and a list with
   links. A new controller asks GitHub for them, because GitHub is the only one who knows the jobs that ended while none ran. It recognises
-  its own by the names of their runners, which no other job ever had, so none counts twice. Names of jobs do not go into metrics: each
+  its own by the names of their runners, which no other job ever had, so none counts twice. That takes a call for each workflow run, so with a database the controller first
+  reads there what ended (`history.Recall`), and GitHub adds the rest. Names of jobs do not go into metrics: each
   would be a new series. The only exception needs a database and has a limit: the run time of the jobs that run often (below).
-- **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours, or of the last 6 hours or the last hour. The history is in memory. Still no
-  database: if a Prometheus collects the metrics, the controller reads the time before its start back from there ([manual](watching.md)).
-  The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus, and
-  nothing waits for it.
+- **Charts of the last 24 hours** on the page: VMs, running and waiting jobs, the longest wait, VM hours, or of the last 6 hours or the last hour. The history is in memory. The time
+  before the start is calculated from the jobs and VMs in the database, or read back from a Prometheus that collects the metrics ([manual](watching.md)). Neither is needed.
+  The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus or the database, and
+  nothing waits for them.
 - **History of more than a day** ([manual](statistics.md)), only with `history` in the configuration: one row for each job and each VM in a PostgreSQL database.
-  It is for people only. No decision reads it, nothing waits for it, and a fleet without it, or whose database is down, works the same.
+  It is for people only: for the statistics, and for the last 24 hours of the status page after a restart. No decision reads it, nothing waits for it, and a fleet without it, or whose database is down, works the same.
   - **A copy of the status:** twice a minute the controller that leads writes what is new in its own status. The status has the jobs of 24 hours, also after a restart, so whatever
     the database missed for less than a day is added later, without a queue that could be lost.
   - **What is not known does not replace what was known.** A new controller does not know the price or the variant of a VM any more, but the row still has it. The kind of
@@ -735,12 +738,13 @@ packages, and whether there is a metadata service at a public address.
     machine has changed changes the setting.
   - **The address with the password** is in a file, and never in the log or in an error.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
-  which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is a metric for each VM, which the controller reads back from
+  which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is in the database, and a metric for each VM, which the controller reads back from
   Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.
   Hours without a known price are named and never counted as free. The counters for longer times are added up while the controller runs.
 - **The page gets its new content with a script** of its own, so an update of the controller does not leave the error page of a browser behind. It
   is the only script: it is within the page, the browser accepts no other, and it only talks to the controller. Without scripts the page works
-  too.
+  too. A new controller knows little at first, so it says that it is starting, for 2 minutes at most, and an open page keeps what the one before it said. The page also has a mark of
+  its style and script. If that changes, the script loads the page as a whole, because an open page would show new content with the old look.
 - **Before switching** the page shows the whole definition of every variant: its candidates in their order and tiers, slots and memory per
   job. It cannot edit them.
 - **Switching a variant and changing settings** are the only actions on the status page that change something. They need `choices` in the configuration and

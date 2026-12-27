@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -123,6 +124,9 @@ func between(a, b time.Time) time.Duration {
 // mostRuns limits how many runs Ended looks at, because each needs a call of its own. GitHub allows 5000 calls per hour.
 const mostRuns = 300
 
+// atOnce is how many of these calls go on at the same time. GitHub allows 100.
+const atOnce = 8
+
 // Ended returns the jobs that ended since then and whose runner is wanted, whatever attempt of a run they were in. If there are too many
 // runs, the jobs of the oldest ones are missing, and from is later than since.
 func (r *Repository) Ended(ctx context.Context, since time.Time, wanted func(runner string) bool) (ended []EndedJob, from time.Time, err error) {
@@ -138,14 +142,29 @@ func (r *Repository) Ended(ctx context.Context, since time.Time, wanted func(run
 			from = oldest
 		}
 	}
-	for _, run := range runs {
-		jobs, err := r.endedIn(ctx, run, since, wanted)
-		if err != nil {
-			return nil, from, err
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	found := make([][]EndedJob, len(runs))
+	places := make(chan struct{}, atOnce)
+	var calls sync.WaitGroup
+	for i, run := range runs {
+		places <- struct{}{}
+		if ctx.Err() != nil {
+			break
 		}
-		ended = append(ended, jobs...)
+		calls.Go(func() {
+			defer func() { <-places }()
+			var err error
+			if found[i], err = r.endedIn(ctx, run, since, wanted); err != nil {
+				stop(err) // the first one counts
+			}
+		})
 	}
-	return ended, from, nil
+	calls.Wait()
+	if ctx.Err() != nil {
+		return nil, from, context.Cause(ctx)
+	}
+	return slices.Concat(found...), from, nil
 }
 
 // everyAttempt returns the jobs of all attempts of a run. A job that was not repeated is in the later attempts too, with the same runner.

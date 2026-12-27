@@ -34,6 +34,7 @@ var functions = template.FuncMap{
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
 	"until":    func(t time.Time, step time.Duration) string { return t.Add(step).UTC().Format("15:04") },
 	"script":   func() template.JS { return script },
+	"look":     func() string { return look },
 	"at":       func(v status.Variant, p status.Profile, now time.Time) variantAt { return variantAt{v, p, now} },
 	"stamp":    stamp,
 	"when":     when,
@@ -309,8 +310,9 @@ func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
 
 // The states of jobs that have no result yet.
 const (
-	jobWaits = "waiting"
-	jobRuns  = "running"
+	jobWaits  = "waiting"
+	jobStarts = "starting" // probably, see status.Current
+	jobRuns   = "running"
 )
 
 // jobRows are lines of the list of jobs.
@@ -339,7 +341,12 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 		if j.Started.IsZero() {
 			one.Result, one.Ended, one.Waited, one.Ran, limit = jobWaits, j.Queued, max(1, o.Now.Sub(j.Queued)), 0, mostWaiting
 		}
-		if n[one.Result]++; n[one.Result] <= limit {
+		n[one.Result]++
+		show := n[one.Result] <= limit
+		if j.Starting {
+			one.Result = jobStarts
+		}
+		if show {
 			rows.Rows = append(rows.Rows, one)
 		}
 	}
@@ -404,6 +411,29 @@ func (o overview) Oldest() []vm {
 	}
 	slices.SortStableFunc(all, func(a, b vm) int { return a.Created.Compare(b.Created) })
 	return all
+}
+
+// Mood is the state of the VM together with whether it has a job.
+func (v vm) Mood() string {
+	switch {
+	case v.State != status.Ready:
+		return v.State
+	case v.Drained != "":
+		return "finishing"
+	case v.Busy() > 0:
+		return "working"
+	default:
+		return "idle"
+	}
+}
+
+// Places tells for each slot whether it has a job, those that have one first.
+func (v vm) Places() []bool {
+	places := make([]bool, max(v.Slots, v.Busy()))
+	for i := range v.Busy() {
+		places[i] = true
+	}
+	return places
 }
 
 // Free has an element for each slot that can take a job.

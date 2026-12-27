@@ -147,6 +147,14 @@ func TestFullPage(t *testing.T) {
 		_, form := get(t, h, "/switch?profile=fleet")
 		_ = os.WriteFile(dir+"/switch.html", []byte(form), 0o600)
 	}
+	for mood, n := range map[string]int{"working": 4, "finishing": 1, "deleting": 1, "starting": 1, "broken": 1, "idle": 0} {
+		if got := strings.Count(page, `<span class="state `+mood+`"`); got != n {
+			t.Errorf("%d VMs are %s, want %d", got, mood, n)
+		}
+	}
+	if n := strings.Count(page, `<i class="full"></i>`); n != 22 || strings.Count(page, "<i></i>") != 8*4-22 || !strings.Contains(page, `title="3 of 4 slots in use"`) {
+		t.Errorf("%d slots are full, want 22 of 32", n)
+	}
 	if n := strings.Count(page, "/actions/runs/"); n != 22+100 {
 		t.Errorf("%d links to runs, want one for each of the 22 running jobs and 100 in the list", n)
 	}

@@ -75,6 +75,54 @@ func TestEndedJobsAfterARestart(t *testing.T) {
 	})
 }
 
+// With the history of a database the jobs are there at once. GitHub adds only those that it lacks, and no job is there twice.
+func TestEndedJobsFromTheHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var silent atomic.Bool
+		f := newFleet(t, func(r *http.Request) pretend.Trouble {
+			if silent.Load() && strings.HasSuffix(r.URL.Path, "/actions/runs") {
+				return pretend.Refused
+			}
+			return pretend.None
+		})
+		stop := f.start()
+		f.queue(3, 5*time.Minute)
+		time.Sleep(20 * time.Minute)
+		lost := f.world.GitHub.Queue("lost", "fleet", 20*time.Minute)
+		time.Sleep(10 * time.Minute)
+		f.machine(lost).Vanish()
+		time.Sleep(time.Hour)
+		before := f.status()
+		if len(before.Ended) != 5 || before.Starting {
+			t.Fatalf("before: %+v", before.Ended)
+		}
+		_ = stop()
+
+		silent.Store(true)
+		f.start()
+		saved := slices.Clone(before.Ended[1:]) // the newest one was not saved any more
+		for i := range saved {
+			saved[i].Cost = 0
+		}
+		time.Sleep(time.Second)
+		if s := f.status(); !s.Starting {
+			t.Error("at the start nothing is known yet")
+		}
+		f.last.Remember(status.Past{Jobs: saved})
+		time.Sleep(time.Minute)
+		s := f.status()
+		if len(s.Ended) != 4 || !s.EndedAsked || s.Starting || len(s.Starts) != 4 {
+			t.Errorf("from the history: %d jobs, %d starts, GitHub is asked: %t, starting: %t", len(s.Ended), len(s.Starts), s.EndedAsked, s.Starting)
+		}
+		silent.Store(false)
+		time.Sleep(5 * time.Minute)
+		s = f.status()
+		if !reflect.DeepEqual(s.Ended, before.Ended) || s.EndedAsked || len(s.Starts) != len(before.Starts) || !reflect.DeepEqual(s.Queues[0].Day, before.Queues[0].Day) {
+			t.Errorf("with those from GitHub: %+v\nbefore: %+v\n%d starts, before %d", s.Ended, before.Ended, len(s.Starts), len(before.Starts))
+		}
+	})
+}
+
 // If GitHub does not tell what was before, the status says so and the rest works.
 func TestEndedJobsNotKnown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <script>{{script}}</script>
 </head>
-<body class="full statistics" data-seen="{{clock .Fleet.Now}}" data-now="{{iso .Fleet.Now}}" data-every="60">
+<body class="full statistics" data-seen="{{clock .Fleet.Now}}" data-now="{{iso .Fleet.Now}}" data-every="60" data-look="{{look}}">
 <header>
   <h1>{{.Fleet.Name}}</h1>
   <p class="pages"><a href="./">Now</a><a href="statistics" aria-current="page">Statistics</a></p>
@@ -106,7 +106,7 @@
   {{range .Jobs}}
   <tr>{{when .Ended $.At}}
     <td>{{template "result" .Job}}</td><td>{{template "machine" .}}</td>
-    <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "a job"}}</a>{{else}}{{or .Name "a job"}}{{end}}</td>
+    <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "no name"}}</a>{{else}}{{or .Name "no name"}}{{end}}</td>
     {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td><td class="n">{{money .Cost}}</td></tr>
   {{end}}
   </tbody>

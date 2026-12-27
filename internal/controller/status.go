@@ -16,6 +16,9 @@ var states = map[policy.Phase]string{
 	policy.Starting: status.Starting, policy.Ready: status.Ready, policy.Broken: status.Broken, policy.Deleting: status.Deleting,
 }
 
+// newTime is how long a controller counts at most as one that has just started. After it the page shows what is known, however little that is.
+const newTime = 2 * time.Minute
+
 // Status is a copy of what the controller knows now.
 func (c *Controller) Status() status.Fleet {
 	c.mu.Lock()
@@ -24,6 +27,7 @@ func (c *Controller) Status() status.Fleet {
 	f := c.status(time.Now())
 	f.History, f.Starts, f.LongestWait = c.history.Points(), c.history.Starts(), c.history.LongestWait(f.Now)
 	c.addEnded(&f)
+	f.Starting = f.Now.Sub(c.made) < newTime && (!f.Active || !c.listed() || f.EndedAsked && !c.recalled)
 	c.addCurrent(&f)
 	c.addCosts(&f)
 	countEnded(&f)
@@ -41,7 +45,9 @@ func (c *Controller) runURL(repository string, run int64) string {
 func (c *Controller) Remember(p status.Past) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.shares = p.Shares
+	if len(p.Shares) > 0 {
+		c.shares = p.Shares
+	}
 	now := time.Now()
 	for _, one := range p.Prices {
 		if c.paid[one.VM].USD == 0 {
@@ -49,6 +55,13 @@ func (c *Controller) Remember(p status.Past) {
 		}
 	}
 	c.history.Add(now, p.Points)
+	c.recalled = c.recalled || len(p.Jobs) > 0
+	c.jobs.Fill(p.Jobs)
+	for _, j := range p.Jobs {
+		if j.Ran > 0 && j.Waited > 0 && c.begun[j.Runner] == nil {
+			c.know(j.Runner, j.Ended.Add(-j.Ran), j.Waited, j.Workflow)
+		}
+	}
 }
 
 // status does it without the history. The lock must be held.
