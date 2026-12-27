@@ -98,6 +98,7 @@ func TestKeeper(t *testing.T) {
 			t.Error("switched without saving")
 		}
 		time.Sleep(5 * time.Minute)
+		synctest.Wait() // both read now too, and must have done it before the next change
 		want(k, text)
 		s.down.Store(false)
 		if err := k.Switch(t.Context(), "fleet", "cheap", time.Time{}); err != nil {
