@@ -83,8 +83,8 @@ one before it.
 
 ## Seeing it
 
-The [status page](watching.md) shows for each kind of VM its price, [how old that is](watching.md#what-the-machines-of-a-profile-did), its cost and its place now, and for each
-VM the estimated cost of a job when it was taken, or `by order` if no price was known. Point at it to see the whole reason, which the log line `create VM` has in `choice`. The log and the page say
+The [status page](watching.md) shows for each kind of VM its price, [how old that is](watching.md#what-the-machines-of-a-profile-did), its cost and its place now. Point at the
+machine of a VM to see why it was chosen, with the estimated cost of a job then. The log line `create VM` has the same in `choice`. The log and the page say
 why prices cannot be read. `runner_fleet_price_usd_per_hour` has the prices as a metric.
 
 What the VMs and the jobs cost in the last 24 hours is on the page too: [what it costs](watching.md#what-it-costs).

@@ -71,26 +71,23 @@
   <div class="vms">
     {{range $v := .VMs}}
     <article>
-      <h3>{{.Name}} {{template "mood" .}}</h3>
-      <p class="quiet">{{template "cloud" .Cloud}} {{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
-      {{if .Cost}}<p title="Estimated, since the VM was created: {{template "estimate"}}">{{money .Cost}} so far<span class="quiet">{{.Wasted}}</span></p>{{end}}
-      {{with .Why}}<p class="quiet" title="{{$v.Choice}}">{{.}}</p>{{end}}
+      <h3><b{{with .Choice}} title="Chosen for this: {{.}}"{{end}}>{{template "cloud" .Cloud}} {{.Type}}</b> {{template "mood" .}}</h3>
+      <p class="quiet">{{if .Spot}}Spot{{else}}On demand{{end}}, {{.Zone}}{{with .Variant}}, {{.}}{{end}}</p>
       <ul>
         {{- range .Runners}}
         {{- if .Busy}}
         <li><span title="{{.Job}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{if .Job}}{{.Job}}{{else}}{{template "unnamed"}}{{end}}</a>{{else}}{{if .Job}}{{.Job}}{{else}}{{template "unnamed"}}{{end}}{{end}}</span> <small title="{{.Repository}}">{{$.Short .Repository}}</small></li>
         {{- else}}
-        <li class="quiet"><span>a runner waits for a job, for {{$.Ago .Started}}</span></li>
+        <li class="quiet"><span>A runner waits for a job, for {{$.Ago .Started}}</span></li>
         {{- end}}{{end}}
-        {{- range .Free}}
-        <li class="quiet">free</li>
+        {{- if .Idle}}
+        <li class="quiet"><span>No job for {{$.Ago .IdleSince}}</span></li>
         {{- end}}
       </ul>
-      {{if eq .State "deleting"}}<p>Deleting for {{$.Ago .Since}}{{with .Reason}}: {{plain .}}{{end}}. <span class="quiet">
-        {{- if .Ordered}}It stays here until the cloud confirms that it is gone.{{else}}GitHub is asked first whether it still has a job.{{end}}</span></p>
-      {{else if eq .State "broken"}}<p>Broken for {{$.Ago .Since}}{{with .Reason}}: {{plain .}}{{end}}. <span class="quiet">It gets no new job.</span></p>
+      {{if eq .State "deleting"}}<p title="{{if .Ordered}}It stays here until the cloud confirms that it is gone.{{else}}GitHub is asked first whether it still has a job.{{end}}">Deleting for {{$.Ago .Since}}{{with .Reason}}: {{plain .}}{{end}}</p>
+      {{else if eq .State "broken"}}<p title="It gets no new job.">Broken for {{$.Ago .Since}}{{with .Reason}}: {{plain .}}{{end}}</p>
       {{else}}{{with .Drained}}<p class="quiet">Gets no new job: {{.}}</p>{{end}}{{end}}
-      {{if and (eq .State "ready") (not .IdleSince.IsZero)}}<p class="quiet">No job for {{$.Ago .IdleSince}}</p>{{end}}
+      <p class="foot"><span>{{$.Ago .Created}} old</span>{{if .Cost}}<span title="Estimated, since the VM was created: {{template "estimate"}}">{{money .Cost}}{{.Wasted}}</span>{{end}}<span class="id" title="{{.Name}}">{{.Name}}</span></p>
     </article>
     {{end}}
   </div>
