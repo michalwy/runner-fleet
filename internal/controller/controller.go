@@ -767,7 +767,7 @@ func (c *Controller) state(now time.Time) policy.State {
 	alive, busy := map[*queue]int{}, map[*queue]int{}
 	for _, name := range slices.Sorted(maps.Keys(c.vms)) {
 		v := c.vms[name]
-		p := policy.VM{Name: name, Cloud: v.machine.Cloud, Profile: v.profile, Variant: v.variant, Candidate: v.candidate, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince}
+		p := policy.VM{Name: name, Cloud: v.machine.Cloud, Profile: v.profile, Variant: v.variant, Candidate: v.candidate, Slots: v.slots, Phase: v.phase, Created: v.created, IdleSince: v.idleSince, Used: v.used}
 		if slow, ok := c.of(v).(cloud.Slow); ok {
 			p.StartTime = slow.StartTime()
 		}

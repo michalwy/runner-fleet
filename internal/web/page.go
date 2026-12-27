@@ -260,11 +260,15 @@ func (o overview) Facts(p status.Profile) []fact {
 	} else if p.WaitForSlot > 0 {
 		wait = "up to " + brief(p.WaitForSlot)
 	}
-	return []fact{
+	facts := []fact{
 		o.fact(place, "idle_timeout", brief(p.IdleTimeout)),
 		o.fact(place, "wait_for_slot", wait),
 		{Title: "Oldest VM for new jobs", Help: "A VM of this age gets no new job, and goes after its last one.", Value: brief(p.MaxAge)},
 	}
+	if p.OneJob {
+		facts = append(facts, fact{Title: "Jobs for each VM", Help: "Every job gets a new VM, which goes after it. So no job waits for a slot, and there is no soft limit.", Value: "one"})
+	}
+	return facts
 }
 
 // Short leaves out the owner of a repository if all have the same.

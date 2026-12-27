@@ -157,6 +157,25 @@ The VMs of one list can also have different sizes. Then say for each how many jo
 
 Instead of a fixed order, the fleet can take the kind of VM on which a job costs least at the prices of now: [Choosing VMs by their cost](cost.md).
 
+### A new VM for each job
+
+Normally a VM takes one job after the other. With `reuse: false` each job gets a VM that no other job has used, and the VM is deleted after it:
+
+```yaml
+profiles:
+  fleet-release:
+    slots: 1                     # required with it
+    reuse: false
+    max_retries: 0               # optional: a job that was lost with its VM is not repeated
+    job_memory: 12g
+    vms:
+      - { type: e2-standard-4, zone: europe-west1-b, spot: false }
+```
+
+- Every job waits for the start of a VM, about a minute and a half, and pays for it.
+- `wait_for_slot` and the soft limit have no effect on such a profile. `max_vms` and the daily limit do.
+- It needs no new VM image.
+
 ## 7. Workflows
 
 ```yaml
@@ -186,5 +205,5 @@ minutes, but **its disk stays and costs money** until a controller or you delete
 
 - A job that is lost with a Spot VM starts again from its beginning, when its workflow run has ended (up to `max_retries` times).
   Jobs that must not be interrupted halfway, for example because they publish something, belong in a profile with `spot: false`.
-- Jobs of one VM share its kernel. Use the fleet only for code that you trust
+- Jobs of one VM share its kernel, except with [a new VM for each job](#a-new-vm-for-each-job). Use the fleet only for code that you trust
   ([design, section 7](design.md#7-security)).

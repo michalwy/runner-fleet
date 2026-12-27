@@ -58,6 +58,7 @@ type vm struct {
 	failures  []failure // jobs that failed on it
 	idleSince time.Time
 	runners   []*runner
+	used      bool // it had a runner that is not among them any more
 
 	changed    bool // the orders have not been sent
 	seq        int64
@@ -104,7 +105,7 @@ func (v *vm) wake() {
 // drop takes a runner out of the orders, so that the agent removes its container.
 func (v *vm) drop(r *runner) {
 	v.runners = slices.DeleteFunc(v.runners, func(o *runner) bool { return o == r })
-	v.changed = true
+	v.used, v.changed = true, true
 	v.wake()
 }
 
@@ -119,6 +120,8 @@ func (c *Controller) adopt(ctx context.Context, in string, found cloud.VM) (*vm,
 	if n := found.Orders.Slots; n > 0 { // it was made for them, and so was the memory of its jobs
 		v.slots = n
 	}
+	// A version that did not write Used sent orders without a runner only after one, or as a sign after some idle minutes.
+	v.used = found.Orders.Used || found.Orders.Seq > 0 && len(found.Orders.Runners) == 0
 	v.machine = status.Machine{Cloud: in, Type: found.Type, Zone: found.Zone, Spot: found.Spot}
 	v.exists = time.Now()
 	v.seq, v.sentSeq, v.sent = found.Orders.Seq, found.Orders.Seq, time.Now()
@@ -311,7 +314,7 @@ func (c *Controller) send(ctx context.Context, v *vm) error {
 	c.mu.Lock()
 	v.changed = false
 	v.seq++ // also after a failure: the call may have arrived
-	orders := cloud.Orders{Seq: v.seq, Limits: v.limits, Slots: v.slots}
+	orders := cloud.Orders{Seq: v.seq, Limits: v.limits, Slots: v.slots, Used: v.used}
 	for _, r := range v.runners {
 		if r.ID != 0 {
 			orders.Runners = append(orders.Runners, r.Runner)
@@ -369,12 +372,15 @@ func (c *Controller) take(v *vm, r *cloud.Report) {
 	if v.answered >= v.sentSeq {
 		v.unanswered = time.Time{}
 	}
+	jobless := false
 	for _, own := range slices.Clone(v.runners) {
 		switch r.Runners[own.Name] {
 		case cloud.Busy:
 			c.gotJob(v, own)
 		case cloud.Done:
 			c.log.Info("runner done", "vm", v.Name, "runner", own.Name)
+			// A short job can begin and end between two reports, but then the VM has been idle only since.
+			jobless = jobless || !own.busy && !r.IdleSince.After(own.Started)
 			v.drop(own)
 		}
 	}
@@ -382,7 +388,12 @@ func (c *Controller) take(v *vm, r *cloud.Report) {
 		v.preempted = true
 		c.vmLost(v)
 	}
-	if reason := r.Broken; v.phase == policy.Ready && (reason != "" || r.Preempted) {
+	reason := r.Broken
+	if jobless && reason == "" && c.settings.Policy.Profiles[v.profile].NoReuse {
+		// The agent calls a VM broken after several such runners. This one gets no other, and its successor should not fail in the same way.
+		reason = "its only runner ended without a job"
+	}
+	if v.phase == policy.Ready && (reason != "" || r.Preempted) {
 		if r.Preempted {
 			reason = "the cloud takes it back"
 		}

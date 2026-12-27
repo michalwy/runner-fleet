@@ -161,6 +161,10 @@ func (c *Controller) profile(name string, all policy.Settings, known policy.Stat
 	rules, choice, now := all.Profiles[name], known.Choices[name], known.Now
 	p := status.Profile{
 		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, WaitForSlot: rules.WaitForSlot, Active: rules.Active(choice, now), Default: rules.Default,
+		OneJob: rules.NoReuse,
+	}
+	if p.OneJob {
+		p.WaitForSlot = 0 // it does not count
 	}
 	if _, exists := rules.Variants[choice.Variant]; !exists && choice.Variant != "" {
 		p.Problem = fmt.Sprintf("Somebody chose %q, but the configuration has no such variant.", choice.Variant)
