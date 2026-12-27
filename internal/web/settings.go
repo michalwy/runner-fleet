@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	rules "github.com/michalwy/runner-fleet/internal/policy"
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
@@ -13,7 +14,7 @@ import (
 var about = map[string]struct{ title, help string }{
 	"soft_max_vms": {
 		"Soft limit of VMs",
-		"With this many VMs or more, jobs wait for a slot. Only a job that has waited for the longest wait gets another VM. 0: no soft limit.",
+		"With this many VMs of a variant or more, its jobs wait for a slot. Only a job that has waited for the longest wait gets another VM. 0: no soft limit.",
 	},
 	"soft_max_wait": {"Longest wait at the soft limit", "After this time a job may get a VM above the soft limit, up to max_vms. For example 15m."},
 	"idle_timeout":  {"Idle timeout", "How long a VM stays without a job, such as 90s or 5m. The next job starts at once on a VM that is still there."},
@@ -22,6 +23,9 @@ var about = map[string]struct{ title, help string }{
 		"How long jobs that would not fill a new VM wait for a slot of the others, such as 10m. 0s: not at all. forever: as long as the others work.",
 	},
 }
+
+// shared is the title of the settings below limits. They hold for all variants that have none of their own.
+const shared = "Each variant of all profiles"
 
 type field struct {
 	status.Setting
@@ -59,9 +63,15 @@ func (s *Server) settable(w http.ResponseWriter, typed func(name string) (string
 			p.Lost = append(p.Lost, one)
 			continue
 		}
-		title := "All profiles"
+		title := shared
 		if profile, ok := strings.CutPrefix(one.Name[:at], "profiles."); ok {
-			title = "Profile " + profile
+			profile, variant, ok := strings.Cut(profile, ".variants.")
+			if title = "Profile " + profile; ok {
+				title += ", variant " + variant
+			}
+		}
+		if one.Value == rules.Default || one.Configuration == rules.Default {
+			words.help += " default: as for each variant of all profiles."
 		}
 		f := field{Setting: one, Title: words.title, Help: words.help, Typed: one.Value}
 		if text, ok := typed(one.Name); ok {

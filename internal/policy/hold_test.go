@@ -66,6 +66,7 @@ func TestSoftLimit(t *testing.T) {
 	const hour = time.Hour
 	full := func(name string) VM { return machine(name, Ready, hour, busy, busy) }
 	other := func(v VM) VM { v.Profile = "release"; return v }
+	old := func(v VM) VM { v.Variant = "old"; return v }
 	for _, test := range []struct {
 		name    string
 		waited  []time.Duration // of each job without a runner
@@ -80,9 +81,9 @@ func TestSoftLimit(t *testing.T) {
 		{"but not for the third", []time.Duration{15 * time.Minute, 0, 0}, []VM{full("a"), full("b")}, 1, 1},
 		{"many that waited", slices.Repeat([]time.Duration{hour}, 9), []VM{full("a"), full("b")}, 2, 0},
 		{"VMs that go count", []time.Duration{0}, []VM{full("a"), machine("b", Deleting, hour)}, 0, 1},
-		{"VMs of another profile are no reason to wait", []time.Duration{0, 0, 0}, []VM{other(full("a")), other(full("b"))}, 1, 1},
-		{"nor are those that are too old", []time.Duration{0}, []VM{machine("a", Ready, 12*hour, busy, busy), machine("b", Ready, 12*hour, busy, busy)}, 1, 0},
-		{"but one that starts is", []time.Duration{0, 0, 0}, []VM{other(full("a")), machine("b", Starting, 0)}, 0, 1},
+		{"VMs of another profile do not count", []time.Duration{0, 0, 0, 0, 0}, []VM{other(full("a")), other(full("b"))}, 2, 1},
+		{"those that are too old are no reason to wait", []time.Duration{0}, []VM{machine("a", Ready, 12*hour, busy, busy), machine("b", Ready, 12*hour, busy, busy)}, 1, 0},
+		{"nor do those of another variant", []time.Duration{0, 0}, []VM{old(full("a")), old(full("b"))}, 1, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			q := Queue{Profile: "fleet", Wanted: len(test.waited)}
@@ -102,6 +103,48 @@ func TestSoftLimit(t *testing.T) {
 				t.Errorf("GitHub keeps jobs back above %d", d.Capacity[0])
 			}
 		})
+	}
+}
+
+// TestSoftLimitOfVariants has a fleet whose variants have limits of their own.
+func TestSoftLimitOfVariants(t *testing.T) {
+	s := Settings{MaxVMs: 8, MaxVMHours: 100, SoftMaxVMs: 1, SoftMaxWait: 15 * time.Minute, Profiles: map[string]Profile{"fleet": {
+		IdleTimeout: 5 * time.Minute, MaxAge: 12 * time.Hour, Default: "cheap", Variants: map[string]Variant{
+			"cheap": {Slots: 2}, "fast": {Slots: 2, Soft: SoftLimit{MaxVMs: new(3), MaxWait: new(5 * time.Minute)}}, "free": {Slots: 2, Soft: SoftLimit{MaxVMs: new(0)}},
+		},
+	}}}
+	ways := []Candidate{{ID: CandidateID{"fleet", "cheap", 0}}, {ID: CandidateID{"fleet", "fast", 0}}, {ID: CandidateID{"fleet", "free", 0}}}
+	of := func(variant string, n int) (vms []VM) {
+		for i := range n {
+			v := machine(fmt.Sprint(variant, i), Ready, time.Hour, busy, busy)
+			v.Variant = variant
+			vms = append(vms, v)
+		}
+		return vms
+	}
+	for _, test := range []struct {
+		name, chosen string
+		unknown      bool
+		waited       time.Duration
+		vms          []VM
+		created      int
+	}{
+		{"the limit for all", "", false, 0, of("cheap", 1), 0},
+		{"and its wait", "", false, 15 * time.Minute, of("cheap", 1), 1},
+		{"its own is higher", "fast", false, 0, of("fast", 2), 1},
+		{"at its own", "fast", false, 0, of("fast", 3), 0},
+		{"its own wait", "fast", false, 5 * time.Minute, of("fast", 3), 1},
+		{"after a switch the VMs of before do not count", "fast", false, 0, slices.Concat(of("cheap", 3), of("fast", 2)), 1},
+		{"none of its own", "free", false, 0, of("free", 5), 1},
+		{"nobody knows yet what was chosen", "", true, 0, of("fast", 1), 0},
+	} {
+		q := Queue{Profile: "fleet", Wanted: 2*len(test.vms) + 1, Backlog: Backlog{Since: []time.Time{ago(test.waited)}}}
+		d := Decide(s, State{
+			Now: noon, VMs: test.vms, Queues: []Queue{q}, Candidates: ways, Choices: map[string]Choice{"fleet": {Variant: test.chosen}}, ChoicesUnknown: test.unknown,
+		})
+		if len(d.Create) != test.created || d.Soft[0] != 1-test.created {
+			t.Errorf("%s: created %d, and %d wait", test.name, len(d.Create), d.Soft[0])
+		}
 	}
 }
 

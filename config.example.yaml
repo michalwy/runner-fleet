@@ -27,7 +27,7 @@ provider:
 
 limits:                          # both are required
   max_vms: 8
-  # soft_max_vms: 2              # from this number on, a new VM is only for a job that has waited for soft_max_wait; default: no such limit
+  # soft_max_vms: 2              # for each variant by itself: from this number on, a new VM is only for a job that has waited for soft_max_wait; default: no such limit
   # soft_max_wait: 15m           # default 15m
   max_vm_hours_per_day: 100      # in the last 24 hours; above it no new VM is created, and those that exist go on
 
@@ -40,6 +40,7 @@ profiles:                        # each has its own VMs, but the limits are for 
     max_age: 12h                 # default 12h; an older VM gets no new job
     wait_for_slot: 0s            # default 0s; how long jobs that would not fill one more VM wait for a slot of the others, like 10m or forever
     max_retries: 3               # default 3; how often a job is repeated whose VM the cloud has taken back
+    # soft_max_vms: 3            # default: as below limits; the same for soft_max_wait
     # choose_by: cost            # or time: take the best kind of VM at the prices of now instead of the first one. Needs job_time for each: docs/cost.md
     # max_price: 0.25            # with choose_by: USD for each hour of a VM; a dearer one is not used; default: no limit
     # similar: 0.1               # with choose_by: those that are worse by up to this part are drawn too; default 0.1

@@ -33,7 +33,7 @@ type Settings struct {
 	MaxVMs     int
 	MaxVMHours float64 // in the last 24 hours
 	// SoftMaxVMs is the number of VMs from which on a new one is only for a job that has waited for SoftMaxWait, or that no VM could take.
-	// 0: there is no such limit.
+	// 0: there is no such limit. It counts for each variant by itself, and is for those that have none of their own.
 	SoftMaxVMs  int
 	SoftMaxWait time.Duration
 	// MaxVMsIn is the same as MaxVMs for the VMs of one cloud. One that is missing has no limit of its own.
@@ -50,12 +50,37 @@ type Profile struct {
 	Variants    map[string]Variant // different kinds of VMs, one of them active; empty if there is only one kind, without a name
 	Default     string             // the variant that is active without a choice
 	Choose      Choose             // if there are no variants
+	Soft        SoftLimit          // if there are no variants
 }
 
 // Variant is one kind of VM of a profile.
 type Variant struct {
 	Slots  int // runners on a new VM, if its candidate says nothing else
 	Choose Choose
+	Soft   SoftLimit
+}
+
+// SoftLimit is what a variant has instead of Settings.SoftMaxVMs and SoftMaxWait. nil: it has nothing of its own.
+type SoftLimit struct {
+	MaxVMs  *int
+	MaxWait *time.Duration
+}
+
+// SoftOf returns the soft limit of a variant.
+func (s Settings) SoftOf(profile, variant string) (vms int, wait time.Duration) {
+	p := s.Profiles[profile]
+	own := p.Soft
+	if len(p.Variants) > 0 {
+		own = p.Variants[variant].Soft
+	}
+	vms, wait = s.SoftMaxVMs, s.SoftMaxWait
+	if own.MaxVMs != nil {
+		vms = *own.MaxVMs
+	}
+	if own.MaxWait != nil {
+		wait = *own.MaxWait
+	}
+	return vms, wait
 }
 
 // Choice is what a person chose for a profile.
@@ -458,7 +483,7 @@ func (p *plan) serve(q int, missing []int) bool {
 	if !p.underLimit || len(candidates) == 0 {
 		return false
 	}
-	if p.atSoftLimit() && p.hasPlace(profile) && p.waited(q) < p.settings.SoftMaxWait {
+	if most, wait := p.settings.SoftOf(profile, p.active[profile]); most > 0 && p.ofVariant(profile) >= most && p.hasPlace(profile) && p.waited(q) < wait {
 		p.Soft[q] = missing[q]
 		return false
 	}
@@ -534,8 +559,20 @@ func (p *plan) makeRoomIn(q int, missing []int, clouds []string) bool {
 	return p.claim(q, missing, clouds)
 }
 
-func (p *plan) atSoftLimit() bool {
-	return p.settings.SoftMaxVMs > 0 && len(p.now.VMs)+len(p.Create) >= p.settings.SoftMaxVMs
+// ofVariant counts the VMs of the active variant of a profile, also those that go. While nobody knows which one is active, all of the profile
+// count, because all of them get jobs.
+func (p *plan) ofVariant(profile string) (n int) {
+	for _, v := range p.now.VMs {
+		if v.Profile == profile && (v.Variant == p.active[profile] || p.now.ChoicesUnknown) {
+			n++
+		}
+	}
+	for _, a := range p.Create {
+		if a.Candidate.Profile == profile {
+			n++
+		}
+	}
+	return n
 }
 
 // holds tells whether a job should wait for a slot of the VMs that its profile has, except if the jobs that wait fill a new one.
@@ -796,7 +833,7 @@ func (p *plan) goes(v VM) (reason string, failed bool) {
 func (p *plan) capacity(q int) int {
 	queue := p.now.Queues[q]
 	n := queue.Lost // GitHub still counts them
-	if p.underLimit && p.settings.SoftMaxVMs > 0 {
+	if soft, _ := p.settings.SoftOf(queue.Profile, p.active[queue.Profile]); p.underLimit && soft > 0 {
 		return n + max(everyJob, p.settings.MaxVMs*p.most[queue.Profile])
 	}
 	if p.underLimit {

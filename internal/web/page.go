@@ -29,6 +29,7 @@ var functions = template.FuncMap{
 	"hours":    func(h float64) string { return fmt.Sprintf("%.1f", h) },
 	"day":      func(t time.Time) string { return t.UTC().Format("Mon 2 Jan, 15:04 UTC") },
 	"span":     span,
+	"brief":    brief,
 	"plain":    plain,
 	"exact":    func(d time.Duration) string { return d.Round(time.Second).String() },
 	"until":    func(t time.Time, step time.Duration) string { return t.Add(step).UTC().Format("15:04") },
@@ -221,15 +222,15 @@ func (o overview) fact(place, name, value string) fact {
 	return f
 }
 
-// Shared are the settings of all profiles together.
+// Shared are the settings for each variant that has none of its own.
 func (o overview) Shared() []fact {
+	limit := o.fact("limits.", "soft_max_vms", "none")
+	limit.Title += " for each variant"
 	if o.SoftMaxVMs == 0 {
-		return []fact{o.fact("limits.", "soft_max_vms", "none")}
+		return []fact{limit}
 	}
-	return []fact{
-		o.fact("limits.", "soft_max_vms", strconv.Itoa(o.SoftMaxVMs)),
-		o.fact("limits.", "soft_max_wait", brief(o.SoftMaxWait)),
-	}
+	limit.Value = strconv.Itoa(o.SoftMaxVMs)
+	return []fact{limit, o.fact("limits.", "soft_max_wait", brief(o.SoftMaxWait))}
 }
 
 // Facts are the settings of a profile.

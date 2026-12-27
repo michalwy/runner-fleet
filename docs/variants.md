@@ -26,13 +26,15 @@ status:
   password_file: /run/secrets/switch-password
 ```
 
-- `slots`, `job_memory`, `docker_memory` and `vms` belong to a variant, everything else to the profile.
+- `slots`, `job_memory`, `docker_memory`, `vms`, `soft_max_vms` and `soft_max_wait` belong to a variant, everything else to the profile.
 - One entry of `vms` can have its own `slots`, `job_memory` and `docker_memory`: [VMs of different sizes](setup.md#6-several-kinds-of-vms).
 - A variant can [choose its VMs by cost or by speed](cost.md) (`choose_by`) instead of by their order.
 - **A switch counts for new VMs.** A VM of another variant gets no new job, finishes those that it has, and goes. If you switch back
   before that, it is used again.
-- **The limits stay the same** and count the VMs of all variants together. At `max_vms` the first VM of the new variant has to wait until
+- **The hard limits stay the same** and count the VMs of all variants together. At `max_vms` the first VM of the new variant has to wait until
   an old one is gone.
+- **The soft limit is for each variant by itself.** `soft_max_vms` and `soft_max_wait` below `limits` are for all of them, and a variant can have its own.
+  After a switch, the VMs of the variant before do not count for that of the new one.
 - The page only chooses. New variants and changes come with the configuration, where they can be reviewed.
 
 ## The password

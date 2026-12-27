@@ -8,8 +8,9 @@ import (
 func TestChanges(t *testing.T) {
 	file := Settings{MaxVMs: 8, SoftMaxWait: 15 * time.Minute, Profiles: map[string]Profile{
 		"fleet": {IdleTimeout: 5 * time.Minute, WaitForSlot: Forever}, "release": {IdleTimeout: 90 * time.Second},
+		"two": {Variants: map[string]Variant{"cheap": {}, "fast": {Soft: SoftLimit{MaxVMs: new(3), MaxWait: new(5 * time.Minute)}}}},
 	}}
-	const idle, wait = "profiles.fleet.idle_timeout", "profiles.fleet.wait_for_slot"
+	const idle, wait, cheap = "profiles.fleet.idle_timeout", "profiles.fleet.wait_for_slot", "profiles.two.variants.cheap.soft_max_vms"
 	for _, test := range []struct {
 		name, value, want string
 		works             bool
@@ -40,6 +41,18 @@ func TestChanges(t *testing.T) {
 		{"profiles.other.idle_timeout", "2m", "", false},
 		{"profiles.fleet.max_age", "1000h", "", false},
 		{"limits.max_vms", "100", "", false},
+		{"profiles.fleet.soft_max_vms", "2", "2", true},
+		{"profiles.fleet.soft_max_vms", "default", "", true},
+		{"profiles.fleet.soft_max_vms", "0", "0", true}, // not the same as default
+		{cheap, "0", "0", true},
+		{cheap, "9", "", false},
+		{cheap, "", "", false},
+		{"profiles.two.variants.fast.soft_max_vms", "default", "default", true},
+		{"profiles.two.variants.fast.soft_max_vms", "3", "", true},
+		{"profiles.two.variants.fast.soft_max_wait", "60s", "1m", true},
+		{"profiles.two.variants.fast.soft_max_wait", "0s", "", false},
+		{"profiles.two.variants.none.soft_max_vms", "1", "", false},
+		{"profiles.two.soft_max_vms", "1", "", false}, // it has variants
 	} {
 		if got, err := file.Change(test.name, test.value); got != test.want || (err == nil) != test.works {
 			t.Errorf("%s = %s: %q, %v", test.name, test.value, got, err)
@@ -51,6 +64,15 @@ func TestChanges(t *testing.T) {
 	}
 	if file.Profiles["fleet"].IdleTimeout != 5*time.Minute {
 		t.Error("the settings of the file have changed too")
+	}
+	both, wrong := file.With(map[string]string{"limits.soft_max_vms": "1", cheap: "4", "profiles.two.variants.fast.soft_max_vms": "default"})
+	for variant, want := range map[string]int{"cheap": 4, "fast": 1} {
+		if got, _ := both.SoftOf("two", variant); got != want || len(wrong) != 0 {
+			t.Errorf("the soft limit of %s is %d, want %d; wrong: %v", variant, got, want, wrong)
+		}
+	}
+	if got, _ := file.SoftOf("two", "cheap"); got != 0 {
+		t.Errorf("the soft limit of the file has changed too: %d", got)
 	}
 	for i, s := range now.Changeable() {
 		if before := file.Changeable()[i]; s.Name != before.Name || (s.Value != before.Value) != (s.Name == idle) {

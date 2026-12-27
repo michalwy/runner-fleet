@@ -97,11 +97,12 @@ func runSimulate(args []string, out io.Writer) error {
 		return fmt.Errorf("-max-vms: %w", err)
 	}
 
-	allSofts, err := values(*soft, base.SoftMaxVMs, notNegative)
+	softVMs, softTime := base.SoftOf(*name, *variant)
+	allSofts, err := values(*soft, softVMs, notNegative)
 	if err != nil {
 		return fmt.Errorf("-soft-max-vms: %w", err)
 	}
-	allSoftWaits, err := values(*softWait, base.SoftMaxWait, time.ParseDuration)
+	allSoftWaits, err := values(*softWait, softTime, time.ParseDuration)
 	if err != nil {
 		return fmt.Errorf("-soft-max-wait: %w", err)
 	}
