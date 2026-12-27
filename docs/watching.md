@@ -62,7 +62,11 @@ For the last 24 hours the page shows for each repository how many jobs ended wit
 repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub. The list on the
 page ends after 100 jobs, and `/jobs` has all.
 
-The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for the repository and for a part of the job's name, in capital letters or not.
+The column "For" says **what a job runs for**: the branch or tag of a push such as `main`, a pull request with a link to it, `schedule`, or `manual` if somebody started it by hand. Point at it to
+see the branch too. GitHub tells the number of a pull request only as long as it is open. The controller remembers it, and with a [database](statistics.md) the next one knows it too. Otherwise the list
+says only `PR`, with a link that searches for it by its branch.
+
+The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for what it runs, for the repository and for a part of the job's name, in capital letters or not.
 A job has to fit all of them, and the page says how many do. They are in the address (`/jobs?state=failed&name=test`), so a link keeps them. The page is new every 30 seconds, or as often as you choose.
 
 The table of repositories begins with the one that cost most in the fleet, or without prices in the order of the configuration. A click on the title of a column sorts by it, a second one turns

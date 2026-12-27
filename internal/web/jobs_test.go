@@ -18,17 +18,17 @@ func TestFilterJobs(t *testing.T) {
 		Name: "example", Now: now, Active: true, Profiles: []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}},
 		Queues: []status.Queue{{Repository: "example/app", Profile: "fleet"}, {Repository: "example/quiet", Profile: "fleet"}},
 		Current: []status.Current{
-			{Name: "lint", Repository: "example/app", Queued: ago(1)}, {Name: "deploy", Repository: "example/app", Queued: ago(2), Starting: true},
-			{Name: "End-to-end tests", Repository: "example/app", Queued: ago(4), Started: ago(3), Cloud: "aws"},
+			{Name: "lint", Repository: "example/app", Queued: ago(1), Trigger: status.Trigger{Event: "push", Branch: "main"}}, {Name: "deploy", Repository: "example/app", Queued: ago(2), Starting: true},
+			{Name: "End-to-end tests", Repository: "example/app", Queued: ago(4), Started: ago(3), Cloud: "aws", URL: "https://github.com/example/app/actions/runs/1", Trigger: status.Trigger{Event: "pull_request", Branch: "fix", PR: 12}},
 		},
 		Ended: []status.Job{
 			{Name: "unit tests", Repository: "example/app", Result: "succeeded", Ended: ago(5), Cloud: "google"}, {Name: "build", Repository: "example/app", Result: "failed", Lost: true, Ended: ago(6), Cloud: "aws"},
-			{Name: "Tests <b>", Repository: "example/app", Result: "failed", Ended: ago(7), Cloud: "google"},
+			{Name: "Tests <b>", Repository: "example/app", Result: "failed", Ended: ago(7), Cloud: "google", Trigger: status.Trigger{Event: "schedule", Branch: "main"}},
 		},
 		Elsewhere: &status.Elsewhere{
 			Places:  []string{"Ubicloud", "GitHub"},
 			Current: []status.Current{{Name: "docs tests", Repository: "example/docs", Queued: ago(2), Started: ago(1), Place: "GitHub"}},
-			Ended:   []status.Job{{Name: "storybook", Repository: "example/app", Result: "canceled", Ended: ago(8), Place: "Ubicloud"}},
+			Ended:   []status.Job{{Name: "storybook", Repository: "example/app", Result: "canceled", Ended: ago(8), Place: "Ubicloud", Trigger: status.Trigger{Event: "pull_request", Branch: "old"}}},
 		},
 	}
 	h := web.New(func() status.Fleet { return f }, nil, "test")
@@ -49,6 +49,10 @@ func TestFilterJobs(t *testing.T) {
 		"?state=canceled":                 {"storybook"},
 		"?where=aws":                      {"End-to-end tests", "build"},
 		"?where=GitHub":                   {"docs tests"},
+		"?for=main":                       {"lint"},
+		"?for=PR":                         {"End-to-end tests", "storybook"},
+		"?for=PR+12":                      {"End-to-end tests"},
+		"?for=schedule":                   {"Tests &lt;b&gt;"},
 		"?repository=example%2Fdocs":      {"docs tests"},
 		"?repository=example%2Fquiet":     nil,
 		"?name=+TESTS":                    {"docs tests", "End-to-end tests", "unit tests", "Tests &lt;b&gt;"},
@@ -79,6 +83,10 @@ func TestFilterJobs(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %s", want)
 		}
+	}
+	if _, page := get(t, h, "/jobs?for=PR+12"); !strings.Contains(page, `<option value="PR">Pull requests</option><option value="main">main</option><option value="schedule">schedule</option><option value="PR 12" selected>PR 12</option>`) ||
+		!strings.Contains(page, `<td class="for"><a href="https://github.com/example/app/pull/12" title="Pull request 12 from fix" target="_blank" rel="noopener">PR 12</a></td>`) {
+		t.Error("the pull request is not to be seen")
 	}
 	if _, page := get(t, h, "/jobs?where=azure&jobs=fleet"); !strings.Contains(page, `<option value="azure" selected>azure</option>`) || !strings.Contains(page, `<a href="jobs?where=azure">All</a>`) {
 		t.Error("what is chosen is not in its list any more")

@@ -52,12 +52,14 @@ func (p *Postgres) Day(ctx context.Context, now time.Time) (past status.Past, er
 	var begins *time.Time
 	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		r := &reader{tx: tx}
+		r.tables(ctx)
 		r.all(ctx, `SELECT j.repository, coalesce(j.workflow, ''), j.name, j.runner, j.url, j.result, j.ended, coalesce(j.waited, 0), coalesce(j.ran, 0), j.lost, j.repeated, j.given_up,
-    j.profile, coalesce(v.cloud, j.cloud, '')
+    j.profile, coalesce(v.cloud, j.cloud, ''), /* trigger */
 FROM jobs j LEFT JOIN vms v ON v.fleet = j.fleet AND v.name = j.vm WHERE j.fleet = @fleet AND j.ended >= @from`, args, func(scan func(...any) error) error {
 			var j status.Job
 			var waited, ran float64
-			err := scan(&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Cloud)
+			err := scan(&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Cloud,
+				&j.Trigger.Event, &j.Trigger.Branch, &j.Trigger.PR)
 			j.Waited, j.Ran = seconds(waited), seconds(ran)
 			past.Jobs = append(past.Jobs, j)
 			return err

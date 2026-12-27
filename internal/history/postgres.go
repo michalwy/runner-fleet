@@ -86,12 +86,13 @@ func orNull[T comparable](v T) any {
 }
 
 const (
-	saveJob = `INSERT INTO jobs (fleet, runner, vm, repository, workflow, name, job, url, profile, cloud, result, ended, waited, ran, lost, repeated, given_up)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+	saveJob = `INSERT INTO jobs (fleet, runner, vm, repository, workflow, name, job, url, profile, cloud, result, ended, waited, ran, lost, repeated, given_up, event, branch, pull_request)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 ON CONFLICT (fleet, runner) DO UPDATE SET
     workflow = coalesce(excluded.workflow, jobs.workflow), cloud = coalesce(excluded.cloud, jobs.cloud), result = excluded.result, ended = excluded.ended,
     waited = coalesce(excluded.waited, jobs.waited), ran = coalesce(excluded.ran, jobs.ran),
-    lost = excluded.lost OR jobs.lost, repeated = excluded.repeated OR jobs.repeated, given_up = excluded.given_up OR jobs.given_up`
+    lost = excluded.lost OR jobs.lost, repeated = excluded.repeated OR jobs.repeated, given_up = excluded.given_up OR jobs.given_up,
+    event = coalesce(excluded.event, jobs.event), branch = coalesce(excluded.branch, jobs.branch), pull_request = coalesce(excluded.pull_request, jobs.pull_request)`
 	saveVM = `INSERT INTO vms (fleet, name, profile, variant, cloud, type, zone, spot, slots, price, job_time, created, seen)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (fleet, name) DO UPDATE SET
@@ -107,7 +108,7 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 	}
 	for _, j := range jobs {
 		all.Queue(saveJob, p.fleet, j.Runner, vmOf(j.Runner), j.Repository, orNull(j.Workflow), j.Name, JobOf(j.Name), j.URL, j.Profile, orNull(j.Cloud), j.Result,
-			j.Ended, orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), j.Lost, j.Repeated, j.GivenUp)
+			j.Ended, orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), j.Lost, j.Repeated, j.GivenUp, orNull(j.Trigger.Event), orNull(j.Trigger.Branch), orNull(j.Trigger.PR))
 	}
 	if all.Len() == 0 {
 		return nil
@@ -116,10 +117,11 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 }
 
 const (
-	saveElsewhere = `INSERT INTO elsewhere (fleet, id, repository, workflow, name, job, url, place, machine, runner, result, ended, waited, ran, cost, free)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+	saveElsewhere = `INSERT INTO elsewhere (fleet, id, repository, workflow, name, job, url, place, machine, runner, result, ended, waited, ran, cost, free, event, branch, pull_request)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 ON CONFLICT (fleet, id) DO UPDATE SET result = excluded.result, ended = excluded.ended, waited = excluded.waited, ran = excluded.ran, cost = coalesce(excluded.cost, elsewhere.cost),
-    free = coalesce(excluded.free, elsewhere.free)`
+    free = coalesce(excluded.free, elsewhere.free), event = coalesce(excluded.event, elsewhere.event), branch = coalesce(excluded.branch, elsewhere.branch),
+    pull_request = coalesce(excluded.pull_request, elsewhere.pull_request)`
 	// saveFree is for what was saved before anybody looked.
 	saveFree = `UPDATE elsewhere SET free = $3 AND place = $4 AND machine ~* $5 WHERE fleet = $1 AND repository = $2 AND free IS NULL`
 	saveRead = `INSERT INTO elsewhere_read (fleet, repository, until) VALUES ($1, $2, $3)
@@ -135,7 +137,8 @@ func (p *Postgres) SaveElsewhere(ctx context.Context, jobs []status.Job, read ma
 			free = j.Free
 		}
 		all.Queue(saveElsewhere, p.fleet, j.ID, j.Repository, orNull(j.Workflow), j.Name, JobOf(j.Name), j.URL, j.Place, j.Machine, j.Runner, j.Result, j.Ended,
-			orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), orNull(j.Cost), free)
+			orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), orNull(j.Cost), free,
+			orNull(j.Trigger.Event), orNull(j.Trigger.Branch), orNull(j.Trigger.PR))
 	}
 	for _, repository := range slices.Sorted(maps.Keys(public)) {
 		all.Queue(saveFree, p.fleet, repository, public[repository], status.GitHubPlace, status.StandardRunners)
@@ -156,11 +159,12 @@ func (p *Postgres) Elsewhere(ctx context.Context, since time.Time) (all []status
 	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		r := &reader{tx: tx}
 		r.tables(ctx)
-		r.all(ctx, `SELECT id, repository, coalesce(workflow, ''), name, url, place, machine, runner, result, ended, coalesce(waited, 0), coalesce(ran, 0), coalesce(/* cost */, 0), coalesce(/* free */, false), /* free */ IS NULL
+		r.all(ctx, `SELECT id, repository, coalesce(workflow, ''), name, url, place, machine, runner, result, ended, coalesce(waited, 0), coalesce(ran, 0), coalesce(/* cost */, 0), coalesce(/* free */, false), /* free */ IS NULL, /* trigger */
 FROM elsewhere WHERE fleet = @fleet AND ended >= @from ORDER BY ended DESC, id`, args, func(scan func(...any) error) error {
 			var j status.Job
 			var waited, ran float64
-			err := scan(&j.ID, &j.Repository, &j.Workflow, &j.Name, &j.URL, &j.Place, &j.Machine, &j.Runner, &j.Result, &j.Ended, &waited, &ran, &j.Cost, &j.Free, &j.Unsure)
+			err := scan(&j.ID, &j.Repository, &j.Workflow, &j.Name, &j.URL, &j.Place, &j.Machine, &j.Runner, &j.Result, &j.Ended, &waited, &ran, &j.Cost, &j.Free, &j.Unsure,
+				&j.Trigger.Event, &j.Trigger.Branch, &j.Trigger.PR)
 			j.Waited, j.Ran = seconds(waited), seconds(ran)
 			all = append(all, j)
 			return err
@@ -239,12 +243,15 @@ type reader struct {
 	err    error
 	others bool // the table elsewhere is there
 	free   bool // and it has this column
+	// It and jobs have the columns of a trigger.
+	trigger bool
 }
 
 // tables looks at what is there, because a new version may read before the first controller has brought the tables to what it needs.
 func (r *reader) tables(ctx context.Context) {
-	r.all(ctx, `SELECT to_regclass('elsewhere') IS NOT NULL, EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'free' AND NOT attisdropped)`, nil,
-		func(scan func(...any) error) error { return scan(&r.others, &r.free) })
+	r.all(ctx, `SELECT to_regclass('elsewhere') IS NOT NULL, EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'free' AND NOT attisdropped),
+    EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'event' AND NOT attisdropped)`, nil,
+		func(scan func(...any) error) error { return scan(&r.others, &r.free, &r.trigger) })
 }
 
 func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row func(scan func(...any) error) error) {
@@ -258,7 +265,11 @@ func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row fu
 	if r.free {
 		cost, free = "CASE WHEN free THEN NULL ELSE cost END", "free"
 	}
-	sql = strings.NewReplacer("/* cost */", cost, "/* free */", free).Replace(sql)
+	trigger := "''::text, ''::text, 0"
+	if r.trigger {
+		trigger = "coalesce(event, ''), coalesce(branch, ''), coalesce(pull_request, 0)"
+	}
+	sql = strings.NewReplacer("/* cost */", cost, "/* free */", free, "/* trigger */", trigger).Replace(sql)
 	rows, err := r.tx.Query(ctx, sql, args)
 	if err != nil {
 		r.err = err

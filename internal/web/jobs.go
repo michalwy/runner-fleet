@@ -16,16 +16,20 @@ type wanted struct {
 	State      string // a result, or what a job without one does, or history.Lost
 	Repository string
 	Where      string // a cloud of the fleet or a place outside it
+	For        string // anyPR, or the text of a purpose
 	Name       string // a part of it
 }
 
+// anyPR is the choice of the jobs for all pull requests.
+const anyPR = "PR"
+
 func wantedOf(r *http.Request) wanted {
-	return wanted{State: r.FormValue("state"), Repository: r.FormValue("repository"), Where: r.FormValue("where"), Name: strings.TrimSpace(r.FormValue("name"))}
+	return wanted{State: r.FormValue("state"), Repository: r.FormValue("repository"), Where: r.FormValue("where"), For: r.FormValue("for"), Name: strings.TrimSpace(r.FormValue("name"))}
 }
 
 func (w wanted) values() url.Values {
 	q := url.Values{}
-	for name, value := range map[string]string{"state": w.State, "repository": w.Repository, "where": w.Where, "name": w.Name} {
+	for name, value := range map[string]string{"state": w.State, "repository": w.Repository, "where": w.Where, "for": w.For, "name": w.Name} {
 		if value != "" {
 			q.Set(name, value)
 		}
@@ -35,7 +39,7 @@ func (w wanted) values() url.Values {
 
 func (w wanted) fits(j status.Job) bool {
 	return (w.State == "" || w.State == state(j) || w.State == history.Lost && j.Lost) && (w.Repository == "" || w.Repository == j.Repository) &&
-		(w.Where == "" || w.Where == spot(j)) && strings.Contains(strings.ToLower(j.Name), strings.ToLower(w.Name))
+		(w.Where == "" || w.Where == spot(j)) && (w.For == "" || w.For == purposeOf(j.Trigger, j.URL).Text || w.For == anyPR && j.Trigger.ForPR()) && strings.Contains(strings.ToLower(j.Name), strings.ToLower(w.Name))
 }
 
 // state is what a job is called in the filter. One that probably starts still waits, as far as anybody knows.
@@ -84,13 +88,16 @@ func (p allJobs) Filtered() bool { return p.Wanted != wanted{} }
 // Filters are the lists to choose from. They have what there is in the last 24 hours, and the usual states.
 func (p allJobs) Filters() []filter {
 	states := []string{jobWaits, jobRuns, "succeeded", "failed", "canceled", history.Lost}
-	repositories, clouds, places := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	repositories, clouds, places, purposes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, q := range p.Queues {
 		repositories[q.Repository] = true
 	}
 	for _, j := range p.List.Rows {
 		if one := state(j); one != "" && !slices.Contains(states, one) {
 			states = append(states, one)
+		}
+		if p := purposeOf(j.Trigger, j.URL); p.Text != "" && !j.Trigger.ForPR() {
+			purposes[p.Text] = true
 		}
 		if j.Repository != "" {
 			repositories[j.Repository] = true
@@ -102,9 +109,16 @@ func (p allJobs) Filters() []filter {
 		}
 	}
 	sorted := func(names map[string]bool) []string { return slices.SortedFunc(maps.Keys(names), byText) }
+	some := func(name string) string {
+		if name == anyPR {
+			return "Pull requests"
+		}
+		return name
+	}
 	return []filter{
 		filter{Name: "state", Title: "State", Choices: choices(states, outcome)}.chosen(p.Wanted.State, ""),
 		filter{Name: "where", Title: "Where", Choices: choices(append(sorted(clouds), sorted(places)...), cloudName)}.chosen(p.Wanted.Where, ""),
+		filter{Name: "for", Title: "For", Choices: choices(append([]string{anyPR}, sorted(purposes)...), some)}.chosen(p.Wanted.For, ""),
 		filter{Name: "repository", Title: "Repository", Choices: choices(sorted(repositories), p.Short)}.chosen(p.Wanted.Repository, ""),
 	}
 }

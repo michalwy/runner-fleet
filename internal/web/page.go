@@ -41,6 +41,7 @@ var functions = template.FuncMap{
 	"when":     when,
 	"live":     live,
 	"paces":    paces,
+	"purpose":  purposeOf,
 	"iso":      iso,
 	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
 	"money":    money,
@@ -478,7 +479,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	}
 	for _, j := range current {
 		one := status.Job{
-			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine,
+			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine, Trigger: j.Trigger,
 			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
 		}
 		one.Ran = max(1, o.Now.Sub(j.Started))

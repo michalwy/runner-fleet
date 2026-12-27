@@ -61,5 +61,7 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 | `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
 
-Nothing else is kept: no logs of jobs, no names of people or branches. After `keep_days` the rows are deleted. You can ask the tables yourself, for example with
+Both tables of jobs have what the job ran for too: GitHub's name of the event, the branch or tag, and the number of the pull request.
+
+Nothing else is kept: no logs of jobs and no names of people. After `keep_days` the rows are deleted. You can ask the tables yourself, for example with
 Grafana, but a later version may add columns.

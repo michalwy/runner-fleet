@@ -3,9 +3,12 @@ package github
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // Live is a job that waits or runs.
@@ -15,6 +18,7 @@ type Live struct {
 	Labels []string // in runs-on
 	Queued time.Time
 
+	Trigger status.Trigger
 	Runner  string    // that has it; empty while it waits
 	Started time.Time // zero while it waits
 }
@@ -25,29 +29,26 @@ const pageSize = 100
 // Live asks which jobs wait or run now. It only reads, unlike a scale set. It needs one call for each workflow run that goes on, so it
 // is for looking, not for running a fleet.
 func (r *Repository) Live(ctx context.Context) ([]Live, error) {
-	var runs []int64
+	runs := map[int64]Run{}
 	for _, status := range []string{"queued", "in_progress"} {
 		for page := 1; ; page++ {
 			var reply struct {
-				Runs []struct {
-					ID int64 `json:"id"`
-				} `json:"workflow_runs"`
+				Runs []Run `json:"workflow_runs"`
 			}
 			path := fmt.Sprintf("/actions/runs?status=%s&per_page=%d&page=%d", status, pageSize, page)
 			if err := r.rest.call(ctx, http.MethodGet, path, &reply); err != nil {
 				return nil, fmt.Errorf("workflow runs of %s: %w", r.name, err)
 			}
 			for _, run := range reply.Runs {
-				runs = append(runs, run.ID)
+				runs[run.ID] = run // one may have begun between the two questions
 			}
 			if len(reply.Runs) < pageSize {
 				break
 			}
 		}
 	}
-	slices.Sort(runs)
 	var live []Live
-	for _, run := range slices.Compact(runs) { // one may have begun between the two questions
+	for _, run := range slices.Sorted(maps.Keys(runs)) {
 		for page := 1; ; page++ {
 			var reply struct {
 				Jobs []struct {
@@ -65,7 +66,7 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 				return nil, fmt.Errorf("jobs of run %d of %s: %w", run, r.name, err)
 			}
 			for _, j := range reply.Jobs {
-				one := Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Labels: j.Labels, Queued: j.Created}
+				one := Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Labels: j.Labels, Queued: j.Created, Trigger: runs[run].Trigger()}
 				switch j.Status {
 				case "in_progress":
 					one.Runner, one.Started = j.Runner, j.Started

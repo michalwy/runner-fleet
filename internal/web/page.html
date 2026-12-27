@@ -208,13 +208,14 @@
 {{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>When (UTC)</th><th>State</th><th><span class="hidden">Where</span></th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
+  <thead><tr><th>When (UTC)</th><th>State</th><th><span class="hidden">Where</span></th><th>Job</th><th>For</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
   {{range .Rows}}
   <tr>{{when .Ended $.Now}}
     <td>{{template "result" .}}</td>
     <td>{{template "where" .}}</td>
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}</a>{{else}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}</td>
+    <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
     <td title="{{.Repository}}">{{$.Short .Repository}}</td>
     <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}

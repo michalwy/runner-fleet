@@ -140,7 +140,8 @@ func elsewhere(f status.Fleet) status.Fleet {
 	}}
 	for i := range 40 {
 		e.Ended = append(e.Ended, status.Job{ID: int64(i), Name: "storybook", Repository: []string{"example/app", "example/shop-frontend"}[i%2], Place: []string{"Ubicloud", "GitHub", "Other"}[i%3],
-			Result: []string{"succeeded", "failed"}[min(1, i%9/8)], Ended: now.Add(-time.Duration(10+30*i) * time.Minute), Waited: 9 * time.Second, Ran: 3 * time.Minute, Cost: 0.004, URL: "https://github.com/example/app/actions/runs/7"})
+			Result: []string{"succeeded", "failed"}[min(1, i%9/8)], Ended: now.Add(-time.Duration(10+30*i) * time.Minute), Waited: 9 * time.Second, Ran: 3 * time.Minute, Cost: 0.004, URL: "https://github.com/example/app/actions/runs/7",
+			Trigger: []status.Trigger{{Event: "push", Branch: "main"}, {Event: "pull_request", Branch: "fix-the-login", PR: 128}, {Event: "schedule", Branch: "main"}, {Event: "push", Branch: "a-branch-with-a-long-name"}, {Event: "workflow_dispatch", Branch: "main"}, {Event: "pull_request", Branch: "fix"}}[i%6]})
 	}
 	f.Elsewhere = e
 	return f

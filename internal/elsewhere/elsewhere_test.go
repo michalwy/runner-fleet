@@ -125,6 +125,47 @@ func TestPlaces(t *testing.T) {
 }
 
 // Jobs that were not repeated are in the answer about the next attempt again.
+// It is known what a job ran for, also if GitHub does not say it any more or an earlier version has not saved it.
+func TestTriggers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		start := func(run pretend.WorkflowRun) *pretend.WorkflowRun {
+			run.Jobs = []*pretend.Job{{Name: run.Event, Label: "example-small"}}
+			b.GitHub.Start("example/app", &run)
+			return &run
+		}
+		old := start(pretend.WorkflowRun{Event: "schedule", Branch: "main"})
+		b.GitHub.Take(old.Jobs[0], "vm0", "Default")
+		b.GitHub.End(old.Jobs[0], "succeeded")
+		b.Recall = func(context.Context) (elsewhere.Past, error) {
+			saved := status.Job{ID: 7, Name: "schedule", Repository: "example/app", Ended: time.Now(), Ran: time.Minute, Place: "Example", URL: "https://github.com/example/app/actions/runs/1"}
+			return elsewhere.Past{Jobs: []status.Job{saved}, Read: map[string]time.Time{"example/app": time.Now().Add(time.Second)}}, nil
+		}
+		pull := start(pretend.WorkflowRun{Event: "pull_request", Branch: "fix", PR: 12, StalePR: 13})
+		defer b.start(t)()
+		b.GitHub.Take(pull.Jobs[0], "vm1", "Default")
+		time.Sleep(61 * time.Second)
+		want := status.Trigger{Event: "pull_request", Branch: "fix", PR: 12}
+		if s := b.Status(); len(s.Current) != 1 || s.Current[0].Trigger != want {
+			t.Errorf("running: %+v", s.Current)
+		}
+		b.GitHub.End(pull.Jobs[0], "succeeded")
+		b.GitHub.Lock()
+		pull.PR = 0 // it was closed
+		b.GitHub.Unlock()
+		time.Sleep(61 * time.Second)
+		s := b.Status()
+		if len(s.Ended) != 2 {
+			t.Fatalf("ended: %+v", s.Ended)
+		}
+		for _, j := range s.Ended {
+			if j.Name == "schedule" && j.Trigger != (status.Trigger{Event: "schedule", Branch: "main"}) || j.Name == "pull_request" && j.Trigger != want {
+				t.Errorf("ended: %+v", j)
+			}
+		}
+	})
+}
+
 func TestRepeated(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := set(t)

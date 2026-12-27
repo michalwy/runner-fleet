@@ -89,7 +89,7 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .scroll .wide { overflow: visible; }
 .asked { margin: 12px 0; }
 .scroll table { border-collapse: separate; border-spacing: 0; }
-.scroll th { position: sticky; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }
+.scroll th { position: sticky; z-index: 1; top: 0; background: var(--card); box-shadow: 0 1px var(--line); }
 .scroll tr:first-child td { border-top: 0; }
 th.n:last-child, td.n:last-child { padding-right: 0; }
 .zero { color: var(--quiet); }
@@ -133,10 +133,11 @@ article li > small { flex: none; max-width: 45%; }
 article ul + p, article .wide + p { margin-top: 4px; }
 time { font-variant-numeric: tabular-nums; }
 .jobs { font-size: 14px; }
-.jobs th, .jobs td { padding: 4px 16px 4px 0; white-space: nowrap; }
+.jobs th, .jobs td { padding: 4px 12px 4px 0; white-space: nowrap; }
 .jobs th:first-child { min-width: 100px; } /* so nothing moves when the times get longer */
 .jobs th.n { min-width: 72px; }
-.jobs .name { width: 100%; min-width: 150px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
+.jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* All cards have the same width, also the only one of a profile, and their columns too. With prices the tables have three more. */
 .variants { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
 main:has(.priced) .variants { grid-template-columns: repeat(auto-fill, minmax(min(100%, 860px), 1fr)); }

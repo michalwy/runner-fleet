@@ -11,12 +11,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"crypto/rsa"
 
 	"github.com/actions/scaleset"
+
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // ErrTaken means that somebody else listens to the scale set. It can also be an earlier session of this controller, until GitHub
@@ -210,6 +213,7 @@ type Started struct {
 	Job    Job
 	At     time.Time // when it got the runner; zero if GitHub does not say it
 	Wait
+	Trigger status.Trigger
 }
 
 // Wait is how long a job waited for its runner. GitHub's messages do not say when it was queued, although they have a place for it, only
@@ -238,6 +242,28 @@ type Finished struct {
 	At     time.Time
 	Ran    time.Duration // 0 if GitHub does not say it
 	Wait
+	Trigger status.Trigger
+}
+
+// triggerOf reads the reference of the workflow, such as example/app/.github/workflows/ci.yml@refs/pull/12/merge. A workflow of another repository has one
+// of its own.
+func triggerOf(m scaleset.JobMessageBase) status.Trigger {
+	t := status.Trigger{Event: m.EventName}
+	file, ref, _ := strings.Cut(m.JobWorkflowRef, "@refs/")
+	if own := m.OwnerName + "/" + m.RepositoryName + "/"; len(file) < len(own) || !strings.EqualFold(file[:len(own)], own) {
+		return t
+	}
+	kind, name, _ := strings.Cut(ref, "/")
+	switch {
+	case kind == "pull" && t.ForPR():
+		number, _, _ := strings.Cut(name, "/")
+		t.PR, _ = strconv.Atoi(number)
+	case kind == "heads" || kind == "tags":
+		if of := status.TriggerOf(m.EventName, name); !of.ForPR() || of.PR != 0 { // otherwise it is where the pull request goes to
+			t = of
+		}
+	}
+	return t
 }
 
 // SetCapacity changes how many jobs GitHub may assign. It arrives at once, not after the current long poll.
@@ -337,13 +363,14 @@ func (s *ScaleSet) take(ctx context.Context, session *scaleset.MessageSessionCli
 		for _, j := range m.JobStartedMessages {
 			u.Started = append(u.Started, Started{
 				Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, At: j.RunnerAssignTime, Wait: waitOf(j.JobMessageBase),
+				Trigger: triggerOf(j.JobMessageBase),
 			})
 		}
 		for _, j := range m.JobCompletedMessages {
 			if j.RunnerName != "" { // without one it was withdrawn or cancelled before it started
 				f := Finished{
 					Runner: j.RunnerName, Job: Job{j.JobDisplayName, j.WorkflowRunID}, Result: j.Result,
-					Began: j.RunnerAssignTime, At: j.FinishTime, Wait: waitOf(j.JobMessageBase),
+					Began: j.RunnerAssignTime, At: j.FinishTime, Wait: waitOf(j.JobMessageBase), Trigger: triggerOf(j.JobMessageBase),
 				}
 				if !f.Began.IsZero() && !f.At.IsZero() {
 					f.Ran = max(0, f.At.Sub(f.Began))

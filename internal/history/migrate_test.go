@@ -79,6 +79,9 @@ func TestEarlierTables(t *testing.T) {
 				if j.Unsure != (n < 3) || j.Free != (n >= 3) {
 					t.Errorf("free: %+v", j)
 				}
+				if want := map[bool]status.Trigger{true: {Event: "push", Branch: "main"}}[n >= 4]; j.Trigger != want {
+					t.Errorf("what it ran for: %+v", j)
+				}
 			}
 		})
 	}

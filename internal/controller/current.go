@@ -117,6 +117,9 @@ func (c *Controller) learn(repo *repository, jobs []github.Live, asked time.Time
 	}
 	*now = current{jobs: jobs, asked: asked, next: time.Now().Add(currentEvery)}
 	c.tell()
+	for _, j := range jobs {
+		c.triggers.Learn(c.runURL(repo.Name, j.Run), j.Trigger, asked)
+	}
 	for _, v := range c.vms {
 		for _, r := range v.runners {
 			if i := slices.IndexFunc(jobs, func(j github.Live) bool { return j.Runner == r.Name }); i >= 0 {
@@ -210,6 +213,9 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 		return cmp.Or(b.Started.Compare(a.Started), cmp.Compare(a.Runner, b.Runner))
 	})
 	f.Current = slices.Concat(waiting, running)
+	for i := range f.Current {
+		f.Current[i].Trigger = c.triggers.Of(f.Current[i].URL)
+	}
 }
 
 // guess finds the jobs of the runners that have one without a name among those that waited at the last question. Otherwise such a job would be in the
