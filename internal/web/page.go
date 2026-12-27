@@ -643,11 +643,6 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	s.show(w, http.StatusOK, "page.html", o)
 }
 
-// jobs shows all jobs that ended.
-func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
-	s.show(w, http.StatusOK, "jobs.html", overview{Fleet: s.fleet(), Period: periodOf(r)})
-}
-
 // decisions shows all lines of the log that are kept.
 func (s *Server) decisions(w http.ResponseWriter, r *http.Request) {
 	f := s.fleet()

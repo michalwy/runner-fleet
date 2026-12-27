@@ -285,7 +285,29 @@ type filter struct {
 	Set         bool
 }
 
-// Filters are the lists to choose from. What is chosen stays in its list also if no job fits it.
+// chosen marks what is chosen. It stays in the list also if no job fits it, by default with its value as the text.
+func (f filter) chosen(value, text string) filter {
+	if value == "" {
+		return f
+	}
+	f.Set = true
+	at := slices.IndexFunc(f.Choices, func(c choice) bool { return c.Value == value })
+	if at < 0 {
+		at = len(f.Choices)
+		f.Choices = append(f.Choices, choice{Text: cmp.Or(text, value), Value: value})
+	}
+	f.Choices[at].Now = true
+	return f
+}
+
+func choices(values []string, text func(string) string) (all []choice) {
+	for _, v := range values {
+		all = append(all, choice{Text: text(v), Value: v})
+	}
+	return all
+}
+
+// Filters are the lists to choose from.
 func (p statistics) Filters() []filter {
 	jobs := []choice{}
 	for _, j := range p.Jobs {
@@ -298,45 +320,19 @@ func (p statistics) Filters() []filter {
 		}
 		jobs = append(jobs, c)
 	}
-	list := func(names []string, text func(string) string) (all []choice) {
-		for _, n := range names {
-			all = append(all, choice{Text: text(n), Value: n})
-		}
-		return all
-	}
 	same := func(s string) string { return s }
 	all := []filter{
-		{Name: "repository", Title: "Repository", Choices: list(p.Repositories, p.Short)}, {Name: "job", Title: "Job", Choices: jobs},
-		{Name: "machine", Title: "Machine", Choices: list(p.MachineTypes, same)}, {Name: "cloud", Title: "Cloud", Choices: list(p.Clouds, cloudName)},
-		{Name: "result", Title: "Result", Choices: list([]string{"succeeded", "failed", "canceled", history.Lost}, outcome)},
-	}
-	for i, value := range []string{p.View.Repository, p.View.Job, p.View.Machine, p.View.Cloud, p.View.Outcome} {
-		f := &all[i]
-		if value == "" {
-			continue
-		}
-		f.Set = true
-		at := slices.IndexFunc(f.Choices, func(c choice) bool { return c.Value == value })
-		if at < 0 {
-			at = len(f.Choices)
-			f.Choices = append(f.Choices, choice{Text: value, Value: value})
-			if j := jobOf(value); i == 1 {
-				f.Choices[at].Text = j.Name
-			}
-		}
-		f.Choices[at].Now = true
+		filter{Name: "repository", Title: "Repository", Choices: choices(p.Repositories, p.Short)}.chosen(p.View.Repository, ""),
+		filter{Name: "job", Title: "Job", Choices: jobs}.chosen(p.View.Job, jobOf(p.View.Job).Name),
+		filter{Name: "machine", Title: "Machine", Choices: choices(p.MachineTypes, same)}.chosen(p.View.Machine, ""),
+		filter{Name: "cloud", Title: "Cloud", Choices: choices(p.Clouds, cloudName)}.chosen(p.View.Cloud, ""),
+		filter{Name: "result", Title: "Result", Choices: choices([]string{"succeeded", "failed", "canceled", history.Lost}, outcome)}.chosen(p.View.Outcome, ""),
 	}
 	if !p.Outside() {
 		return all
 	}
-	where := filter{Name: "where", Title: "Where", Set: p.View.Where != "", Choices: append([]choice{{Text: "Fleet", Value: history.Fleet}}, list(p.Places, same)...)}
-	if p.View.Where != "" && !slices.ContainsFunc(where.Choices, func(c choice) bool { return c.Value == p.View.Where }) {
-		where.Choices = append(where.Choices, choice{Text: p.View.Where, Value: p.View.Where})
-	}
-	for i := range where.Choices {
-		where.Choices[i].Now = where.Choices[i].Value == p.View.Where
-	}
-	return append([]filter{where}, all...)
+	where := filter{Name: "where", Title: "Where", Choices: append([]choice{{Text: "Fleet", Value: history.Fleet}}, choices(p.Places, same)...)}
+	return append([]filter{where.chosen(p.View.Where, "")}, all...)
 }
 
 func cloudName(name string) string {

@@ -102,14 +102,20 @@ func (p period) Of(everywhere bool) period { p.Everywhere = everywhere; return p
 
 // Query is what a link needs to keep the choice.
 func (p period) Query() string {
-	q := p.values()
-	if p.Name == periods[0].Name {
-		q.Del("last")
-	}
+	q := p.Choices()
 	if len(q) == 0 {
 		return ""
 	}
 	return "?" + q.Encode()
+}
+
+// Choices are those that differ from what is usual, as in an address.
+func (p period) Choices() url.Values {
+	q := p.values()
+	if p.Name == periods[0].Name {
+		q.Del("last")
+	}
+	return q
 }
 
 // Here is the same as a link to the page that has it, so it is never empty.

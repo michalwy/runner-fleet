@@ -183,10 +183,11 @@ h2 + .setting { padding-top: 0; border-top: 0; }
 .setting:last-child { padding-bottom: 0; }
 .setting label { display: block; margin-bottom: 4px; font-weight: 600; }
 .setting p { margin: 4px 0 0; }
-select, button, input[type="password"], input[type="text"] {
+select, button, input:is([type="password"], [type="text"], [type="search"]) {
   min-height: 40px; padding: 6px 12px; border: 1px solid var(--quiet); border-radius: 6px; background: var(--card); color: var(--ink); font: inherit;
 }
 input[type="password"], input[type="text"] { width: 100%; max-width: 320px; }
+input[type="search"] { appearance: none; }
 input[hidden] { display: none; }
 button { border-color: var(--action); background: var(--action); color: #ffffff; cursor: pointer; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -230,8 +231,8 @@ header:has(.pages) { align-items: center; }
 .filters, .filters form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
 .filters { margin: 16px 0; }
 .filters label { display: grid; gap: 2px; color: var(--quiet); font-size: 13px; }
-.filters select { min-height: 36px; max-width: 260px; padding: 4px 10px; border-color: var(--line); font-size: 14px; }
-.filters select.set { border-color: var(--fill); }
+.filters :is(select, input) { min-height: 36px; max-width: 260px; padding: 4px 10px; border-color: var(--line); font-size: 14px; }
+.filters :is(select, input).set { border-color: var(--fill); }
 .filters nav { padding: 3px; background: var(--card); }
 .filters nav a { padding: 4px 12px; }
 @media (max-width: 480px) { .filters nav a { padding: 4px 8px; } }

@@ -205,6 +205,7 @@
   <option value="0">Off</option>{{range .}}<option value="{{.Seconds}}">{{.}}</option>{{end}}</select></div>{{end}}
 {{define "count"}}{{if .}}{{.}}{{else}}<span class="zero">0</span>{{end}}{{end}}
 
+{{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
   <thead><tr><th>When (UTC)</th><th>State</th><th><span class="hidden">Where</span></th><th>Job</th><th>Repository</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>

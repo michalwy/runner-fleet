@@ -10,7 +10,7 @@ status:
 | Path | What |
 |---|---|
 | `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that wait, run and have ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 5 seconds, or as often as you choose ([more](#the-page-during-an-update)) |
-| `/jobs` | All jobs that wait or run, and those that ended in the last 24 hours |
+| `/jobs` | All jobs that wait or run, and those that ended in the last 24 hours, with filters |
 | `/log` | The last 200 decisions, warnings and errors |
 | `/statistics` | Statistics of up to a year, only with a database: [manual](statistics.md) |
 | `/history` | The numbers of the charts as a table |
@@ -61,6 +61,9 @@ as waiting.
 For the last 24 hours the page shows for each repository how many jobs ended with which result, how many were lost with their VM and
 repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub. The list on the
 page ends after 100 jobs, and `/jobs` has all.
+
+The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for the repository and for a part of the job's name, in capital letters or not.
+A job has to fit all of them, and the page says how many do. They are in the address (`/jobs?state=failed&name=test`), so a link keeps them. The page is new every 30 seconds, or as often as you choose.
 
 The table of repositories begins with the one that cost most in the fleet, or without prices in the order of the configuration. A click on the title of a column sorts by it, a second one turns
 the order round. The choice is in the address (`/?sort=failed`), so it stays when the page is new and can be a bookmark.

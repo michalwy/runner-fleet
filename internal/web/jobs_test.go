@@ -1,0 +1,92 @@
+package web_test
+
+import (
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/status"
+	"github.com/michalwy/runner-fleet/internal/web"
+)
+
+func TestFilterJobs(t *testing.T) {
+	ago := func(minutes int) time.Time { return now.Add(-time.Duration(minutes) * time.Minute) }
+	f := status.Fleet{
+		Name: "example", Now: now, Active: true, Profiles: []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}},
+		Queues: []status.Queue{{Repository: "example/app", Profile: "fleet"}, {Repository: "example/quiet", Profile: "fleet"}},
+		Current: []status.Current{
+			{Name: "lint", Repository: "example/app", Queued: ago(1)}, {Name: "deploy", Repository: "example/app", Queued: ago(2), Starting: true},
+			{Name: "End-to-end tests", Repository: "example/app", Queued: ago(4), Started: ago(3), Cloud: "aws"},
+		},
+		Ended: []status.Job{
+			{Name: "unit tests", Repository: "example/app", Result: "succeeded", Ended: ago(5), Cloud: "google"}, {Name: "build", Repository: "example/app", Result: "failed", Lost: true, Ended: ago(6), Cloud: "aws"},
+			{Name: "Tests <b>", Repository: "example/app", Result: "failed", Ended: ago(7), Cloud: "google"},
+		},
+		Elsewhere: &status.Elsewhere{
+			Places:  []string{"Ubicloud", "GitHub"},
+			Current: []status.Current{{Name: "docs tests", Repository: "example/docs", Queued: ago(2), Started: ago(1), Place: "GitHub"}},
+			Ended:   []status.Job{{Name: "storybook", Repository: "example/app", Result: "canceled", Ended: ago(8), Place: "Ubicloud"}},
+		},
+	}
+	h := web.New(func() status.Fleet { return f }, nil, "test")
+	names := func(page string) (all []string) {
+		for _, m := range regexp.MustCompile(`<td class="name" title="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+			all = append(all, m[1])
+		}
+		return all
+	}
+	all := []string{"lint", "deploy", "docs tests", "End-to-end tests", "unit tests", "build", "Tests &lt;b&gt;", "storybook"}
+	for query, want := range map[string][]string{
+		"":                                all,
+		"?state=&where=&name=++":          all,
+		"?state=waiting":                  {"lint", "deploy"},
+		"?state=running":                  {"docs tests", "End-to-end tests"},
+		"?state=failed":                   {"build", "Tests &lt;b&gt;"},
+		"?state=lost":                     {"build"},
+		"?state=canceled":                 {"storybook"},
+		"?where=aws":                      {"End-to-end tests", "build"},
+		"?where=GitHub":                   {"docs tests"},
+		"?repository=example%2Fdocs":      {"docs tests"},
+		"?repository=example%2Fquiet":     nil,
+		"?name=+TESTS":                    {"docs tests", "End-to-end tests", "unit tests", "Tests &lt;b&gt;"},
+		"?name=%3Cb%3E":                   {"Tests &lt;b&gt;"},
+		"?name=tests&where=google":        {"unit tests", "Tests &lt;b&gt;"},
+		"?name=tests&jobs=fleet":          {"End-to-end tests", "unit tests", "Tests &lt;b&gt;"},
+		"?state=no&where=no&repository=x": nil,
+	} {
+		code, page := get(t, h, "/jobs"+query)
+		if got := names(page); code != 200 || !slices.Equal(got, want) {
+			t.Errorf("%q: %d, %q, want %q", query, code, got, want)
+		}
+		if len(want) == len(all) == strings.Contains(page, "jobs fit.") || len(want) == len(all) == strings.Contains(page, ">Clear</a>") {
+			t.Errorf("%q: only a choice is to be named and cleared", query)
+		}
+	}
+
+	_, page := get(t, h, "/jobs?last=6h&sort=failed&state=failed&where=GitHub&name=%22x%22")
+	for _, want := range []string{
+		"<b>0 of 8 jobs fit.</b>", `<a href="jobs?last=6h&amp;name=%22x%22&amp;sort=failed&amp;state=failed&amp;where=GitHub" aria-current="true">All</a>`,
+		`<a href="jobs?jobs=fleet&amp;last=6h&amp;name=%22x%22&amp;sort=failed&amp;state=failed">Fleet</a>`, // the fleet is not at GitHub
+		`<a href="jobs?last=6h&amp;sort=failed">Clear</a>`, `<input type="hidden" name="last" value="6h"><input type="hidden" name="sort" value="failed">`,
+		`name="name" value="&#34;x&#34;"`, `<option value="failed" selected>failed</option><option value="canceled">cancelled</option><option value="lost">VM lost</option>`,
+		`<option value="">All</option><option value="aws">AWS</option><option value="google">Google Cloud</option><option value="GitHub" selected>GitHub</option><option value="Ubicloud">Ubicloud</option>`,
+		`<option value="example/app">app</option><option value="example/docs">docs</option><option value="example/quiet">quiet</option>`,
+		`<a href="./?last=6h&amp;sort=failed">Back to example</a>`, `id="lost"`, `data-seen=`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if _, page := get(t, h, "/jobs?where=azure&jobs=fleet"); !strings.Contains(page, `<option value="azure" selected>azure</option>`) || !strings.Contains(page, `<a href="jobs?where=azure">All</a>`) {
+		t.Error("what is chosen is not in its list any more")
+	}
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		big, _ := full()
+		big = elsewhere(big)
+		_, page := get(t, newServer(func() status.Fleet { return big }), "/jobs?state=failed&name=test")
+		_ = os.WriteFile(dir+"/jobs-filtered.html", []byte(page), 0o600)
+	}
+}

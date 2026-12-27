@@ -23,7 +23,7 @@
     }
     document.body.classList.toggle("off", !pause());
   }
-  let timer, turn = 0, lost = false, held = false, ahead;
+  let timer, typing, turn = 0, lost = false, held = false, ahead;
 
   // How far the controller's clock is ahead of the one here. Each answer was on its way for a while, so it says too little, and the
   // largest is the best: with it no time ever goes back. If they are far apart, somebody has set a clock.
@@ -128,11 +128,26 @@
     }
   }
 
+  // What is chosen in a form goes into the address. The page has it already if somebody leaves a field after typing.
+  function apply(form) {
+    if (!form) {
+      return;
+    }
+    clearTimeout(typing);
+    const chosen = new URLSearchParams([...new FormData(form)].filter(([, value]) => value.trim())).toString();
+    const address = new URL(form.getAttribute("action") + (chosen && `?${chosen}`), location.href).href;
+    if (address !== location.href) {
+      history.replaceState(null, "", address);
+      load();
+    }
+  }
+
   function show(next) {
     const focused = document.activeElement?.getAttribute("href"), area = document.activeElement?.id;
     const areas = [...document.querySelectorAll(".scroll")].map((e) => [e.id, e.scrollLeft, e.scrollTop]);
     const open = [...document.querySelectorAll("details[open]")].map((e) => e.id);
     const [x, y] = [scrollX, scrollY];
+    const field = document.activeElement?.type === "search" ? document.activeElement : null; // somebody may be typing in it
     document.title = next.title;
     delete document.body.dataset.starting;
     Object.assign(document.body.dataset, next.body.dataset);
@@ -149,7 +164,14 @@
     }
     scrollTo(x, y);
     if (area && document.getElementById(area)) {
-      document.getElementById(area).focus({ preventScroll: true });
+      const same = document.getElementById(area);
+      if (field) {
+        same.value = field.value;
+      }
+      same.focus({ preventScroll: true });
+      if (field) {
+        same.setSelectionRange(field.selectionStart, field.selectionEnd);
+      }
     } else if (focused) {
       [...document.links].find((a) => a.getAttribute("href") === focused)?.focus({ preventScroll: true });
     }
@@ -182,10 +204,18 @@
         load();
       }
     }
-    const form = event.target.closest?.("form.live");
-    if (form) {
-      history.replaceState(null, "", `${form.getAttribute("action")}?${new URLSearchParams([...new FormData(form)].filter(([, value]) => value))}`);
-      load();
+    apply(event.target.closest?.("form.live"));
+  });
+  document.addEventListener("input", (event) => {
+    if (event.target.type === "search") {
+      clearTimeout(typing);
+      typing = setTimeout(() => apply(document.getElementById(event.target.id)?.form), 300);
+    }
+  });
+  document.addEventListener("submit", (event) => {
+    if (event.target.matches("form.live")) {
+      event.preventDefault();
+      apply(event.target);
     }
   });
   // Browsers slow down the clock of a page that nobody sees.

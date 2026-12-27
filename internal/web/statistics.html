@@ -24,7 +24,7 @@
   {{end}}
   <form action="statistics" class="live">
     {{with .View}}<input type="hidden" name="last" value="{{.Last}}"><input type="hidden" name="by" value="{{.By}}"><input type="hidden" name="sort" value="{{.Sort}}"><input type="hidden" name="dir" value="{{.Dir}}">{{end}}
-    {{range .Filters}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>
+    {{range .Filters}}{{template "filter" .}}
     {{end}}<button class="scriptless">Show</button>
     {{if .Filtered}}<a href="{{.View.All}}">Clear</a>{{end}}
   </form>
