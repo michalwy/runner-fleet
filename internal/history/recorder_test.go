@@ -140,7 +140,9 @@ func TestRecorderSettles(t *testing.T) {
 		store := &memory{jobs: map[string]status.Job{}, vms: map[string]history.VM{}, down: true, elsewhere: []status.Job{{ID: 1, Place: "Other", Runner: "bench-1"}, {ID: 2, Place: "Other", Runner: "x"}}}
 		r := history.Recorder{
 			Store: store, Fleet: func() status.Fleet { return status.Fleet{Active: true, Now: time.Now()} }, Keep: 48 * time.Hour, Log: slog.New(slog.DiscardHandler),
-			Unknown: "Other", Find: func(_, runner string) (string, *float64) { return map[string]string{"bench-1": "Workshop"}[runner], nil },
+			Unknown: "Other", Find: func(_, runner string) (string, *float64) {
+				return map[string]string{"bench-1": "Workshop"}[runner], nil
+			},
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
