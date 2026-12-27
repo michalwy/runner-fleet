@@ -86,7 +86,7 @@ GitHub allows an App 5000 calls in an hour, and the fleet needs some of them. Qu
 begins. Then these jobs are a little old, and the fleet goes on.
 
 Two [metrics](watching.md#metrics) show it: `runner_fleet_elsewhere_calls_total`, and `runner_fleet_github_calls_left`. In an hour without jobs the second one should fall by about as
-much as the first one grows with `answer="changed"`. If it falls by those with `answer="same"` too, GitHub counts them after all, and `max_calls_per_hour` does not limit them.
+much as the first one grows with `answer="changed"`. If it falls by those with `answer="same"` too, GitHub counts them after all, and `max_calls_per_hour` does not limit them. If another App looks, `runner_fleet_github_fleet_calls_left` has the calls of the fleet's own one.
 
 ## Where they are
 

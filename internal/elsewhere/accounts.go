@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // Account is one with repositories that are looked at although they cannot use the fleet.
@@ -66,6 +67,22 @@ func (w *Watcher) names(ctx context.Context, a Account, f *found) ([]string, err
 	names, calls, err := f.account.Repositories(ctx)
 	w.calls -= float64(calls)
 	return names, err
+}
+
+// ask looks how many calls the fleet has left. It is only for people, so a failure is no problem: then nobody knows it.
+func (w *Watcher) ask(ctx context.Context) (all []status.Left) {
+	ctx, cancel := context.WithTimeout(ctx, shortTime)
+	defer cancel()
+	for _, a := range w.Fleets {
+		account, err := a.Open()
+		if err != nil {
+			continue
+		}
+		if calls, until, err := account.Left(ctx); err == nil {
+			all = append(all, status.Left{Owner: a.Owner, Calls: calls, Until: until})
+		}
+	}
+	return all
 }
 
 // adopt looks at those that the configuration wants, and no longer at those that are gone.

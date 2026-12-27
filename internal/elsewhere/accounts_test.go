@@ -125,6 +125,26 @@ func TestAccountFails(t *testing.T) {
 	})
 }
 
+// The calls that the fleet has left are asked for each minute, and that is no call itself.
+func TestFleetCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		b.watch("example/*")
+		b.Fleets = []elsewhere.Account{{Owner: "broken", Open: func() (*github.Account, error) { return nil, errors.New("no key") }}, b.Accounts[0]}
+		b.GitHub.Left = 4321
+		stop := b.start(t)
+		time.Sleep(time.Second)
+		if s := b.Status(); len(s.Left) != 1 || s.Left[0].Owner != "example" || s.Left[0].Calls != 4321 || s.Problem != "" {
+			t.Errorf("%+v, problem %q", s.Left, s.Problem)
+		}
+		stop()
+		time.Sleep(time.Hour)
+		if s := b.Status(); len(s.Left) != 0 {
+			t.Errorf("an hour later: %+v", s.Left)
+		}
+	})
+}
+
 // Many quiet repositories take hardly any call, and those of another App are not kept for the fleet.
 func TestManyWatched(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -400,6 +401,12 @@ func watch(c *config.Config, app github.App, to outside, leads func() bool, log 
 		}
 	}
 	for _, r := range c.Repositories {
+		owner := strings.ToLower(path.Dir(r.Name))
+		if !slices.ContainsFunc(w.Fleets, func(a elsewhere.Account) bool { return a.Owner == owner }) {
+			w.Fleets = append(w.Fleets, elsewhere.Account{Owner: owner, Open: sync.OnceValues(func() (*github.Account, error) {
+				return github.OpenAccount(to.github, app, owner, to.client)
+			})})
+		}
 		w.Repositories = append(w.Repositories, elsewhere.Repository{
 			Name: r.Name, Profiles: r.Profiles,
 			Open: func(ctx context.Context) (*github.Reader, error) {
