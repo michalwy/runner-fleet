@@ -247,7 +247,9 @@ func TestPastPrices(t *testing.T) {
 		line := func() []status.PriceChange {
 			return []status.PriceChange{{At: time.Now().Add(-1000 * time.Hour), USD: 0.06}, {At: time.Now().Add(-900 * time.Hour), USD: 0.07}, {At: time.Now().Add(-30 * time.Hour), USD: 0.08}}
 		}
+		f.mu.Lock()
 		f.last.Remember(status.Past{Lines: map[status.Machine][]status.PriceChange{verda: line(), gone: line()}})
+		f.mu.Unlock()
 		check(map[string]string{"google": google, "aws": aws, "verda": "0.070 900h, 0.080 30h, "})
 	})
 }
