@@ -130,6 +130,8 @@ restart the unused part is missing until GitHub has said which jobs ended before
 - **[Jobs outside the fleet](elsewhere.md)** have lines of their own in the table of the costs, one for each place, if one of them has a price: what their minutes cost by the configured list price. Free minutes
   and discounts are not in it, and the page says how many jobs have no price. "Fleet" is the sum of the clouds, and "All" that of everything. All other costs on this page, the figure at the top
   and the chart too, are those of the fleet only.
+- **The table begins with what cost most.** A click on the title of a column sorts by it, as in the table of repositories (`/?costs=hours`, and `costs_dir=up` for the smallest first). The clouds
+  are sorted apart from the places outside the fleet, so "Fleet" stays the sum of the lines above it.
 - Prices are only read for profiles with `choose_by`. For others, `price` of each entry of `vms` counts.
 
 For longer times use the counters in Prometheus. This is the cost of the last 30 days, and the unused part of it:

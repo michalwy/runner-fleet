@@ -350,6 +350,7 @@ func outcome(result string) string {
 // column is one of the table of groups.
 type column struct {
 	Name, Title, Help string
+	Table             string // only if the page has another table with such names
 	Class             string
 	Sort              choice // Now: it is sorted by this one
 	Down              bool

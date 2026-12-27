@@ -65,8 +65,9 @@ type period struct {
 
 // kept are the other choices of whoever looks at the page.
 type kept struct {
-	Everywhere bool   // the lists have the jobs outside the fleet too
-	Sort, Dir  string // of the table of repositories, see there; empty as long as nobody has chosen
+	Everywhere      bool   // the lists have the jobs outside the fleet too
+	Sort, Dir       string // of the table of repositories, see there; empty as long as nobody has chosen
+	Costs, CostsDir string // the same of the table of the costs
 }
 
 // periods are those to choose from. The first one is the default.
@@ -76,17 +77,24 @@ var periods = []period{
 	{"1h", "hour", time.Hour, time.Minute, 10 * time.Minute, kept{}},
 }
 
-// periodOf returns what the address asks for with ?last=6h, ?jobs=fleet and ?sort=failed&dir=up. So the choice stays when the page is loaded again.
+// periodOf returns what the address asks for with ?last=6h, ?jobs=fleet, ?sort=failed&dir=up and ?costs=hours&costs_dir=up. So the choice stays when the page is loaded again.
 func periodOf(r *http.Request) period {
 	name := r.FormValue("last")
 	p := periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))].Of(r.FormValue("jobs") != "fleet")
-	if by, dir := r.FormValue("sort"), r.FormValue("dir"); orders[by] != nil {
-		p.Sort = by
-		if dir == "up" || dir == "down" {
-			p.Dir = dir
-		}
+	if by := r.FormValue("sort"); orders[by] != nil {
+		p.Sort, p.Dir = by, direction(r.FormValue("dir"))
+	}
+	if by := r.FormValue("costs"); costOrders[by] != nil {
+		p.Costs, p.CostsDir = by, direction(r.FormValue("costs_dir"))
 	}
 	return p
+}
+
+func direction(asked string) string {
+	if asked == "up" || asked == "down" {
+		return asked
+	}
+	return ""
 }
 
 // Of is the same period with or without the jobs outside the fleet.
@@ -94,23 +102,30 @@ func (p period) Of(everywhere bool) period { p.Everywhere = everywhere; return p
 
 // Query is what a link needs to keep the choice.
 func (p period) Query() string {
-	q := url.Values{}
-	if p.Name != periods[0].Name {
-		q.Set("last", p.Name)
-	}
-	if !p.Everywhere {
-		q.Set("jobs", "fleet")
-	}
-	if p.Sort != "" {
-		q.Set("sort", p.Sort)
-	}
-	if p.Dir != "" {
-		q.Set("dir", p.Dir)
+	q := p.values()
+	if p.Name == periods[0].Name {
+		q.Del("last")
 	}
 	if len(q) == 0 {
 		return ""
 	}
 	return "?" + q.Encode()
+}
+
+// Here is the same as a link to the page that has it, so it is never empty.
+func (p period) Here() string { return "?" + p.values().Encode() }
+
+func (p period) values() url.Values {
+	q := url.Values{"last": {p.Name}}
+	if !p.Everywhere {
+		q.Set("jobs", "fleet")
+	}
+	for name, value := range map[string]string{"sort": p.Sort, "dir": p.Dir, "costs": p.Costs, "costs_dir": p.CostsDir} {
+		if value != "" {
+			q.Set(name, value)
+		}
+	}
+	return q
 }
 
 // All is for the links between them.

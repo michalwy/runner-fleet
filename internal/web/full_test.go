@@ -180,7 +180,7 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/elsewhere.html", []byte(all), 0o600)
 	}
-	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?last=6h">All</a>`) || !strings.Contains(fleet, `href="?last=24h&amp;jobs=fleet"`) || !strings.Contains(fleet, `<a href="jobs?jobs=fleet&amp;last=6h">`) {
+	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?last=6h">All</a>`) || !strings.Contains(fleet, `href="?jobs=fleet&amp;last=24h"`) || !strings.Contains(fleet, `<a href="jobs?jobs=fleet&amp;last=6h">`) {
 		t.Error("the choice of the fleet has only its jobs, and stays in the links")
 	}
 	for _, want := range []string{

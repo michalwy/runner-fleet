@@ -282,7 +282,7 @@ func priced(f status.Fleet) bool {
 	return false
 }
 
-// CloudCosts has a line for each cloud of the fleet, also for one that had no VM.
+// CloudCosts has a line for each cloud of the fleet, also for one that had no VM, in the order of the table.
 func (o overview) CloudCosts() []status.CloudCost {
 	all := slices.Clone(o.Costs.Clouds)
 	for _, c := range o.Clouds {
@@ -290,7 +290,7 @@ func (o overview) CloudCosts() []status.CloudCost {
 			all = append(all, status.CloudCost{Cloud: c.Name})
 		}
 	}
-	return all
+	return sortCosts(o, all, func(c status.CloudCost) status.CloudCost { return c })
 }
 
 // CostGap says why the costs are too low, or the unused part too high, or nothing.
@@ -329,7 +329,8 @@ type placeCost struct {
 	Free     int // jobs that cost nothing
 }
 
-// PlaceCosts has a line for each configured place and for GitHub's own runners, also without a job, and for others only if they had one.
+// PlaceCosts has a line for each configured place and for GitHub's own runners, also without a job, and for others only if they had one. They are in the
+// order of the table.
 func (o overview) PlaceCosts() []placeCost {
 	var all []placeCost
 	for _, name := range o.Elsewhere.Places {
@@ -357,7 +358,7 @@ func (o overview) PlaceCosts() []placeCost {
 			add(j.Place, j.Cost, j.Free)
 		}
 	}
-	return all
+	return sortCosts(o, all, func(p placeCost) status.CloudCost { return status.CloudCost{Cloud: p.Name, USD: p.USD} })
 }
 
 // AllCosts are those of the fleet and of all places outside it.
