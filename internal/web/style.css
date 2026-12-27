@@ -191,7 +191,7 @@ time { font-variant-numeric: tabular-nums; }
   .pair .jobs th.n { min-width: 60px; }
   .pair .jobs .name { min-width: 100px; }
 }
-@media (min-width: 1100px) and (max-width: 2000px) { .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
+@media (min-width: 1100px) and (max-width: 2400px) { .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
 @media (min-width: 1100px) and (max-width: 1800px) {
   .pair .jobs :is(th, td) { padding-right: 6px; }
   .pair .jobs :is(.for, .repository) { max-width: 78px; }
@@ -268,13 +268,13 @@ dd { margin: 0; font-weight: 600; }
 dd small { font-weight: normal; }
 @media (min-width: 1100px) {
   .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .pair.now { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } /* the list has many columns */
   .pair > section { height: 580px; }
   .news .scroll { height: 400px; }
   .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .repositories { table-layout: fixed; }
   .repositories tr > :first-child { width: 22%; }
 }
+@media (min-width: 1100px) and (max-width: 1900px) { .pair.now { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } } /* the list of jobs has many columns */
 @media (max-width: 1000px) {
   .log, .log tbody, .log tr { display: block; }
   .log thead { display: none; }
