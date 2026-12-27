@@ -27,15 +27,15 @@ type price struct {
 }
 
 // SpotPrices is part of cloud.Pricer. Google has one price for all zones of a region, and says it only in the beta of its API.
-func (g *Google) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]float64, error) {
+func (g *Google) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]cloud.Price, error) {
 	type place struct{ machine, region string }
-	known, failed := map[place]float64{}, map[place]bool{}
-	all := map[cloud.Kind]float64{}
+	known, failed := map[place]cloud.Price{}, map[place]bool{}
+	all := map[cloud.Kind]cloud.Price{}
 	var errs []error
 	for _, k := range kinds {
 		at := place{k.Type, k.Zone[:strings.LastIndex(k.Zone, "-")]}
 		if _, ok := known[at]; !ok && !failed[at] {
-			usd, err := g.spotPrice(ctx, at.machine, at.region)
+			price, err := g.spotPrice(ctx, at.machine, at.region)
 			if err != nil {
 				failed[at] = true
 				errs = append(errs, fmt.Errorf("price of %s in %s: %w", at.machine, at.region, err))
@@ -44,16 +44,16 @@ func (g *Google) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.
 				}
 				continue
 			}
-			known[at] = usd
+			known[at] = price
 		}
-		if usd, ok := known[at]; ok {
-			all[k] = usd
+		if price, ok := known[at]; ok {
+			all[k] = price
 		}
 	}
 	return all, errors.Join(errs...)
 }
 
-func (g *Google) spotPrice(ctx context.Context, machine, region string) (float64, error) {
+func (g *Google) spotPrice(ctx context.Context, machine, region string) (cloud.Price, error) {
 	var reply struct {
 		Prices []price `json:"priceHistory"`
 	}
@@ -62,10 +62,10 @@ func (g *Google) spotPrice(ctx context.Context, machine, region string) (float64
 		"types":              []string{"PRICE"},
 	}, &reply)
 	if isStatus(err, http.StatusForbidden) {
-		return 0, &cloud.MissingPermission{Permission: permission, Err: err}
+		return cloud.Price{}, &cloud.MissingPermission{Permission: permission, Err: err}
 	}
 	if err != nil {
-		return 0, err
+		return cloud.Price{}, err
 	}
 	var last *price
 	for i, p := range reply.Prices {
@@ -74,17 +74,17 @@ func (g *Google) spotPrice(ctx context.Context, machine, region string) (float64
 		}
 	}
 	if last == nil {
-		return 0, errors.New("none is known")
+		return cloud.Price{}, errors.New("none is known")
 	}
 	units := int64(0)
 	if last.List.Units != "" {
 		if units, err = strconv.ParseInt(last.List.Units, 10, 64); err != nil {
-			return 0, err
+			return cloud.Price{}, err
 		}
 	}
 	usd := float64(units) + float64(last.List.Nanos)/1e9
 	if last.List.Currency != "USD" || usd <= 0 {
-		return 0, fmt.Errorf("%g %s is not a price in USD", usd, last.List.Currency)
+		return cloud.Price{}, fmt.Errorf("%g %s is not a price in USD", usd, last.List.Currency)
 	}
-	return usd, nil
+	return cloud.Price{USD: usd, Since: last.Interval.Start}, nil
 }

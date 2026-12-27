@@ -254,7 +254,7 @@ lowest cost.
 - The cost assumes a full VM. Counting only the jobs that wait now would favour small VMs at the beginning of every burst, because GitHub assigns its jobs bit by bit.
 - A job lost with a Spot VM costs time that the comparison does not contain. Google also tells how often Spot VMs are taken back; nothing uses that yet.
 - Prices are read once an hour, by a provider that is a `cloud.Pricer`, beside everything else and already while the controller waits for the one before it. In the policy a price is
-  one more input. The permissions for them are optional.
+  one more input. The page shows how old each price is. The permissions for them are optional.
 
 ### Variants: switching a profile to other VMs
 

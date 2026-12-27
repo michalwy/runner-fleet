@@ -151,6 +151,7 @@ the sum. The numbers come from the [database](statistics.md), so without one the
 | Column | What it says |
 |---|---|
 | Order | Which kind is taken first. `▲` with a time: it is not tried for so long, because a VM of this kind failed. "Too dear": above `max_price` |
+| Price age | How long ago the price was read from the cloud, usually less than an hour. Point at it to see when that was, and since when the cloud has had this price (Verda does not say it). `▲`: it could not be read for longer than 90 minutes. "config": the price is from the configuration |
 | Created | VMs that the cloud began to create |
 | Taken away | VMs that the cloud took back, with a job or without |
 | No capacity | How often a VM was wanted, but the cloud had none or a quota was used up. The next kind was tried then |

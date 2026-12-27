@@ -216,25 +216,27 @@ main:has(.priced) .variants { grid-template-columns: repeat(auto-fill, minmax(mi
 .profile-card dl > div { display: flex; align-items: baseline; gap: 8px; }
 .profile-card .wide + p { margin-top: 6px; }
 .kinds { table-layout: fixed; min-width: 50em; }
-.kinds.priced { min-width: 62em; }
+.kinds.priced { min-width: 65em; }
 .kinds.counted { min-width: 80em; }
-.kinds.priced.counted { min-width: 94.5em; }
+.kinds.priced.counted { min-width: 98.1em; }
 .kinds th, .kinds td { padding: 4px 10px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kinds th { vertical-align: bottom; font-size: .93em; white-space: normal; }
 .kinds col { width: 4.4em; }
 .kinds .order { width: 5em; }
 .kinds .machine { width: 13em; }
-.kinds .kind { width: 6em; }
+.kinds .kind { width: 6.3em; }
 .kinds .zone { width: 11.4em; }
+.kinds .age { width: 4.2em; }
 .kinds .few { width: 3.4em; }
 .kinds .size { width: 5.4em; }
 .kinds .begin { width: 5.2em; }
 /* so that a laptop has all columns */
 @media (max-width: 1500px) { .kinds { font-size: 13px; } }
-@media (min-width: 1100px) and (max-width: 1400px) { .kinds { font-size: 12px; } .kinds th, .kinds td { padding-right: 7px; } }
+@media (min-width: 1100px) and (max-width: 1480px) { .kinds { font-size: 12px; } .kinds th, .kinds td { padding-right: 7px; } }
 .over th { padding-bottom: 0; }
 .over th:last-child { padding-left: 14px; border-left: 1px solid var(--line); }
 .kinds .first { padding-left: 14px; border-left: 1px solid var(--line); }
+@media (min-width: 1100px) and (max-width: 1330px) { .kinds { font-size: 11.4px; } .kinds .first { padding-left: 10px; } .over th:last-child { padding-left: 10px; } }
 .group td { background: var(--card); font-weight: 600; }
 .group small { margin-left: 16px; color: var(--quiet); font-weight: normal; }
 .gone { color: var(--quiet); }

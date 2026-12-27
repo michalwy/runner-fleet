@@ -323,9 +323,10 @@ type Candidate struct {
 	AloneUntil time.Time `json:"left_alone_until,omitzero"`
 	Reason     string    `json:"left_alone_because,omitempty"`
 	// Price is in USD for each hour of the VM, with everything that the configuration adds. 0: not known.
-	Price     float64   `json:"price_usd_per_hour,omitempty"`
-	PriceFrom time.Time `json:"price_read,omitzero"` // from the cloud; zero: it is from the configuration
-	JobTime   float64   `json:"job_time,omitempty"`  // how long a job takes, compared with the other candidates
+	Price      float64   `json:"price_usd_per_hour,omitempty"`
+	PriceFrom  time.Time `json:"price_read,omitzero"`  // from the cloud; zero: it is from the configuration
+	PriceSince time.Time `json:"price_since,omitzero"` // when the cloud set it, if it says so
+	JobTime    float64   `json:"job_time,omitempty"`   // how long a job takes, compared with the other candidates
 	// Cost is that of a job which takes an hour at a job time of 1, in USD. 0: not known.
 	Cost float64 `json:"job_cost_usd,omitempty"`
 	// TooDear means that it costs more than MaxPrice, so it is not used. Then it has no Tier.

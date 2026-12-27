@@ -9,8 +9,8 @@ import (
 	"github.com/michalwy/runner-fleet/internal/cloud"
 )
 
-// SpotPrices is part of cloud.Pricer. Verda has one price for all locations.
-func (v *Verda) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]float64, error) {
+// SpotPrices is part of cloud.Pricer. Verda has one price for all locations, and does not say since when.
+func (v *Verda) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]cloud.Price, error) {
 	var types []struct {
 		Type  string `json:"instance_type"`
 		Price number `json:"spot_price"`
@@ -22,11 +22,11 @@ func (v *Verda) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.K
 	for _, t := range types {
 		of[t.Type] = float64(t.Price)
 	}
-	all := map[cloud.Kind]float64{}
+	all := map[cloud.Kind]cloud.Price{}
 	var errs []error
 	for _, k := range kinds {
 		if usd := of[k.Type]; usd > 0 {
-			all[k] = usd
+			all[k] = cloud.Price{USD: usd}
 		} else {
 			errs = append(errs, fmt.Errorf("Verda knows no Spot price of %s", k.Type)) //nolint:revive,staticcheck // a name
 		}

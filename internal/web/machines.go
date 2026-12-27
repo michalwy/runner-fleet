@@ -171,7 +171,7 @@ func (o overview) ForDocker() bool {
 func (o overview) SettingColumns() int {
 	n := 6
 	if o.ByPrice() {
-		n += 3
+		n += 4
 	}
 	if o.ForDocker() {
 		n++

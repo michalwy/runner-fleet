@@ -2,9 +2,9 @@ package google_test
 
 import (
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/pretend"
@@ -19,13 +19,17 @@ func TestSpotPrices(t *testing.T) {
 	}
 	b, c, big := cloud.Kind{Type: "n4d-standard-4", Zone: "europe-west1-b"}, cloud.Kind{Type: "n4d-standard-4", Zone: "europe-west1-c"}, cloud.Kind{Type: "big", Zone: "europe-west1-b"}
 	got, err := provider(w, "example").SpotPrices(t.Context(), []cloud.Kind{b, c, big})
-	if err != nil || !reflect.DeepEqual(got, map[cloud.Kind]float64{b: 0.0512, c: 0.0512, big: 2.25}) || asked != 2 {
+	if err != nil || len(got) != 3 || got[b].USD != 0.0512 || got[c] != got[b] || got[big].USD != 2.25 || asked != 2 {
 		t.Errorf("%v, %v after %d questions", got, err, asked)
+	}
+
+	if ago := time.Since(got[b].Since); ago < 11*time.Hour || ago > 13*time.Hour {
+		t.Errorf("the price holds since %v", got[b].Since)
 	}
 
 	// One that is not known does not hide the others.
 	got, err = provider(w, "example").SpotPrices(t.Context(), []cloud.Kind{{Type: "strange", Zone: "europe-west1-b"}, b})
-	if err == nil || !strings.Contains(err.Error(), "strange in europe-west1") || got[b] != 0.0512 {
+	if err == nil || !strings.Contains(err.Error(), "strange in europe-west1") || got[b].USD != 0.0512 {
 		t.Errorf("%v, %v", got, err)
 	}
 

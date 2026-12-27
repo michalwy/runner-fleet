@@ -38,7 +38,7 @@
     const write = (e, text) => e.textContent === text || (e.textContent = text);
     for (const e of document.querySelectorAll("time")) {
       const seconds = Math.abs(second(now) - second(Date.parse(e.dateTime)));
-      write(e, "exact" in e.dataset ? counted(seconds) : elapsed(seconds));
+      write(e, "exact" in e.dataset ? counted(seconds) : "short" in e.dataset ? short(seconds) : elapsed(seconds));
     }
     const today = new Date(now).toISOString().slice(0, 10);
     for (const e of document.querySelectorAll("[data-at]")) { // like the function "when" in page.go
@@ -47,10 +47,14 @@
     }
   }
 
-  // These two are like the functions of the same names in page.go.
+  // These are like the functions of the same names in page.go, and short like age.
   function elapsed(seconds) {
     const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
     return hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : counted(seconds);
+  }
+
+  function short(seconds) {
+    return seconds < 60 ? "now" : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
   }
 
   function counted(seconds) {
