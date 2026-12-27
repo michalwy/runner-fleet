@@ -27,3 +27,10 @@ Code, comments, documentation, commits, pull requests and issues are in English.
 - Every merge to `main` publishes the controller image, and fleets may deploy it at once. It must work with the configuration and the VM
   images that are in use. This is not a release.
 - Ask Michał before anything that costs money, needs a new permission, or publishes a release.
+
+## Waiting for CI, publishing and deploys
+
+- Never check in a loop of repeated model turns.
+- Up to 8 minutes: one command that waits by itself.
+- Longer: end the turn. An event of the pull request or one scheduled wake-up brings the session back. CI here takes about 8 to 12
+  minutes, so this is the usual case.
