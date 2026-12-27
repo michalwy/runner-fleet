@@ -674,13 +674,15 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
 - A VM was ready 61 seconds after its order. 19 of them were the installation: 10 for the packages and 8 to load the image of the jobs. Four jobs at once worked.
 - Tags come back as they were sent, and the object storage takes the links.
 - A VM that was deleted behind the controller's back was noticed, and its job was repeated as soon as GitHub had given it up, more than 9 minutes later.
+- An idle VM was deleted together with its disk, and nothing was left in the trash.
+- With the controller stopped, the guard deleted a VM that was off, at its first look after the 15 minutes. Its disk was gone too.
 - New API credentials worked without a restart.
 - A metadata service answered neither a job nor a container, and a job that is root in its container found neither the start script nor the log of the installation.
 - An order needs an SSH key (above).
 - **A download from the object storage can hang.** One did for about 100 seconds until the server closed it, and the next try was fast. So the VM gives a download up that stays below 5 MB/s for 5 seconds, and
   goes on where it was. Each further try may be slower, so a slow network is not cut off again and again.
 
-**Not seen yet:** whether the object storage tells when nothing has changed (the agent works without that, too), the end of an idle VM, the guard while the controller is down, more than one VM, and a Spot VM that Verda itself takes back.
+**Not seen yet:** whether the object storage tells when nothing has changed (the agent works without that, too), the guard deleting a VM that is past its end, several VMs at once, and a Spot VM that Verda itself takes back.
 
 ## 7. Security
 
