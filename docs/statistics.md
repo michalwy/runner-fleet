@@ -57,7 +57,8 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 | Table | Of each |
 |---|---|
 | `jobs` | Job that ended: repository, workflow, name, link, result, when it ended, how long it waited and ran, whether its VM was lost and whether it was repeated |
-| `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there |
+| `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there, and when the cloud took it back |
+| `refused` | VM that was wanted, but the cloud had no capacity: profile, variant, cloud, machine, zone and when |
 | `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
 
@@ -65,3 +66,5 @@ Both tables of jobs have what the job ran for too: GitHub's name of the event, t
 
 Nothing else is kept: no logs of jobs and no names of people. After `keep_days` the rows are deleted. You can ask the tables yourself, for example with
 Grafana, but a later version may add columns.
+
+Which VMs were taken back and which were refused is known since the first start of a version that saves it. The table `history_steps` has the time, as step 5.

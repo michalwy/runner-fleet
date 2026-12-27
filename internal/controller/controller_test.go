@@ -505,6 +505,10 @@ func TestListBeforeNoCapacity(t *testing.T) {
 			}
 			f.world.Google.Unlock()
 			f.succeeded(f.check(1, 30*time.Minute))
+			s := f.status()
+			if len(s.Taken) != 0 || len(s.Refused) != 1 || !s.Refused[0].Spot || s.Refused[0].Type == "" || s.Refused[0].Profile != "fleet" {
+				t.Errorf("second %d: taken %v, refused %+v", second, s.Taken, s.Refused)
+			}
 		})
 	}
 }

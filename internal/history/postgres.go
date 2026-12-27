@@ -116,6 +116,23 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 	return p.written(p.pool.SendBatch(ctx, &all).Close()) // all or nothing
 }
 
+// SaveGone is part of Store.
+func (p *Postgres) SaveGone(ctx context.Context, taken map[string]time.Time, refused []status.Refused) error {
+	var all pgx.Batch
+	for _, name := range slices.Sorted(maps.Keys(taken)) {
+		// The first answer is the best one.
+		all.Queue("UPDATE vms SET taken = $3 WHERE fleet = $1 AND name = $2 AND taken IS NULL", p.fleet, name, taken[name])
+	}
+	for _, v := range refused {
+		all.Queue(`INSERT INTO refused (fleet, vm, profile, variant, cloud, type, zone, spot, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+			p.fleet, v.VM, v.Profile, orNull(v.Variant), v.Cloud, v.Type, v.Zone, v.Spot, v.At)
+	}
+	if all.Len() == 0 {
+		return nil
+	}
+	return p.written(p.pool.SendBatch(ctx, &all).Close())
+}
+
 const (
 	saveElsewhere = `INSERT INTO elsewhere (fleet, id, repository, workflow, name, job, url, place, machine, runner, result, ended, waited, ran, cost, free, event, branch, pull_request)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
@@ -218,6 +235,9 @@ func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 	if _, err := p.pool.Exec(ctx, "DELETE FROM elsewhere WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {
 		return p.written(err)
 	}
+	if _, err := p.pool.Exec(ctx, "DELETE FROM refused WHERE fleet = $1 AND at < $2", p.fleet, before); err != nil {
+		return p.written(err)
+	}
 	_, err := p.pool.Exec(ctx, "DELETE FROM vms WHERE fleet = $1 AND seen < $2", p.fleet, before)
 	return p.written(err)
 }
@@ -271,13 +291,15 @@ type reader struct {
 	free   bool // and it has this column
 	// It and jobs have the columns of a trigger.
 	trigger bool
+	gone    bool // it is known which VMs were taken and refused
 }
 
 // tables looks at what is there, because a new version may read before the first controller has brought the tables to what it needs.
 func (r *reader) tables(ctx context.Context) {
 	r.all(ctx, `SELECT to_regclass('elsewhere') IS NOT NULL, EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'free' AND NOT attisdropped),
-    EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'event' AND NOT attisdropped)`, nil,
-		func(scan func(...any) error) error { return scan(&r.others, &r.free, &r.trigger) })
+    EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'event' AND NOT attisdropped),
+    to_regclass('refused') IS NOT NULL`, nil,
+		func(scan func(...any) error) error { return scan(&r.others, &r.free, &r.trigger, &r.gone) })
 }
 
 func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row func(scan func(...any) error) error) {
@@ -287,6 +309,11 @@ func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row fu
 	if r.others {
 		sql = strings.Replace(sql, "/* elsewhere */", others, 1)
 	}
+	taken := "false"
+	if r.gone {
+		taken = "taken IS NOT NULL AND taken >= @from AND taken < @to"
+		sql = strings.NewReplacer("/* refused */", refused, "/* existed */", existed).Replace(sql)
+	}
 	cost, free := "cost", "NULL::boolean"
 	if r.free {
 		cost, free = "CASE WHEN free THEN NULL ELSE cost END", "free"
@@ -295,7 +322,7 @@ func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row fu
 	if r.trigger {
 		trigger = "coalesce(event, ''), coalesce(branch, ''), coalesce(pull_request, 0)"
 	}
-	sql = strings.NewReplacer("/* cost */", cost, "/* free */", free, "/* trigger */", trigger).Replace(sql)
+	sql = strings.NewReplacer("/* cost */", cost, "/* free */", free, "/* trigger */", trigger, "/* taken */", taken).Replace(sql)
 	rows, err := r.tx.Query(ctx, sql, args)
 	if err != nil {
 		r.err = err

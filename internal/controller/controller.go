@@ -173,6 +173,8 @@ type Controller struct {
 	repeated    map[string]time.Time // runners whose lost job was started again
 	lostVMs     map[string]time.Time // that the cloud took, and when
 	lostRunners map[string]time.Time // that had a job then
+	taken       map[string]time.Time // like lostVMs, but only those that the cloud took back
+	refused     []status.Refused     // in the last 24 hours
 	givenUp     map[string]time.Time // runners whose lost job is not repeated any more
 	lostRuns    map[runID]*lostRun
 }
@@ -222,7 +224,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 		settings: s, clouds: clouds, log: log, reach: map[string]*reach{}, homes: map[string]string{}, news: make(chan struct{}, 1), active: make(chan struct{}),
 		vms: map[string]*vm{}, blocks: map[policy.CandidateID]*block{},
 		prices: map[cloud.Kind]price{}, priceless: map[string]*priceless{},
-		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
+		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, taken: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
 		paid: map[string]paid{}, spent: map[string]float64{}, made: time.Now(),
 	}

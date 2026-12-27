@@ -375,11 +375,14 @@ func TestReportBeforeStep(t *testing.T) {
 		if r := report(t, p, month()); r.Now.Jobs == 0 || r.Since.IsZero() {
 			t.Errorf("after step %d: %+v", n, r.Now)
 		}
-		if past, err := p.Day(t.Context(), time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)); err != nil || len(past.Jobs) != 1 || past.Jobs[0].Trigger != (status.Trigger{}) {
+		if past, err := p.Day(t.Context(), time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)); err != nil || len(past.Jobs) != 1 || (past.Jobs[0].Trigger == status.Trigger{}) != (n < 4) {
 			t.Errorf("the day after step %d: %+v, %v", n, past.Jobs, err)
 		}
 		if _, _, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour)); err != nil {
 			t.Errorf("elsewhere after step %d: %v", n, err)
+		}
+		if vms, since, err := p.Machines(t.Context(), now.Add(-7*24*time.Hour), now); err != nil || len(vms) != 1 || vms[0].Created != 1 || since.IsZero() != (n < 5) {
+			t.Errorf("VMs after step %d: %+v, %v, %v", n, vms, since, err)
 		}
 	}
 }

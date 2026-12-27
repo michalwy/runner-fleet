@@ -17,6 +17,8 @@ type Store interface {
 	Migrate(ctx context.Context) error
 	// Save adds jobs that ended and VMs. What is there already is completed: something that is not known does not replace what was known.
 	Save(ctx context.Context, jobs []status.Job, vms []VM) error
+	// SaveGone adds when the cloud took back VMs that are saved, and the VMs that it had no capacity for.
+	SaveGone(ctx context.Context, taken map[string]time.Time, refused []status.Refused) error
 	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
 	// Public corrects the jobs of a repository that an earlier version has saved without a look whether they were free.
 	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error
@@ -27,6 +29,8 @@ type Store interface {
 	// Forget removes what ended before a time.
 	Forget(ctx context.Context, before time.Time) error
 	Report(ctx context.Context, q Query) (*Report, error)
+	// Machines returns what became of the VMs of each kind in some time, and since when it is known which were taken or refused; zero: not yet.
+	Machines(ctx context.Context, from, to time.Time) ([]VMs, time.Time, error)
 	// Day returns what the page about now shows of the 24 hours before.
 	Day(ctx context.Context, now time.Time) (status.Past, error)
 }
