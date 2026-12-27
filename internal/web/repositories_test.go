@@ -122,8 +122,8 @@ func TestCostsElsewhere(t *testing.T) {
 	sum += f.Elsewhere.Current[1].Cost
 	page := table(f)
 	for _, want := range []string{
-		`<td>Fleet</td>`, `Ubicloud <small title="Their label has no price in the configuration, so they are not in the cost">1 job without a price</small></td><td></td><td class="n now-n">$1.54</td>`,
-		`GitHub</td><td></td><td class="n now-n">$0.058</td>`, `Quiet</td><td></td><td class="n now-n">–</td>`, `13 jobs without a price</small></td><td></td><td class="n now-n">–</td>`,
+		`<td>Fleet</td>`, `Ubicloud <small title="Their label has no price in the configuration, so they are not in the cost">1 job without a price</small></td><td class="n now-n">$1.54</td>`,
+		`GitHub</td><td class="n now-n">$0.058</td>`, `Quiet</td><td class="n now-n">–</td>`, `13 jobs without a price</small></td><td class="n now-n">–</td>`,
 		fmt.Sprintf(`<td>All</td><td></td><td class="n">$%.2f</td>`, fleet.Costs.Sum().USD+sum), "without free minutes and discounts.",
 	} {
 		if !strings.Contains(page, want) {
@@ -137,7 +137,7 @@ func TestCostsElsewhere(t *testing.T) {
 		t.Log(page)
 	}
 	f.Elsewhere.Ended[1].Cost, f.Elsewhere.Ended[1].Free = 0, true
-	if page := table(f); !strings.Contains(page, `GitHub</td><td></td><td class="n now-n" title="1 free: standard runners of GitHub in public repositories">$0.054</td>`) {
+	if page := table(f); !strings.Contains(page, `GitHub</td><td class="n now-n" title="1 free: standard runners of GitHub in public repositories">$0.054</td>`) {
 		t.Errorf("a job that was free: %s", page)
 	}
 	if _, page := get(t, newServer(func() status.Fleet { return f }), "/"); strings.Count(page, `<td class="n" title="Free: a standard runner of GitHub in a public repository">–</td>`) != 1 {

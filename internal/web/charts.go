@@ -29,7 +29,27 @@ type chart struct {
 	Limit   *mark
 	Lines   []line
 	Columns []box
-	Spots   []box // where the pointer shows the numbers
+	Spots   []box   // where the pointer shows the numbers
+	more    float64 // pixels that it is higher than usual
+}
+
+// Height is of the whole picture, and Low is where the text below zero stands.
+func (c chart) Height() float64 { return bottom + 20 + c.more }
+func (c chart) Low() float64    { return c.Height() - 2 }
+
+// higher stretches a chart without lines by so many pixels.
+func (c chart) higher(more float64) chart {
+	at := func(y float64) float64 { return math.Round((top+(y-top)*(bottom-top+more)/(bottom-top))*10) / 10 }
+	for i := range c.Ticks {
+		c.Ticks[i].Y = at(c.Ticks[i].Y)
+	}
+	for _, all := range [][]box{c.Columns, c.Spots} {
+		for i, b := range all {
+			all[i].Y, all[i].Height = at(b.Y), at(b.Y+b.Height)-at(b.Y)
+		}
+	}
+	c.more = more
+	return c
 }
 
 type mark struct {

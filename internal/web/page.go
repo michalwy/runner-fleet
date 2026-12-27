@@ -390,7 +390,20 @@ func (o overview) AllCosts() float64 {
 	return usd
 }
 
-func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
+// EndedChart is as high as the table of the costs beside it, within limits.
+func (o overview) EndedChart() chart {
+	rows := 0
+	if o.Priced() || o.OutsidePriced() {
+		if rows = len(o.CloudCosts()); rows > 1 {
+			rows++ // their sum
+		}
+		if o.OutsidePriced() {
+			rows += len(o.PlaceCosts()) + 1
+		}
+	}
+	const row = 34
+	return endedChart(o.Fleet).higher(float64(min(max(0, (rows+1)*row-152), 170)))
+}
 
 // Outer are the jobs outside the fleet, or nil if nobody looks or wants to see them.
 func (o overview) Outer() *status.Elsewhere {

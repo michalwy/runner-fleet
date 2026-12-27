@@ -36,7 +36,7 @@ func (o overview) CostColumns() []column {
 		{Name: "name", Title: where}, {Name: "hours", Title: "VM hours"}, {Name: "cost", Title: "Cost"},
 		{Name: "jobs", Title: "Jobs", Help: "The slots that had a job"},
 		{Name: "empty", Title: "Empty slots", Help: "Of VMs that had a job in another slot"},
-		{Name: "idle", Title: "VMs without a job", Help: "While they started, waited for a job or were deleted"},
+		{Name: "idle", Title: "Idle VMs", Help: "VMs without a job: while they started, waited for a job or were deleted"},
 		{Name: "unused", Title: "Unused", Help: "Empty slots and VMs without a job"},
 	}
 	for i := range all {
