@@ -248,6 +248,9 @@ func TestFullPage(t *testing.T) {
 			t.Errorf("%d VMs are %s, want %d", got, mood, n)
 		}
 	}
+	if strings.Contains(page, `<h3 class="of">`) {
+		t.Error("the only profile needs no heading above its VMs")
+	}
 	if n := strings.Count(page, `<i class="full"></i>`); n != 22 || strings.Count(page, "<i></i>") != 8*4-22 || !strings.Contains(page, `title="3 of 4 slots in use"`) {
 		t.Errorf("%d slots are full, want 22 of 32", n)
 	}

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"html/template"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -605,6 +606,57 @@ func (o overview) Oldest() []vm {
 	}
 	slices.SortStableFunc(all, func(a, b vm) int { return a.Created.Compare(b.Created) })
 	return all
+}
+
+// profileVMs is the VMs of a profile.
+type profileVMs struct {
+	Profile string // empty if there is only one, so it needs no name
+	VMs     []vm
+}
+
+// ByProfile returns the VMs of each profile that has some, in the order of the configuration. One that is not in there any more comes last.
+func (o overview) ByProfile() []profileVMs {
+	of := map[string][]vm{}
+	for _, v := range o.Oldest() {
+		of[v.Profile] = append(of[v.Profile], v)
+	}
+	var names []string
+	for _, p := range o.Profiles {
+		names = append(names, p.Name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(of)) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 1 {
+		return []profileVMs{{VMs: of[names[0]]}}
+	}
+	var all []profileVMs
+	for _, name := range names {
+		if len(of[name]) > 0 {
+			all = append(all, profileVMs{name, of[name]})
+		}
+	}
+	return all
+}
+
+// Busy is how many jobs run on them.
+func (p profileVMs) Busy() (n int) {
+	for _, v := range p.VMs {
+		n += v.Busy()
+	}
+	return n
+}
+
+// Free is how many slots can take a job now, also those where a runner waits for one.
+func (p profileVMs) Free() (n int) {
+	for _, v := range p.VMs {
+		if v.State == status.Ready && v.Drained == "" {
+			n += max(0, v.Slots-v.Busy())
+		}
+	}
+	return n
 }
 
 // Mood is the state of the VM together with whether it has a job.

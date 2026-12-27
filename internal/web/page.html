@@ -62,11 +62,13 @@
   <h2>VMs</h2>
   <div class="scroll" id="vms" tabindex="0" role="region" aria-label="VMs">
   {{if .VMs}}
+  {{range .ByProfile}}
+  {{if .Profile}}<h3 class="of">{{.Profile}} <span>{{len .VMs}} {{if eq (len .VMs) 1}}VM{{else}}VMs{{end}}, {{.Busy}} {{if eq .Busy 1}}job{{else}}jobs{{end}}, <span title="Without those of VMs that start, finish or are broken">{{.Free}} free {{if eq .Free 1}}slot{{else}}slots{{end}}</span></span></h3>{{end}}
   <div class="vms">
-    {{range $v := .Oldest}}
+    {{range $v := .VMs}}
     <article>
       <h3>{{.Name}} {{template "mood" .}}</h3>
-      <p class="quiet">{{template "cloud" .Cloud}} {{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{if gt (len $.Profiles) 1}}{{.Profile}}, {{end}}{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
+      <p class="quiet">{{template "cloud" .Cloud}} {{.Type}}{{if .Spot}} Spot{{end}}, {{.Zone}}<br>{{with .Variant}}{{.}}, {{end}}{{$.Ago .Created}} old</p>
       {{if .Cost}}<p title="Estimated, since the VM was created: {{template "estimate"}}">{{money .Cost}} so far<span class="quiet">{{.Wasted}}</span></p>{{end}}
       {{with .Why}}<p class="quiet" title="{{$v.Choice}}">{{.}}</p>{{end}}
       <ul>
@@ -88,6 +90,7 @@
     </article>
     {{end}}
   </div>
+  {{end}}
   {{else if .Starting}}<p class="quiet"><i class="works"></i> Not known yet: this controller has just started.</p>
   {{else}}<p class="quiet">None. The next job creates one.</p>{{end}}
   </div>

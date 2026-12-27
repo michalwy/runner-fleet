@@ -26,6 +26,9 @@ Without `status` nothing listens. The log says the same as the page, one JSON li
 
 The small icon at VMs, kinds of VMs and jobs says in which cloud they are. A cloud without an icon shows its name.
 
+With several profiles, the VMs are listed for each of them, in the order of the configuration, with the number of VMs, jobs and free slots. A slot is free if it can take a job now, so those of VMs that
+start, finish or are broken do not count.
+
 The top right of each VM says with an icon and a word what it does, with a square for each slot, which is full while a job is in it:
 
 | | |
