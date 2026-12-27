@@ -42,8 +42,8 @@ func TestCharts(t *testing.T) {
 		if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at them
 			_ = os.WriteFile(dir+"/charts-"+name+".html", []byte(page), 0o600)
 		}
-		if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "NaN") || strings.Contains(page, "Inf") {
-			t.Errorf("%s: %d charts, want 5 with numbers", name, n)
+		if n := strings.Count(page, "<figure>"); n != 6 || strings.Contains(page, "NaN") || strings.Contains(page, "Inf") {
+			t.Errorf("%s: %d charts, want 6 with numbers", name, n)
 		}
 		for _, want := range []string{"max_vms 8", "max_vm_hours_per_day 40", "11:50 to 12:00 UTC"} {
 			if !strings.Contains(page, want) && name != "start" && name != "nothing" {
@@ -85,7 +85,7 @@ func TestPeriods(t *testing.T) {
 				t.Errorf("%q: the page lacks %q", query, text)
 			}
 		}
-		if n := strings.Count(page, "<figure>"); n != 5 || strings.Contains(page, "NaN") {
+		if n := strings.Count(page, "<figure>"); n != 6 || strings.Contains(page, "NaN") {
 			t.Errorf("%q: %d charts", query, n)
 		}
 	}

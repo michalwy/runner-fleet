@@ -202,6 +202,8 @@ nav a:hover { color: var(--ink); }
 nav a[aria-current] { background: var(--action); color: #ffffff; }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 32px; margin-bottom: 12px; }
 .charts:has(> :nth-child(5)) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+@media (min-width: 720px) { .charts:has(> :nth-child(6)) { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1080px) { .charts:has(> :nth-child(6)) { grid-template-columns: repeat(3, 1fr); } }
 figure { margin: 0; min-width: 0; }
 figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
 figcaption h3 { margin: 0; }

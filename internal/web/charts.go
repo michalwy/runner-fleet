@@ -199,12 +199,13 @@ func charts(f status.Fleet, p period) []chart {
 	d := drawing{rows(f, p), f.Now, p}
 	vms := series{"VMs", "first", func(r row) float64 { return float64(r.VMs) }}
 	running := series{"Running", "first", func(r row) float64 { return float64(r.Running) }}
-	waiting := series{"Waiting", "second", func(r row) float64 { return float64(r.Waiting) }}
+	waiting := series{"Waiting", "first", func(r row) float64 { return float64(r.Waiting) }}
 	hours := series{"VM hours", "first", func(r row) float64 { return r.VMHours }}
-	all := []chart{
-		d.lines("VMs", number, limit{"max_vms", float64(f.MaxVMs)}, vms),
-		d.lines("Jobs", number, limit{}, running, waiting),
+	all := []chart{ // first what is wanted, then what there is for it
+		d.lines("Queue depth: jobs that wait", number, limit{}, waiting),
 		d.waits("Longest wait for a runner"),
+		d.lines("Jobs that run", number, limit{}, running),
+		d.lines("VMs", number, limit{"max_vms", float64(f.MaxVMs)}, vms),
 		d.lines("VM hours, rolling 24 hours", number, limit{"max_vm_hours_per_day", f.MaxVMHours}, hours),
 	}
 	if priced(f) {

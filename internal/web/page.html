@@ -24,7 +24,7 @@
   when the controller answers. <a href="">Try now</a></p>
 {{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.{{if .Priced}} The costs are those that the VMs would have.{{end}}</p>{{end}}
 <section class="figures">
-  <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
+  <div class="one" title="Jobs of the fleet that wait for a runner. Those outside the fleet are not in it"><h2>Queue depth</h2><p>{{.Waiting}} <small>{{with .LongestSince}}{{if and $.Waiting (not .IsZero)}}oldest {{live . $.Now}}{{end}}{{end}}</small></p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
@@ -142,6 +142,7 @@
   <p class="quiet">Each point is the highest value within {{plain .Period.Step.String}}{{if .Priced}}, for the cost the average{{end}}, and times are in UTC.
     Of the time before the last start of the controller {{if .Prometheus}}the waits come from GitHub and the rest from Prometheus{{else}}only the waits are known, from GitHub{{end}}.
     {{if not .Begins.IsZero}}It goes back to {{day .Begins}}.{{end}}
+    Jobs outside the fleet are in none of them.
     <a href="history{{.Period.Query}}">All numbers</a></p>
 </section>
 

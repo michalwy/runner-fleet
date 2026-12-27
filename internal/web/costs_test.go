@@ -103,7 +103,7 @@ func TestCostsOnPage(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "NaN") || strings.Contains(page, "ZgotmplZ") || strings.Contains(page, "Incomplete") || strings.Count(page, "<figure>") != 6 {
+	if strings.Contains(page, "NaN") || strings.Contains(page, "ZgotmplZ") || strings.Contains(page, "Incomplete") || strings.Count(page, "<figure>") != 7 {
 		t.Error("a wrong number, a gap or a missing chart")
 	}
 	if !strings.Contains(history, "Unused part of it") || strings.Contains(history, "NaN") {

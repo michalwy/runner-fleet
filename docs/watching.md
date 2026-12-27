@@ -83,7 +83,8 @@ those that the database lacks.
 
 ## The last 24 hours
 
-The charts show the VMs, the running and waiting jobs, the longest wait for a runner, the VM hours, and the two limits. A point covers
+The charts show the queue depth, the longest wait for a runner, the jobs that run, the VMs, the VM hours, and the two limits. The **queue depth** is how many jobs of the fleet wait for a runner, those
+that GitHub keeps back included and those [outside the fleet](elsewhere.md) not. At the top of the page it is there too, with the time that the oldest one waits already. A point covers
 10 minutes and is the highest value in them. The switch above the charts shows the last 6 hours or the last hour instead, with a point for
 every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so it stays when the page is new and can be a bookmark. The VM hours
 are always the sum of the 24 hours before each point, because that is what the daily limit counts.

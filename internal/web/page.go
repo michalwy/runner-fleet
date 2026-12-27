@@ -182,6 +182,16 @@ type overview struct {
 
 func (o overview) Waiting() int { n, _ := o.Jobs(); return n }
 
+// LongestSince is since when the job of the fleet waits that waits longest, or zero if none waits or GitHub has not named one yet.
+func (o overview) LongestSince() (since time.Time) {
+	for _, j := range o.Current {
+		if j.Started.IsZero() && !j.Starting && !j.Queued.IsZero() && (since.IsZero() || j.Queued.Before(since)) {
+			since = j.Queued
+		}
+	}
+	return since
+}
+
 func (o overview) Running() int { _, n := o.Jobs(); return n }
 
 func (o overview) Charts() []chart { return charts(o.Fleet, o.Period) }
