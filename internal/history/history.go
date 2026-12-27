@@ -33,6 +33,8 @@ type Store interface {
 	Machines(ctx context.Context, from, to time.Time) ([]VMs, time.Time, error)
 	// Spent returns the sum of what Machines does, and when the first VM was created that is still known; zero: none.
 	Spent(ctx context.Context, from, to time.Time) (VMs, time.Time, error)
+	// Hourly returns what the VMs cost in each hour in UTC, without those hours that cost nothing.
+	Hourly(ctx context.Context, from, to time.Time) ([]Hour, error)
 	// Day returns what the page about now shows of the 24 hours before.
 	Day(ctx context.Context, now time.Time) (status.Past, error)
 }

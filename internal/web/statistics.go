@@ -21,6 +21,7 @@ type Past interface {
 	Report(ctx context.Context, q history.Query) (*history.Report, error)
 	Machines(ctx context.Context, from, to time.Time) ([]history.VMs, time.Time, error)
 	Spent(ctx context.Context, from, to time.Time) (history.VMs, time.Time, error)
+	Hourly(ctx context.Context, from, to time.Time) ([]history.Hour, error)
 }
 
 // reportTime is how long somebody waits for the database.

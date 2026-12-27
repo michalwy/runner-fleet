@@ -181,6 +181,10 @@ at its last known price, with `extra_price`. Traffic, storage, snapshots, taxes 
 "This month" in the statistics. "Cost" at the top there is less, because it is only the part for jobs, or more, because it has jobs outside the fleet too. If the first VM in the database is from this month, the
 page says since when. The number is at most a minute old. While the database does not answer, the last one stays with a sign.
 
+**The forecasts** below the two costs are for the end of today and of this month, in UTC. "Today" is the calendar day, unlike the 24 hours above it. Each is what was spent so far, and for each hour that is
+left what such an hour usually cost in the last 28 days: the same hour of the day, working days and weekends apart. With less than a week of history it does not tell them apart and is called rough, with less than
+a day it takes the average of all hours, and with less than 12 hours there is none. The forecasts are for the VMs of the fleet only, and no decision depends on them.
+
 The card of a VM shows what it has cost since it was created, and the unused part. `Job estimate` below it is another number: [why this kind was chosen](cost.md#seeing-it). After a
 restart the unused part is missing until GitHub has said which jobs ended before.
 
