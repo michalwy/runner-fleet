@@ -110,10 +110,12 @@ jobs:
           dpkg-query --show --showformat '${Package}\n' | grep -E '^(docker|containerd|moby)' | xargs sudo apt-get purge --yes
           sudo apt-get purge --yes jq rsync
           sudo rm -rf /etc/docker /var/lib/docker /var/lib/containerd
-      - run: |
+      - shell: bash # with pipefail
+        run: |
           sudo mkdir -p /var/tmp/runner-fleet
           sudo tar --extract --file "$RUNNER_TEMP/bundle/tools.tar" --no-same-owner --directory /var/tmp/runner-fleet
-          sudo /var/tmp/runner-fleet/install.sh "file://$RUNNER_TEMP/bundle/job-image.tar.zst"
+          sudo /var/tmp/runner-fleet/install.sh "file://$RUNNER_TEMP/bundle/job-image.tar.zst" | tee /tmp/install.log
+          if grep "bundle is not enough" /tmp/install.log; then exit 1; fi
           systemctl is-active runner-fleet-agent
       - run: sudo images/vm/test.sh
 

@@ -24,29 +24,38 @@ ip6tables -w -P INPUT DROP
 systemctl mask --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service 2> /dev/null
 
 export DEBIAN_FRONTEND=noninteractive
-install=()
+newer=()
 for package in debs/*.deb; do
-  name=$(dpkg-deb --field "$package" Package)
-  [ "$(dpkg-query --show --showformat '${db:Status-Status}' "$name" 2> /dev/null)" = installed ] || install+=("$package")
+  # shellcheck disable=SC2016 # dpkg fills these in
+  read -r name version < <(dpkg-deb --show --showformat '${Package} ${Version}\n' "$package")
+  present=$(dpkg-query --show --showformat '${Version}' "$name" 2> /dev/null) || present=
+  # Not only what is missing: some packages want another one in exactly their own version.
+  if [ -z "$present" ] || dpkg --compare-versions "$present" lt "$version"; then newer+=("$package"); fi
 done
-since "${#install[@]} packages to install"
+since "${#newer[@]} packages to install"
 # Without fsync, because a VM that breaks down is not used again. If something is missing after all, Ubuntu's servers have it.
-dpkg --force-unsafe-io --install "${install[@]}" ||
-  { apt-get update && apt-get install --yes --fix-broken --no-install-recommends --option DPkg::Lock::Timeout=120; }
+from_ubuntu() {
+  echo 'the bundle is not enough, the rest comes from the servers of Ubuntu'
+  apt-get update
+  apt-get install --yes --no-install-recommends --option DPkg::Lock::Timeout=120 "$@"
+}
+[ ${#newer[@]} -eq 0 ] || dpkg --force-unsafe-io --install "${newer[@]}" || from_ubuntu --fix-broken
+# After the others, because it wants them to be ready before it is even unpacked.
+dpkg --force-unsafe-io --install sysbox-ce.deb || from_ubuntu ./sysbox-ce.deb
 since 'packages installed'
 
 install -m 0755 runner-fleet-agent /usr/local/bin/
 install -m 0644 runner-fleet-agent.service /etc/systemd/system/
 # A part of Sysbox sometimes hangs when it starts, and starts at once at the next try.
 for _ in 1 2 3; do timeout 20 systemctl start sysbox docker && break; done
-systemctl is-active sysbox docker || { journalctl --no-pager --lines 50 --unit 'sysbox*' --unit docker; exit 1; }
+{ systemctl is-active sysbox && systemctl is-active docker; } || { journalctl --no-pager --lines 50 --unit 'sysbox*' --unit docker; exit 1; }
 since 'Docker and Sysbox run'
 
 wait "$download"
 since 'job image downloaded'
 docker load --input job-image.tar.zst
 since 'job image loaded'
-rm -rf job-image.tar.zst debs
+rm -rf job-image.tar.zst sysbox-ce.deb debs
 
 systemctl daemon-reload
 systemctl enable --now runner-fleet-agent

@@ -31,9 +31,9 @@ docker run --rm --volume "$work/debs:/debs" --env "docker=$docker_version" --env
   rm -rf /debs/partial /debs/lock
   chown -R "$owner" /debs
 '
-curl -sSfL -o "$work/debs/sysbox-ce.deb" \
+curl -sSfL -o "$work/sysbox-ce.deb" \
   "https://github.com/nestybox/sysbox/releases/download/v$sysbox_version/sysbox-ce_$sysbox_version.linux_amd64.deb"
-echo "$sysbox_sha256  $work/debs/sysbox-ce.deb" | sha256sum --check
+echo "$sysbox_sha256  $work/sysbox-ce.deb" | sha256sum --check
 
 docker run --rm --volume "$PWD:/src:ro" --volume "$work:/out" --workdir /src --env CGO_ENABLED=0 "$golang" \
   go build -buildvcs=false -trimpath -o /out/runner-fleet-agent ./cmd/runner-fleet-agent
