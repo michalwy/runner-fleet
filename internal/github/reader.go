@@ -14,7 +14,8 @@ import (
 type Reader struct {
 	r     *Repository
 	known map[string]known
-	spent int
+	spent int // of the calls, those that GitHub counted
+	same  int // and the others
 	left  int
 	reset time.Time
 }
@@ -31,11 +32,11 @@ const forgetAfter = 20 * time.Minute
 // Reader returns one that knows nothing yet.
 func (r *Repository) Reader() *Reader { return &Reader{r: r, known: map[string]known{}} }
 
-// Spent returns how many calls GitHub has counted since this was asked last.
-func (r *Reader) Spent() int {
-	n := r.spent
-	r.spent = 0
-	return n
+// Spent returns how many calls there were since this was asked last: those that GitHub counts, and those whose answer was still the same.
+func (r *Reader) Spent() (counted, same int) {
+	counted, same = r.spent, r.same
+	r.spent, r.same = 0, 0
+	return counted, same
 }
 
 // Left returns how many calls GitHub allows until a time. The fleet needs some of them. The time is zero while nothing is known.
@@ -60,7 +61,9 @@ func ask[T any](ctx context.Context, r *Reader, path string) (*T, error) {
 			r.left, r.reset = n, time.Unix(at, 0)
 		}
 	}
-	if !same {
+	if same {
+		r.same++
+	} else {
 		r.spent++
 	}
 	if err != nil {

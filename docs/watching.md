@@ -181,6 +181,8 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_github_answered_timestamp_seconds` | `repository`, `profile` | When GitHub last answered. It does so at least every minute |
 | `runner_fleet_cloud_answered_timestamp_seconds` | `cloud`, only with two clouds | When the cloud last listed the VMs, 0 if it has not since the start. It is asked every 30 seconds, and every 10 while a VM is being deleted |
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
+| `runner_fleet_elsewhere_calls_total` | `repository`, `answer` | Only with [`elsewhere`](elsewhere.md#how-many-calls-it-takes): calls to GitHub about the jobs outside the fleet. The answer has `changed`, or is the `same` as before |
+| `runner_fleet_github_calls_left` | `repository` | Only with `elsewhere`: how many calls GitHub still allowed in this hour at the last of them. The fleet's own calls are in it too. Repositories with the same installation of the GitHub App share the number, so do not add them up. Missing if it is not known |
 
 With a [database](statistics.md) there are some more, about the last 28 days. The controller calculates them every hour, so nobody who reads the metrics waits for the database.
 
@@ -193,6 +195,9 @@ With a [database](statistics.md) there are some more, about the last 28 days. Th
 | `runner_fleet_machine_job_time_runs` | `cloud`, `type` | How many runs that rests on |
 | `runner_fleet_machine_slots_used_ratio` | `cloud`, `type` | The part of the slots that had a job while jobs ran, from 0 to 1 |
 | `runner_fleet_speed_measured_timestamp_seconds` | | When all of these were calculated. While the database does not answer they stay as they were |
+
+Prometheus has a label `job` of its own, the name of the scrape job. So the one of `runner_fleet_recent_job_run_seconds` and `runner_fleet_recent_job_runs` is called `exported_job` there,
+unless the scrape configuration has `honor_labels: true`.
 
 `job_time` is meant for a VM with a job in each slot. On a VM that is half empty jobs are faster, so compare two machines only if their `runner_fleet_machine_slots_used_ratio` is similar. This
 finds machines that are slower than the configuration says, where at least 50 runs show it:

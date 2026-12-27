@@ -743,6 +743,7 @@ packages, and whether there is a metadata service at a public address.
     costs, limits or metrics of the fleet, and they have a table of their own.
   - **The fleet's calls come first:** it asks once a minute, with the mark (ETag) of the last answer, because GitHub does not count an answer that is still the same. It has a limit of
     calls, and stops while GitHub allows fewer than 2000 more in the hour.
+  - **How many calls it takes** is in the metrics, with those that GitHub still allows. The jobs themselves are not.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
   - **Places and prices are in the configuration.** The code knows only GitHub's own runners.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),

@@ -175,8 +175,12 @@ func TestCalls(t *testing.T) {
 		if s := b.Status(); s.Unread != 0 || len(s.Ended) != 300 {
 			t.Errorf("%d unread, %d ended", s.Unread, len(s.Ended))
 		}
+		first := b.Status().Calls[0]
 		if n := b.asks(time.Hour); n > 0 {
 			t.Errorf("%d calls in an hour without news", n)
+		}
+		if c := b.Status().Calls[0]; c.Repository != "example/app" || c.Changed != first.Changed || c.Same < first.Same+60 || !c.Until.IsZero() {
+			t.Errorf("an hour without news: %+v, before %+v", c, first)
 		}
 		b.GitHub.Take(live, hosted, hosted)
 		if n := b.asks(2 * time.Minute); n != 2 {
@@ -224,8 +228,20 @@ func TestFleetFirst(t *testing.T) {
 		b.GitHub.Left = 4000
 		b.GitHub.Unlock()
 		time.Sleep(time.Hour)
-		if s := b.Status(); s.Problem != "" || len(s.Current) != 1 {
+		s := b.Status()
+		if s.Problem != "" || len(s.Current) != 1 {
 			t.Errorf("later: %+v", s)
+		}
+		b.GitHub.Lock()
+		asked := b.GitHub.Asks
+		leads = false
+		b.GitHub.Unlock()
+		if c := s.Calls[0]; c.Left != 4000 || c.Changed != asked {
+			t.Errorf("%+v after %d calls", c, asked)
+		}
+		time.Sleep(time.Hour)
+		if c := b.Status().Calls[0]; !c.Until.IsZero() || c.Changed != asked {
+			t.Errorf("in the next hour: %+v", c)
 		}
 	})
 }
