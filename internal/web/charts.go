@@ -70,10 +70,10 @@ var periods = []period{
 	{"1h", "hour", time.Hour, time.Minute, 10 * time.Minute, false},
 }
 
-// periodOf returns what the address asks for with ?last=6h. So the choice stays when the page is loaded again.
+// periodOf returns what the address asks for with ?last=6h and ?jobs=fleet. So the choice stays when the page is loaded again.
 func periodOf(r *http.Request) period {
 	name := r.FormValue("last")
-	return periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))].Of(r.FormValue("jobs") == "all")
+	return periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))].Of(r.FormValue("jobs") != "fleet")
 }
 
 // Of is the same period with or without the jobs outside the fleet.
@@ -85,8 +85,8 @@ func (p period) Query() string {
 	if p.Name != periods[0].Name {
 		q.Set("last", p.Name)
 	}
-	if p.Everywhere {
-		q.Set("jobs", "all")
+	if !p.Everywhere {
+		q.Set("jobs", "fleet")
 	}
 	if len(q) == 0 {
 		return ""

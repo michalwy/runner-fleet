@@ -149,7 +149,7 @@ func elsewhere(f status.Fleet) status.Fleet {
 func TestElsewhere(t *testing.T) {
 	f, log := full()
 	h := web.New(func() status.Fleet { return f }, log, "test")
-	_, without := get(t, h, "/?jobs=all")
+	_, without := get(t, h, "/")
 	if strings.Contains(without, "lsewhere") || strings.Contains(without, "Which jobs") {
 		t.Error("the page mentions jobs elsewhere although nobody looks")
 	}
@@ -175,16 +175,16 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 `; calls != want {
 		t.Errorf("the metrics of the calls are\n%s", calls)
 	}
-	_, fleet := get(t, h, "/")
-	_, all := get(t, h, "/?last=6h&jobs=all")
+	_, fleet := get(t, h, "/?last=6h&jobs=fleet")
+	_, all := get(t, h, "/")
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/elsewhere.html", []byte(all), 0o600)
 	}
-	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?jobs=all">All</a>`) {
-		t.Error("at first the list has only the jobs of the fleet, and a switch")
+	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?last=6h">All</a>`) || !strings.Contains(fleet, `href="?last=24h&amp;jobs=fleet"`) || !strings.Contains(fleet, `<a href="jobs?jobs=fleet&amp;last=6h">`) {
+		t.Error("the choice of the fleet has only its jobs, and stays in the links")
 	}
 	for _, want := range []string{
-		"storybook", `<a href="?last=6h">Fleet</a>`, `href="?last=24h&amp;jobs=all"`, `<a href="jobs?jobs=all&amp;last=6h">`, "Elsewhere, 24 hours", `<td class="n now-n">1</td><td class="n">20</td>`, `role="img" aria-label="Ubicloud"`,
+		"storybook", `<a href="./" aria-current="true">All</a><a href="?jobs=fleet">Fleet</a>`, `<a href="?last=6h">6h</a>`, `<a href="jobs">All jobs</a>`, "Elsewhere, 24 hours", `<td class="n now-n">1</td><td class="n">20</td>`, `role="img" aria-label="Ubicloud"`,
 		"Not in the list: 2 that wait and whose names GitHub has not said yet.",
 	} {
 		if !strings.Contains(all, want) {
@@ -197,11 +197,13 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 	if figures(all) != figures(without) {
 		t.Error("jobs elsewhere are in the figures of the fleet")
 	}
-	if _, page := get(t, h, "/jobs?jobs=all"); strings.Count(page, "storybook</a>") != 40 {
-		t.Error("the page of all jobs lacks those elsewhere")
+	for path, n := range map[string]int{"/jobs": 40, "/jobs?jobs=all": 40, "/jobs?jobs=fleet": 0} { // the second one is an address of version 0.0.179
+		if _, page := get(t, h, path); strings.Count(page, "storybook</a>") != n {
+			t.Errorf("%s has not %d jobs elsewhere", path, n)
+		}
 	}
 	f.Elsewhere.Problem, f.Elsewhere.Unread = "GitHub refused to answer", 3
-	if _, page := get(t, h, "/?jobs=all"); !strings.Contains(page, "of 3 workflow runs that are still to be read, news from outside the fleet, because GitHub refused to answer.") {
+	if _, page := get(t, h, "/"); !strings.Contains(page, "of 3 workflow runs that are still to be read, news from outside the fleet, because GitHub refused to answer.") {
 		t.Error("the page does not say what is missing")
 	}
 }
