@@ -55,7 +55,7 @@ Jobs that wait or run are at the top of their list, with the time that they have
 
 GitHub's messages do not name every job, so the controller asks for the names: at most every few seconds, and only while something waits or a
 name is missing. A job is never in the list twice: if a runner has one and GitHub has not said which, the job that has waited longest is shown as "starting" until
-the name comes, usually after a few seconds. New jobs can be in the numbers some seconds before they are in the list. The question costs one call for each workflow run that
+the name comes, usually after a few seconds. At first GitHub says only how many jobs wait, so a new one can be in the list as "name follows" for some seconds. It counts from the moment when the controller heard of it. A VM may start already, because for that the number is enough. The question costs one call for each workflow run that
 goes on, and all repositories together take at most 1800 of the 5000 calls that GitHub allows in an hour.
 
 If the fleet is full or at a limit, GitHub keeps the other jobs back and does not count them. The page finds them within a minute and counts them

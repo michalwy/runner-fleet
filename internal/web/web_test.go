@@ -214,9 +214,10 @@ func TestJobWithoutAName(t *testing.T) {
 	f.Current = []status.Current{
 		{Name: "lint", Repository: "example/app", Queued: now.Add(-20 * time.Second)}, {Name: "test", Repository: "example/app", Queued: now.Add(-30 * time.Second), Starting: true},
 		{Repository: "example/app", Runner: "example-1-cd", Started: now.Add(-10 * time.Second)},
+		{Repository: "example/app", Queued: now.Add(-3 * time.Second)}, {Repository: "example/app"}, // GitHub has only counted them
 	}
 	_, page := get(t, server(func() status.Fleet { return f }), "/")
-	for text, want := range map[string]int{`</i> waiting</span>`: 1, `</i> starting</span>`: 1, `</i> running</span>`: 1, ">name follows</span>": 2, "a job</": 0, `<span class="state working"`: 1, `<span class="state idle"`: 1} {
+	for text, want := range map[string]int{`</i> waiting</span>`: 3, `</i> starting</span>`: 1, `</i> running</span>`: 1, ">name follows</span>": 4, `<td title="Not known yet">–</td>`: 1, "a job</": 0, `<span class="state working"`: 1, `<span class="state idle"`: 1} {
 		if n := strings.Count(page, text); n != want {
 			t.Errorf("%q is in the page %d times, want %d", text, n, want)
 		}

@@ -109,7 +109,7 @@ func TestJobWithoutAName(t *testing.T) {
 				f.world.GitHub.Queue(all[i], "fleet", 20*time.Minute)
 				time.Sleep(2 * time.Second)
 			}
-			nameless, sure := 0, 0
+			nameless, sure, early := 0, 0, 0
 			for range 400 {
 				time.Sleep(500 * time.Millisecond)
 				s := f.status()
@@ -126,6 +126,13 @@ func TestJobWithoutAName(t *testing.T) {
 				}
 				var got []string
 				for _, j := range s.Current {
+					if j.Name == "" && j.Started.IsZero() {
+						early++
+						if age := s.Now.Sub(j.Queued); age < 0 || age > 30*time.Second {
+							t.Fatalf("a job without a name waits for %s", age)
+						}
+						continue
+					}
 					got = append(got, j.Name)
 					if j.Starting {
 						marked++
@@ -138,9 +145,15 @@ func TestJobWithoutAName(t *testing.T) {
 				if jobs == 1 && silent.Load() && named == 1 {
 					sure++
 				}
-				if marked != busy-named || len(s.Current) > 0 && !slices.Equal(got, all) || len(names(s.Current, true)) != named {
+				if n := len(s.Current); n > 0 && n != jobs || !slices.Equal(got, slices.Compact(slices.Clone(got))) || slices.ContainsFunc(got, func(name string) bool { return !slices.Contains(all, name) }) {
+					t.Fatalf("a job is missing or in the list twice: %+v", s.Current)
+				}
+				if marked != busy-named || len(names(s.Current, true)) != named {
 					t.Fatalf("%d run, %d of them have a name, %d are marked: %+v", busy, named, marked, s.Current)
 				}
+			}
+			if jobs == 1 && early == 0 { // with more of them the first look comes later
+				t.Errorf("%d jobs: none was in the list before its name", jobs)
 			}
 			if (jobs == 1) != (nameless == 0) || (jobs == 1) != (sure > 0) {
 				t.Errorf("%d jobs: %d times without a name, %d times with the only one that it can be", jobs, nameless, sure)
