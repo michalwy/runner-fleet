@@ -15,6 +15,7 @@ import (
 type wanted struct {
 	State      string // a result, or what a job without one does, or history.Lost
 	Repository string
+	Profile    string
 	Where      string // a cloud of the fleet or a place outside it
 	For        string // anyPR, or the text of a purpose
 	Name       string // a part of it
@@ -24,12 +25,12 @@ type wanted struct {
 const anyPR = "PR"
 
 func wantedOf(r *http.Request) wanted {
-	return wanted{State: r.FormValue("state"), Repository: r.FormValue("repository"), Where: r.FormValue("where"), For: r.FormValue("for"), Name: strings.TrimSpace(r.FormValue("name"))}
+	return wanted{State: r.FormValue("state"), Repository: r.FormValue("repository"), Profile: r.FormValue("profile"), Where: r.FormValue("where"), For: r.FormValue("for"), Name: strings.TrimSpace(r.FormValue("name"))}
 }
 
 func (w wanted) values() url.Values {
 	q := url.Values{}
-	for name, value := range map[string]string{"state": w.State, "repository": w.Repository, "where": w.Where, "for": w.For, "name": w.Name} {
+	for name, value := range map[string]string{"state": w.State, "repository": w.Repository, "profile": w.Profile, "where": w.Where, "for": w.For, "name": w.Name} {
 		if value != "" {
 			q.Set(name, value)
 		}
@@ -38,7 +39,7 @@ func (w wanted) values() url.Values {
 }
 
 func (w wanted) fits(j status.Job) bool {
-	return (w.State == "" || w.State == state(j) || w.State == history.Lost && j.Lost) && (w.Repository == "" || w.Repository == j.Repository) &&
+	return (w.State == "" || w.State == state(j) || w.State == history.Lost && j.Lost) && (w.Repository == "" || w.Repository == j.Repository) && (w.Profile == "" || w.Profile == j.Profile) &&
 		(w.Where == "" || w.Where == spot(j)) && (w.For == "" || w.For == purposeOf(j.Trigger, j.URL).Text || w.For == anyPR && j.Trigger.ForPR()) && strings.Contains(strings.ToLower(j.Name), strings.ToLower(w.Name))
 }
 
@@ -115,12 +116,20 @@ func (p allJobs) Filters() []filter {
 		}
 		return name
 	}
-	return []filter{
+	all := []filter{
 		filter{Name: "state", Title: "State", Choices: choices(states, outcome)}.chosen(p.Wanted.State, ""),
 		filter{Name: "where", Title: "Where", Choices: choices(append(sorted(clouds), sorted(places)...), cloudName)}.chosen(p.Wanted.Where, ""),
 		filter{Name: "for", Title: "For", Choices: choices(append([]string{anyPR}, sorted(purposes)...), some)}.chosen(p.Wanted.For, ""),
 		filter{Name: "repository", Title: "Repository", Choices: choices(sorted(repositories), p.Short)}.chosen(p.Wanted.Repository, ""),
 	}
+	if len(p.Profiles) > 1 || p.Wanted.Profile != "" {
+		var profiles []string
+		for _, one := range p.Profiles {
+			profiles = append(profiles, one.Name)
+		}
+		all = append(all, filter{Name: "profile", Title: "Profile", Choices: choices(profiles, strings.Clone)}.chosen(p.Wanted.Profile, ""))
+	}
+	return all
 }
 
 // Scope is a link to the same page with or without the jobs outside the fleet. In the fleet there is none of a place outside it.

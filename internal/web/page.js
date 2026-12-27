@@ -80,6 +80,21 @@
   addEventListener("scroll", pin, { passive: true });
   addEventListener("resize", pin);
 
+  // The row below the pointer is marked, so it is easy to follow. A browser may notice only with the next movement that there is a new row.
+  let pointer = null;
+  function under() {
+    document.querySelector(".under")?.classList.remove("under");
+  }
+  addEventListener("pointermove", (event) => {
+    pointer = event.pointerType === "mouse" ? [event.clientX, event.clientY] : null;
+    under();
+  }, { passive: true });
+  addEventListener("scroll", under, { passive: true, capture: true });
+  document.documentElement.addEventListener("pointerleave", () => {
+    pointer = null;
+    under();
+  });
+
   async function load() {
     clearTimeout(timer);
     const mine = ++turn;
@@ -172,6 +187,9 @@
     }
     scrollTo(x, y);
     pin();
+    if (pointer) {
+      document.elementFromPoint(...pointer)?.closest("tbody tr")?.classList.add("under");
+    }
     if (area && document.getElementById(area)) {
       const same = document.getElementById(area);
       if (field) {

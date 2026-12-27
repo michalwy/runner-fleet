@@ -195,7 +195,7 @@ runner_fleet_github_fleet_calls_left{owner="example"} 4900
 		}
 	}
 	figures := func(page string) string {
-		return page[strings.Index(page, `<section class="figures" id="figures">`):strings.Index(page, `<div class="pair">`)]
+		return page[strings.Index(page, `<section class="figures" id="figures">`):strings.Index(page, `<div class="pair now">`)]
 	}
 	if figures(all) != figures(without) {
 		t.Error("jobs elsewhere are in the figures of the fleet")
