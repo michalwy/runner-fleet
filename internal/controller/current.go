@@ -59,8 +59,8 @@ func (c *Controller) waiting(q *queue) (waiting, nameless int) {
 // full tells whether GitHub may keep jobs back.
 func (q *queue) full() bool { return q.heard && !q.repo.public && q.wanted >= q.room }
 
-// watchJobs asks for the names of the jobs that wait or run, one repository after the other. It is for the status only, so nobody waits for
-// it, and it asks only while there is something that the messages did not say.
+// watchJobs asks for the names of the jobs that wait or run, one repository after the other. It is for the status, and tells a new controller
+// how long the jobs have waited already. Nobody waits for it, and it asks only while there is something that the messages did not say.
 func (c *Controller) watchJobs(ctx context.Context) {
 	for pause(ctx, currentTick) {
 		repo, source := c.curious()
@@ -116,6 +116,7 @@ func (c *Controller) learn(repo *repository, jobs []github.Live, asked time.Time
 		return
 	}
 	*now = current{jobs: jobs, asked: asked, next: time.Now().Add(currentEvery)}
+	c.tell()
 	for _, v := range c.vms {
 		for _, r := range v.runners {
 			if i := slices.IndexFunc(jobs, func(j github.Live) bool { return j.Runner == r.Name }); i >= 0 {
@@ -154,6 +155,19 @@ func (c *Controller) waitingJobs(q *queue) (jobs []github.Live) {
 		}
 	}
 	return jobs
+}
+
+// queuedSince returns since when the jobs of a queue wait, the oldest first. It is empty while the last answer is older than the last message,
+// because then it can name jobs that do not wait any more. The lock must be held.
+func (c *Controller) queuedSince(q *queue) (all []time.Time) {
+	if q.repo.current.changed {
+		return nil
+	}
+	for _, j := range c.waitingJobs(q) {
+		all = append(all, j.Queued)
+	}
+	slices.SortFunc(all, time.Time.Compare)
+	return all
 }
 
 // addCurrent adds the jobs that wait or run to a status. The lock must be held.

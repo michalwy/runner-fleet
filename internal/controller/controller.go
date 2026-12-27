@@ -777,7 +777,7 @@ func (c *Controller) state(now time.Time) policy.State {
 		maps.DeleteFunc(q.lost, func(_ string, since time.Time) bool { return now.Sub(since) > lostFor })
 		p := policy.Queue{
 			Repository: q.repo.Name, Profile: q.profile, Priority: q.repo.Priority, Wanted: q.wanted, Lost: len(q.lost), Served: q.served, Backlog: q.backlog,
-			Ordinary: now.Before(q.ordinary),
+			Ordinary: now.Before(q.ordinary), Queued: c.queuedSince(q),
 		}
 		switch {
 		case q.repo.public:
