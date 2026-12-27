@@ -73,6 +73,8 @@ type Elsewhere struct {
 	// Read says until when all workflow runs of a repository that ended were read.
 	Read  map[string]time.Time `json:"-"`
 	Calls []Calls              `json:"-"` // to GitHub, by repository
+	// Watched are the repositories that cannot use the fleet. Only looks at them has a meaning: nil if the configuration wants none.
+	Watched []string `json:"-"`
 }
 
 // Calls are the questions about the workflow runs of a repository since the start.

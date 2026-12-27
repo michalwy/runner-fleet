@@ -744,6 +744,9 @@ packages, and whether there is a metadata service at a public address.
   - **The fleet's calls come first:** it asks once a minute, with the mark (ETag) of the last answer, because GitHub does not count an answer that is still the same. It has a limit of
     calls, and stops while GitHub allows fewer than 2000 more in the hour.
   - **How many calls it takes** is in the metrics, with those that GitHub still allows. The jobs themselves are not.
+  - **Repositories that cannot use the fleet** can be looked at too. They are never given to the core, so nothing can start for them. A second GitHub App should ask, because the first one
+    may administer each repository that it sees; and then its calls are its own. Its key is read only when it is needed, so the fleet works without it. The token for looking can only
+    read, whichever App it is.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
   - **Places and prices are in the configuration.** The code knows only GitHub's own runners.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),

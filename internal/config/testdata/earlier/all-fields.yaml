@@ -92,6 +92,8 @@ history:
   keep_days: 90
 elsewhere:
   max_calls_per_hour: 500
+  repositories: ["example/*", other-example/tool]
+  github: { app_id: 654321, private_key_file: /run/secrets/github-app-reader.pem }
   places:
     - { name: Example, labels: ["example-*"], prices: { example-large: 0.002, "example-*": 0.001 } }
     - { name: GitHub, prices: { ubuntu-24.04: 0.006 } }

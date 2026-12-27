@@ -56,6 +56,12 @@
       {{- if $.Elsewhere}}{{with $.Outside $i}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{else}}<td></td><td></td><td></td>{{if $.OutsidePriced}}<td></td>{{end}}{{end}}{{end}}
     </tr>
     {{end}}
+    {{- if .Watches}}
+    <tr>
+      <td title="They cannot use the fleet: {{range $i, $r := .Elsewhere.Watched}}{{if $i}}, {{end}}{{$r}}{{end}}">{{if .HasPast}}<a href="statistics?by=repository">Others ({{len .Elsewhere.Watched}})</a>{{else}}Others ({{len .Elsewhere.Watched}}){{end}}</td><td colspan="{{.FleetColumns}}"></td>
+      {{- with .Watched}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{end}}
+    </tr>
+    {{- end}}
     </tbody>
   </table></div>
 </section>

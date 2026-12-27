@@ -194,6 +194,12 @@ func TestElsewhere(t *testing.T) {
 	for text, want := range map[string]string{
 		"{}": "",
 		`{ places: [ { name: Example, labels: ["example-*"], prices: { "example-*": 0.001 } }, { name: GitHub } ] }`: "",
+		`{ repositories: ["example/*", other-example/tool.x], github: { app_id: 7, private_key_file: /key } }`:       "",
+		`{ repositories: ["*"] }`:                             "repositories[0]: need",
+		`{ repositories: ["example/a*"] }`:                    "repositories[0]: need",
+		`{ repositories: ["example/*", "Example/*"] }`:        "repositories[1]: Example/* is there twice",
+		"{ github: { app_id: 7 } }":                           "elsewhere.github.private_key_file: missing",
+		"{ github: { private_key_file: /key } }":              "elsewhere.github.app_id: missing",
 		"{ max_calls_per_hour: 5000 }":                        "max_calls_per_hour: need",
 		"{ places: [ { name: Example } ] }":                   "places[0].labels: missing",
 		"{ places: [ { name: Fleet, labels: [a] } ] }":        "places[0].name",

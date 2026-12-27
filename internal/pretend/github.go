@@ -29,10 +29,11 @@ const (
 // GitHub pretends to be the REST API, the scale set service and the place where runners fetch their jobs. The App is installed for
 // example/app, example/api and example/web.
 type GitHub struct {
-	URL  string // where it is served
-	Mute bool   // no news about jobs any more, as if messages got lost
-	Left int    // how many calls are left until the next hour; 0: nothing is said about it
-	Asks int    // how many questions about workflow runs GitHub has counted
+	URL  string   // where it is served
+	Mute bool     // no news about jobs any more, as if messages got lost
+	Left int      // how many calls are left until the next hour; 0: nothing is said about it
+	More []string // repositories that the App can only read
+	Asks int      // how many questions about workflow runs GitHub has counted
 
 	state
 	public  map[string]bool // repositories
@@ -473,6 +474,20 @@ func (g *GitHub) Handler() http.Handler {
 	const repo = "/api/v3/repos/example/{name}"
 	name := func(r *http.Request) string { return "example/" + r.PathValue("name") }
 	installed := []string{"example/app", "example/api", "example/web"}
+	answer("GET /api/v3/users/{owner}/installation", func(*http.Request) (int, any) { return 404, map[string]any{"message": "Not Found"} })
+	answer("GET /api/v3/orgs/{owner}/installation", func(r *http.Request) (int, any) {
+		if r.PathValue("owner") != "example" {
+			return 404, map[string]any{"message": "Not Found"}
+		}
+		return 200, map[string]any{"id": 7}
+	})
+	answer("GET /api/v3/installation/repositories", func(r *http.Request) (int, any) {
+		list := []any{}
+		for _, one := range page(r, append(slices.Clone(installed), g.More...)) {
+			list = append(list, map[string]any{"full_name": one, "archived": strings.HasSuffix(one, "-old"), "disabled": false})
+		}
+		return 200, map[string]any{"total_count": len(installed) + len(g.More), "repositories": list}
+	})
 	soon := func() time.Time { return time.Now().Add(time.Hour) }
 	answer("GET "+repo+"/installation", func(r *http.Request) (int, any) {
 		if !slices.Contains(installed, name(r)) {

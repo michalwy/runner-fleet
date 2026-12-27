@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -356,10 +358,45 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 // watch prepares to look at the jobs outside the fleet.
 func watch(c *config.Config, app github.App, to outside, leads func() bool, log *slog.Logger) *elsewhere.Watcher {
 	w := &elsewhere.Watcher{Fleet: c.Fleet, Web: to.github.Web, Config: *c.Elsewhere, Leads: leads, Log: log}
+	accounts := map[string]*github.Account{}
+	account := func(name string) (*github.Account, error) { // of a repository
+		owner := strings.ToLower(path.Dir(name))
+		if accounts[owner] != nil {
+			return accounts[owner], nil
+		}
+		as := app
+		if own := c.Elsewhere.GitHub; own != nil {
+			key, err := os.ReadFile(own.PrivateKeyFile) // only now, because the fleet does not need it
+			if err != nil {
+				return nil, err
+			}
+			as = github.App{ID: own.AppID, Key: key}
+		}
+		a, err := github.OpenAccount(to.github, as, owner, to.client)
+		if err != nil {
+			return nil, err
+		}
+		accounts[owner] = a
+		return a, nil
+	}
+	w.Own = c.Elsewhere.GitHub != nil
+	for _, name := range c.Elsewhere.Repositories {
+		owner := strings.ToLower(path.Dir(name))
+		if !slices.ContainsFunc(w.Accounts, func(a elsewhere.Account) bool { return a.Owner == owner }) {
+			w.Accounts = append(w.Accounts, elsewhere.Account{Owner: owner, Open: func() (*github.Account, error) { return account(name) }})
+		}
+	}
 	for _, r := range c.Repositories {
 		w.Repositories = append(w.Repositories, elsewhere.Repository{
 			Name: r.Name, Profiles: r.Profiles,
 			Open: func(ctx context.Context) (*github.Reader, error) {
+				if w.Own {
+					a, err := account(r.Name)
+					if err != nil {
+						return nil, err
+					}
+					return a.Reader(r.Name), nil
+				}
 				repo, err := github.Open(ctx, to.github, app, r.Name, to.client, log)
 				if err != nil {
 					return nil, err
