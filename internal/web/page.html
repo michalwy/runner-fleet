@@ -251,8 +251,8 @@
 {{- if .Similar}}. Those within {{percent .Similar}} of it count as equal, and one of them is drawn{{end}}{{if .MaxPrice}}. None above {{.MaxPrice}} USD an hour is used{{end}}.{{end}}
 {{define "state"}}<span>{{if .Active}}<b class="good">● active</b>{{if not .Profile.Until.IsZero}} for {{stamp .Profile.Until .Now}} more, then {{.Profile.Default}}{{end}}{{else if eq .Name .Profile.Default}}<span class="quiet">default</span>{{end}}</span>{{end}}
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
-{{define "scope"}}<nav aria-label="Which jobs"><a href="{{or (.Of false).Query "./"}}"{{if not .Everywhere}} aria-current="true"{{end}}>Fleet</a><a href="{{(.Of true).Query}}"{{if .Everywhere}} aria-current="true"{{end}}>All</a></nav>{{end}}
-{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}{{if .Everywhere}}&amp;jobs=all{{end}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
+{{define "scope"}}<nav aria-label="Which jobs"><a href="{{or (.Of true).Query "./"}}"{{if .Everywhere}} aria-current="true"{{end}}>All</a><a href="{{(.Of false).Query}}"{{if not .Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
+{{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="?last={{.Name}}{{if not .Everywhere}}&amp;jobs=fleet{{end}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
 {{define "chart"}}
 <figure>

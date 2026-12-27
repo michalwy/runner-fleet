@@ -42,7 +42,7 @@ much as the first one grows with `answer="changed"`. If it falls by those with `
 
 ## Where they are
 
-- **[Now](watching.md):** the list of jobs has the choice "Fleet" or "All". It begins with the fleet. Those elsewhere have the sign of GitHub or the first letter of their place where the
+- **[Now](watching.md):** the list of jobs has all jobs at first, and the choice "Fleet" for those of the fleet only. Those elsewhere have the sign of GitHub or the first letter of their place where the
   others have the icon of the cloud. The table of repositories has a part for them. Everything else on this page is about the fleet only.
 - **[Statistics](statistics.md):** all jobs count at first. Choose with "Where", and compare the places in the table "By Where". On the page of one job you see how long it takes in each place
   and what it costs there. VMs, lost and unused ones, are always those of the fleet.
