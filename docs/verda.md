@@ -96,7 +96,9 @@ profiles:
       - { type: n4d-standard-4, zone: europe-west1-b, spot: true }
 ```
 
-- `zone` is Verda's location, such as `FIN-03`. This is also how the cloud is known.
+- `zone` is Verda's location, such as `FIN-03` or `us-southwest-1`. This is also how the cloud is known. A type can be in stock in one location and not in another, so
+  name several, each as an entry of its own. The guard reads the same file: give it the new version too before you add a location that the old one does not know.
+- The bucket can be in any location. Far away from it a VM takes longer to fetch the bundle.
 - `docker_memory` is worth it here: the disks are on the network.
 - `min_balance` (default 10, in the currency of the account): with less, no new VM. Jobs that run go on.
 - `guard_within` (default `1h`): how long ago the guard may have run. `0s` turns the check off; then you alone know whether there is a guard.

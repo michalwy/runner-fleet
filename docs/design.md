@@ -605,7 +605,7 @@ end at the VM (hop limit 1). Whoever got the keys all the same could read the on
 - The controller deletes the orders of a VM that is gone. Everything else is deleted by a lifecycle rule of the bucket after 14 days.
 
 **Two clouds at once.** `provider` may name both, and every candidate belongs to the cloud whose zones look like its own: `europe-west1-b` is
-Google, `eu-central-1a` is AWS, `FIN-03` is Verda. So one profile can fall back from one cloud to the
+Google, `eu-central-1a` is AWS, `FIN-03` or `us-southwest-1` (without a letter at the end) is Verda. So one profile can fall back from one cloud to the
 other, draw from both (tiers, section 4), or have a variant in each. The limits count the VMs of all clouds
 together.
 

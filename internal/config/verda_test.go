@@ -21,7 +21,7 @@ func TestVerda(t *testing.T) {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}
-	for _, zone := range []string{"FIN-01", "ICE-01", "US-01"} {
+	for _, zone := range []string{"FIN-01", "ICE-01", "US-01", "us-southwest-1", "eu-north-12"} {
 		if c, err := Parse([]byte(strings.Replace(text, "zone: FIN-03", "zone: "+zone, 1))); err != nil || c.Profiles["fleet"].VMs[0][2].Cloud() != CloudVerda {
 			t.Errorf("%s: %v", zone, err)
 		}
@@ -52,6 +52,10 @@ func TestVerda(t *testing.T) {
 		{"type: CPU-TURIN.4V.16G", "type: m7i.xlarge", "profiles.fleet.vms[0][2].type"},
 		{"type: e2-standard-4", "type: CPU-TURIN.4V.16G", "profiles.fleet.vms[1].type"},
 		{"zone: FIN-03", "zone: FIN-03, disk_type: gp3", "profiles.fleet.vms[0][2].disk_type"},
+		{"type: CPU-TURIN.4V.16G, zone: FIN-03", "type: m7i.xlarge, zone: us-southwest-1", "profiles.fleet.vms[0][2].zone: us-southwest-1 is no zone of AWS"},
+		{"type: CPU-TURIN.4V.16G, zone: FIN-03", "type: n4d-standard-4, zone: us-southwest-1", "profiles.fleet.vms[0][2].type"},
+		{"zone: FIN-03", "zone: us-southwest-1a", "provider.aws is missing"},
+		{"zone: FIN-03", "zone: us-southwest1", "profiles.fleet.vms[0][2].zone"},
 		{"zone: FIN-03", "zone: FIN", "profiles.fleet.vms[0][2].zone"},
 		{"max_age: 12h", "max_age: 168h", "profiles.fleet.max_age: need at most 160h"},
 	} {
