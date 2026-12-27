@@ -169,6 +169,27 @@ func TestListThatIsLate(t *testing.T) {
 	})
 }
 
+// TestLateAfterAFailure: the same after a creation that failed when the VM existed already.
+func TestLateAfterAFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, func(r *http.Request) pretend.Trouble {
+			if strings.Contains(r.URL.Path, "/schedules/") {
+				return pretend.Refused
+			}
+			return pretend.None
+		})
+		w.AWS.Late = 5 * time.Minute
+		a := provider(w)
+		if err := a.Create(t.Context(), spec("example-1")); err == nil || len(w.AWS.All()) != 1 {
+			t.Fatalf("%d VMs, %v", len(w.AWS.All()), err)
+		}
+		time.Sleep(time.Second)
+		if vms, err := a.List(t.Context()); err == nil {
+			t.Errorf("a list without the VM: %+v", vms)
+		}
+	})
+}
+
 func TestPast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)

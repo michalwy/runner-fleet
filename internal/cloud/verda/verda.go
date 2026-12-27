@@ -82,8 +82,9 @@ type Verda struct {
 
 // known is an instance that Create made.
 type known struct {
-	id    string
-	ready time.Time // when Create was done with it
+	id    string    // empty if the answer to the order was lost, so that it may exist or not
+	ready time.Time // when Create was done with it, also without success
+	shown bool      // Verda has said something about it, so it does not show up later
 }
 
 var (
@@ -155,19 +156,20 @@ func (v *Verda) create(ctx context.Context, spec cloud.Spec) error {
 		case s >= 400 && s < 500 && s != http.StatusRequestTimeout, s == 0 && errors.Is(err, cloud.ErrForbidden):
 			return fmt.Errorf("%w: %w", cloud.ErrNotCreated, err)
 		}
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		v.made[spec.Name] = &known{ready: time.Now()}
 		return err // it may exist
 	}
 	k := &known{id: id}
 	v.mu.Lock()
 	v.made[spec.Name] = k
 	v.mu.Unlock()
-	if err := v.started(ctx, id); err != nil {
-		return err
-	}
+	err = v.started(ctx, k)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	k.ready = time.Now()
-	return nil
+	return err
 }
 
 // prepare does everything that comes before the order. After an error there is no VM.
@@ -311,9 +313,9 @@ curl -sS --retry 2 --upload-file /var/log/runner-fleet-install.log '@LOG@'
 `
 
 // started waits until a VM runs.
-func (v *Verda) started(ctx context.Context, id string) error {
+func (v *Verda) started(ctx context.Context, k *known) error {
 	for began := time.Now(); ; {
-		i, err := v.api.instance(ctx, id)
+		i, err := v.ask(ctx, k)
 		switch {
 		case status(err) == http.StatusNotFound && time.Since(began) < lag, status(err) == http.StatusTooManyRequests:
 		case err != nil:
@@ -335,6 +337,17 @@ func (v *Verda) started(ctx context.Context, id string) error {
 	}
 }
 
+// ask asks for one instance by its id.
+func (v *Verda) ask(ctx context.Context, k *known) (instance, error) {
+	i, err := v.api.instance(ctx, k.id)
+	if err == nil {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		k.shown = true
+	}
+	return i, err
+}
+
 // own lists the instances of the fleet that exist.
 func (v *Verda) own(ctx context.Context) (own []instance, err error) {
 	all, err := v.api.instances(ctx)
@@ -351,8 +364,8 @@ func (v *Verda) find(ctx context.Context, name string) (*instance, error) {
 	v.mu.Lock()
 	k := v.made[name]
 	v.mu.Unlock()
-	if k != nil {
-		i, err := v.api.instance(ctx, k.id)
+	if k != nil && k.id != "" {
+		i, err := v.ask(ctx, k)
 		if status(err) != http.StatusNotFound {
 			if err != nil {
 				return nil, err
@@ -369,6 +382,11 @@ func (v *Verda) find(ctx context.Context, name string) (*instance, error) {
 	}
 	for _, i := range own {
 		if i.Hostname == name {
+			if k != nil {
+				v.mu.Lock()
+				v.made[name] = &known{id: i.ID, ready: k.ready, shown: true}
+				v.mu.Unlock()
+			}
 			return &i, nil
 		}
 	}
@@ -488,11 +506,11 @@ func (v *Verda) remember(ctx context.Context) error {
 
 // missing looks after the VMs that are not in a list any more.
 func (v *Verda) missing(ctx context.Context, seen map[string]bool, began time.Time) error {
-	ids, ended := map[string]string{}, map[string]time.Time{}
+	unseen, ended := map[string]*known{}, map[string]time.Time{}
 	v.mu.Lock()
 	for name, k := range v.made {
 		if !seen[name] && !k.ready.IsZero() && k.ready.Before(began) {
-			ids[name] = k.id
+			unseen[name] = k
 		}
 	}
 	for name, last := range v.alive {
@@ -501,13 +519,21 @@ func (v *Verda) missing(ctx context.Context, seen map[string]bool, began time.Ti
 		}
 	}
 	v.mu.Unlock()
-	for name, id := range ids {
-		i, err := v.api.instance(ctx, id)
-		if status(err) != http.StatusNotFound && err != nil {
-			return err
+	for name, k := range unseen {
+		if k.id != "" {
+			i, err := v.ask(ctx, k)
+			if status(err) != http.StatusNotFound && err != nil {
+				return err
+			}
+			if err == nil && i.phase() != gone {
+				return fmt.Errorf("the VM %s is missing in it, but it exists", name)
+			}
 		}
-		if err == nil && i.phase() != gone {
-			return fmt.Errorf("the VM %s is missing in it, but it exists", name)
+		v.mu.Lock()
+		shown := k.shown
+		v.mu.Unlock()
+		if !shown && began.Sub(k.ready) < lag {
+			return fmt.Errorf("the VM %s is missing in it, but may still show up", name)
 		}
 	}
 	if len(ended) > 0 {
@@ -534,7 +560,7 @@ func (v *Verda) missing(ctx context.Context, seen map[string]bool, began time.Ti
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	for name := range ids {
+	for name := range unseen {
 		delete(v.made, name)
 	}
 	for name := range ended {

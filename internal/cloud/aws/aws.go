@@ -87,7 +87,7 @@ type AWS struct {
 // known is a VM that this provider has created or listed.
 type known struct {
 	id, region string
-	ready      time.Time // when Create was done with it; zero if it is not, or if an earlier controller created it
+	ready      time.Time // when Create was done with it, also without success; zero if it is not, or if an earlier controller created it
 }
 
 var (
@@ -299,19 +299,18 @@ func (a *AWS) create(ctx context.Context, spec cloud.Spec) error {
 	a.mu.Lock()
 	a.vms[spec.Name] = vm
 	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		vm.ready = time.Now()
+	}()
 	if err := a.plan(ctx, vm, spec); err != nil {
 		return fmt.Errorf("schedule of its end: %w", err)
 	}
 	if err := a.bucket.Write(ctx, a.settings.Fleet+"/mail/"+role+":"+vm.id+"/"+OrdersKey, spec.Orders); err != nil {
 		return fmt.Errorf("first orders: %w", err)
 	}
-	if err := a.started(ctx, vm); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	vm.ready = time.Now()
-	return nil
+	return a.started(ctx, vm)
 }
 
 // plan lets AWS itself end the VM after its maximum run time. The schedule deletes itself afterwards, also if the VM is gone already.
