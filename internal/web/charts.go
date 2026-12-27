@@ -60,20 +60,33 @@ type period struct {
 	Step   time.Duration
 	marks  time.Duration // between the times below the charts
 
-	Everywhere bool // the lists have the jobs outside the fleet too
+	kept
+}
+
+// kept are the other choices of whoever looks at the page.
+type kept struct {
+	Everywhere bool   // the lists have the jobs outside the fleet too
+	Sort, Dir  string // of the table of repositories, see there; empty as long as nobody has chosen
 }
 
 // periods are those to choose from. The first one is the default.
 var periods = []period{
-	{"24h", "24 hours", status.Remembered, 10 * time.Minute, 6 * time.Hour, false},
-	{"6h", "6 hours", 6 * time.Hour, 2 * time.Minute, time.Hour, false},
-	{"1h", "hour", time.Hour, time.Minute, 10 * time.Minute, false},
+	{"24h", "24 hours", status.Remembered, 10 * time.Minute, 6 * time.Hour, kept{}},
+	{"6h", "6 hours", 6 * time.Hour, 2 * time.Minute, time.Hour, kept{}},
+	{"1h", "hour", time.Hour, time.Minute, 10 * time.Minute, kept{}},
 }
 
-// periodOf returns what the address asks for with ?last=6h and ?jobs=fleet. So the choice stays when the page is loaded again.
+// periodOf returns what the address asks for with ?last=6h, ?jobs=fleet and ?sort=failed&dir=up. So the choice stays when the page is loaded again.
 func periodOf(r *http.Request) period {
 	name := r.FormValue("last")
-	return periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))].Of(r.FormValue("jobs") != "fleet")
+	p := periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))].Of(r.FormValue("jobs") != "fleet")
+	if by, dir := r.FormValue("sort"), r.FormValue("dir"); orders[by] != nil {
+		p.Sort = by
+		if dir == "up" || dir == "down" {
+			p.Dir = dir
+		}
+	}
+	return p
 }
 
 // Of is the same period with or without the jobs outside the fleet.
@@ -88,6 +101,12 @@ func (p period) Query() string {
 	if !p.Everywhere {
 		q.Set("jobs", "fleet")
 	}
+	if p.Sort != "" {
+		q.Set("sort", p.Sort)
+	}
+	if p.Dir != "" {
+		q.Set("dir", p.Dir)
+	}
 	if len(q) == 0 {
 		return ""
 	}
@@ -97,7 +116,8 @@ func (p period) Query() string {
 // All is for the links between them.
 func (p period) All() (all []period) {
 	for _, one := range periods {
-		all = append(all, one.Of(p.Everywhere))
+		one.kept = p.kept
+		all = append(all, one)
 	}
 	return all
 }

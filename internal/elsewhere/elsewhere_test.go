@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -78,6 +79,9 @@ func TestPlaces(t *testing.T) {
 		defer b.start(t)()
 		time.Sleep(90 * time.Second)
 		s := b.Status()
+		if !slices.Equal(s.Places, []string{"Example", "GitHub"}) {
+			t.Errorf("places: %v", s.Places)
+		}
 		if len(s.Current) != 6 || s.Current[0].Place == "" || !s.Current[0].Started.IsZero() {
 			t.Fatalf("waiting: %+v", s.Current)
 		}

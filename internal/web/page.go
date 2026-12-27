@@ -308,6 +308,64 @@ func (o overview) CostGap() string {
 	return strings.Join(all, " ")
 }
 
+// OutsideGap says why the costs outside the fleet are too low, or nothing.
+func (o overview) OutsideGap() string {
+	switch e := o.Elsewhere; {
+	case !o.OutsidePriced():
+		return ""
+	case e.Problem != "":
+		return "News from outside the fleet are missing, because " + e.Problem + "."
+	case e.Unread > 0:
+		return fmt.Sprintf("Outside the fleet, %d workflow runs are still to be read.", e.Unread)
+	}
+	return ""
+}
+
+// placeCost is what the jobs of 24 hours at a place outside the fleet cost, those that run included.
+type placeCost struct {
+	Name     string
+	USD      float64
+	Unpriced int // jobs without a price; they are not in USD
+}
+
+// PlaceCosts has a line for each configured place and for GitHub's own runners, also without a job, and for others only if they had one.
+func (o overview) PlaceCosts() []placeCost {
+	var all []placeCost
+	for _, name := range o.Elsewhere.Places {
+		all = append(all, placeCost{Name: name})
+	}
+	add := func(place string, usd float64) {
+		i := slices.IndexFunc(all, func(p placeCost) bool { return p.Name == place })
+		if i < 0 {
+			i, all = len(all), append(all, placeCost{Name: place})
+		}
+		all[i].USD += usd
+		if usd <= 0 {
+			all[i].Unpriced++
+		}
+	}
+	for _, j := range o.Elsewhere.Current {
+		if !j.Started.IsZero() {
+			add(j.Place, j.Cost)
+		}
+	}
+	for _, j := range o.Elsewhere.Ended {
+		if j.Ran > 0 || j.Cost > 0 {
+			add(j.Place, j.Cost)
+		}
+	}
+	return all
+}
+
+// AllCosts are those of the fleet and of all places outside it.
+func (o overview) AllCosts() float64 {
+	usd := o.Costs.Sum().USD
+	for _, p := range o.PlaceCosts() {
+		usd += p.USD
+	}
+	return usd
+}
+
 func (o overview) EndedChart() chart { return endedChart(o.Fleet) }
 
 // Outer are the jobs outside the fleet, or nil if nobody looks or wants to see them.
@@ -330,15 +388,6 @@ func (o overview) AllEnded() int {
 type outside struct {
 	Running, Ended, Failed int
 	Cost                   float64
-}
-
-// Outside counts for the repository of a queue, or returns nil if an earlier queue has the same one.
-func (o overview) Outside(queue int) *outside {
-	name := o.Queues[queue].Repository
-	if slices.ContainsFunc(o.Queues[:queue], func(q status.Queue) bool { return q.Repository == name }) {
-		return nil
-	}
-	return o.outside(func(repository string) bool { return repository == name })
 }
 
 // Watches tells whether the configuration wants repositories that cannot use the fleet, also before they are known.

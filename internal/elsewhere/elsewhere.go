@@ -143,6 +143,13 @@ func (w *Watcher) Status() *status.Elsewhere {
 	defer w.mu.Unlock()
 	s := w.result
 	s.Priced = slices.ContainsFunc(w.Config.Places, func(p config.Place) bool { return len(p.Prices) > 0 })
+	s.Places = nil
+	for _, p := range w.Config.Places {
+		s.Places = append(s.Places, p.Name)
+	}
+	if !slices.Contains(s.Places, config.GitHubPlace) {
+		s.Places = append(s.Places, config.GitHubPlace)
+	}
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
 	s.Calls, s.Watched = slices.Clone(s.Calls), slices.Clone(s.Watched)
 	for i, c := range s.Calls {
