@@ -192,6 +192,7 @@ func (c *Controller) profile(name string, all policy.Settings, known policy.Stat
 			if b := c.blocks[policy.CandidateID{Profile: name, Variant: variant, Index: i}]; b != nil && b.until.After(now) {
 				candidate.AloneUntil, candidate.Reason = b.until, b.reason
 			}
+			candidate.CloudFull, candidate.CloudSilent = c.fullNow(m.Cloud), c.reach[m.Cloud].silentLong(now)
 			if of := sharing(cmp.Or(m.Slots, v.Slots), own.limits(m)); of != v.Sharing {
 				candidate.Own = &of
 			}
@@ -205,6 +206,18 @@ func (c *Controller) profile(name string, all policy.Settings, known policy.Stat
 			for i, place := range choose.Places(ways) {
 				v.Candidates[i].Tier, v.Candidates[i].TooDear = place, place == 0
 			}
+		}
+		var usable []int
+		var rest []policy.Candidate
+		for i, m := range v.Candidates {
+			if !m.Resting() {
+				usable, rest = append(usable, i), append(rest, ways[i])
+			}
+		}
+		for i, place := range choose.Places(rest) {
+			v.Candidates[usable[i]].Place = place
+		}
+		if choose.By != "" {
 			slices.SortStableFunc(v.Candidates, func(a, b status.Candidate) int {
 				return cmp.Or(compareBool(a.TooDear, b.TooDear), cmp.Compare(a.Tier, b.Tier), cmp.Compare(a.Cost, b.Cost))
 			})

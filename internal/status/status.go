@@ -331,6 +331,16 @@ type Candidate struct {
 	Cost float64 `json:"job_cost_usd,omitempty"`
 	// TooDear means that it costs more than MaxPrice, so it is not used. Then it has no Tier.
 	TooDear bool `json:"above_max_price,omitempty"`
+	// CloudFull and CloudSilent mean that its cloud has as many VMs as it may have, or has not answered since the start. Then it is not used for now.
+	CloudFull   bool `json:"cloud_at_its_limit,omitempty"`
+	CloudSilent bool `json:"cloud_does_not_answer,omitempty"`
+	// Place is like Tier, but among those that can be used now. 0: it is Resting.
+	Place int `json:"place_now,omitempty"`
+}
+
+// Resting tells whether it is not used for new VMs now.
+func (c Candidate) Resting() bool {
+	return !c.AloneUntil.IsZero() || c.CloudFull || c.CloudSilent || c.TooDear
 }
 
 // Machine says what a VM is made of.

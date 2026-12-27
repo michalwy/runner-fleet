@@ -242,6 +242,9 @@ main:has(.priced) .variants { grid-template-columns: repeat(auto-fill, minmax(mi
 .group td { background: var(--card); font-weight: 600; }
 .group small { margin-left: 16px; color: var(--quiet); font-weight: normal; }
 .gone { color: var(--quiet); }
+.gone .cloud { opacity: .6; }
+.kinds .rests td:first-child { padding-right: 0; }
+.hold { display: inline-block; box-sizing: border-box; width: 8px; height: 9px; border: solid; border-width: 0 3px; }
 dl { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0 0 12px; }
 dt { color: var(--quiet); font-size: 13px; }
 dd { margin: 0; font-weight: 600; }

@@ -191,7 +191,7 @@
     <colgroup><col class="order"><col class="machine"><col class="kind"><col class="zone"><col class="few"><col class="size">{{if $docker}}<col class="size">{{end}}{{if $price}}<col><col class="age"><col class="few"><col>{{end}}{{if $stats}}<col class="begin"><col><col class="size"><col><col class="few"><col><col><col>{{end}}</colgroup>
     <thead>
     {{if $stats}}<tr class="over"><th colspan="{{$settings}}"></th><th colspan="8">Last 24 hours</th></tr>{{end}}
-    <tr><th title="The first that has room is taken, or, if the variant is chosen by cost or time, the best as the prices are now. Of those with the same number, one is drawn for each new VM">Order</th><th>Machine</th><th>Kind</th><th>Zone</th><th class="n" title="Jobs per VM">Slots</th><th class="n" title="Memory per job">Memory</th>
+    <tr><th title="The first that has room is taken, or, if the variant is chosen by cost or time, the best as the prices are now. Those in grey are not used now, and a time says for how much longer. Of those with the same number, one is drawn for each new VM">Order</th><th>Machine</th><th>Kind</th><th>Zone</th><th class="n" title="Jobs per VM">Slots</th><th class="n" title="Memory per job">Memory</th>
       {{- if $docker}}<th class="n" title="How much of the memory is for Docker's data">Docker</th>{{end}}
       {{- if $price}}<th class="n" title="USD for each hour of the VM, with everything">Price</th><th class="n" title="How long ago the price was read from the cloud. Usually that is once an hour">Price age</th><th class="n" title="How long a job takes, compared with the others">Job time</th><th class="n" title="Price x job time / jobs per VM, in USD: what a job costs that takes an hour at a job time of 1">Job cost</th>{{end}}
       {{- if $stats}}<th class="n first" title="VMs that were created">Created</th><th class="n" title="The cloud took the VM back">Taken away</th><th class="n" title="A VM was wanted, but the cloud had no capacity for it">No capacity</th><th class="n" title="Hours in which the VMs were there">VM time</th><th class="n" title="Jobs that ended">Jobs</th><th class="n" title="Estimated, of the VMs">Cost</th><th class="n" title="The cost of the VMs divided by their jobs, so with the unused part">Per job</th><th class="n" title="The part of the cost for empty slots, and for the time before, between and after jobs">Unused</th>{{end}}</tr></thead>
@@ -200,7 +200,13 @@
     <tr class="group"><td colspan="{{$settings}}"><b>{{or .Name "All machines"}}</b> {{if .Name}}{{template "state" .}}{{end}}
       <small title="With this many VMs of the variant or more, a new one is only for a job that has waited so long">soft limit of VMs: {{if .SoftMaxVMs}}{{.SoftMaxVMs}}, longest wait {{brief .SoftMaxWait}}{{else}}none{{end}}</small>{{if not $stats}} <small>{{hours .VMHours}} VM hours in 24 hours</small>{{end}}</td>{{if $stats}}{{template "uses" .Sum}}{{end}}</tr>
     {{range .Rows}}
-    <tr{{if .Gone}} class="gone"{{end}}><td>{{if .Gone}}<span class="quiet" title="Not in the configuration any more">–</span>{{else if not .AloneUntil.IsZero}}<span class="bad" title="Not tried for a while: {{.Reason}}">▲ {{stamp .AloneUntil $.Now}}</span>{{else if .TooDear}}<span class="quiet" title="Not used: above max_price">too dear</span>{{else}}{{.Tier}}{{end}}</td>
+    <tr{{if .Gone}} class="gone"{{else if .Resting}} class="gone rests"{{end}}>
+      {{- if .Gone}}<td title="Not in the configuration any more">–</td>
+      {{- else if .TooDear}}<td title="Not used now: its price is above max_price">too dear</td>
+      {{- else if .CloudSilent}}<td title="Not used now: its cloud does not answer">no answer</td>
+      {{- else if not .AloneUntil.IsZero}}<td title="On hold until {{.AloneUntil.UTC.Format "15:04:05 UTC"}}, because a VM of this kind failed: {{.Reason}}"><i class="hold"></i> {{left .AloneUntil $.Now}}</td>
+      {{- else if .CloudFull}}<td title="Not used now: its cloud has as many VMs as provider.{{.Cloud}}.max_vms allows">at limit</td>
+      {{- else}}<td>{{or .Place .Tier}}</td>{{end}}
       <td title="{{.Type}}">{{template "cloud" .Cloud}} {{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td><td title="{{.Zone}}">{{.Zone}}</td>
       {{- if .Gone}}<td class="n">–</td><td class="n">–</td>{{else}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}</td>{{end}}
       {{- if $docker}}<td class="n">{{with .DockerMemory}}{{size .}}{{else}}–{{end}}</td>{{end}}

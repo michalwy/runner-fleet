@@ -150,7 +150,7 @@ the sum. The numbers come from the [database](statistics.md), so without one the
 
 | Column | What it says |
 |---|---|
-| Order | Which kind is taken first. `▲` with a time: it is not tried for so long, because a VM of this kind failed. "Too dear": above `max_price` |
+| Order | Which kind is taken for the next VM, as things are now. Those in grey at the end are not used now: see below |
 | Price age | How long ago the price was read from the cloud, usually less than an hour. Point at it to see when that was, and since when the cloud has had this price (Verda does not say it). `▲`: it could not be read for longer than 90 minutes. "config": the price is from the configuration |
 | Created | VMs that the cloud began to create |
 | Taken away | VMs that the cloud took back, with a job or without |
@@ -160,7 +160,16 @@ the sum. The numbers come from the [database](statistics.md), so without one the
 | Cost, per job | Of the VMs, estimated, and divided by the jobs. So the unused part is in it |
 | Unused | The part of the cost for empty slots, and for the time before, between and after jobs |
 
-A line in grey, without an order, is a machine that is not in the configuration any more. The numbers are at most a minute old. If the database does not answer, the last ones stay, and the
+**In grey, at the end of a variant,** are the kinds that are not used for new VMs now. The numbers of the others leave them out, so the first line is where the next VM comes from.
+
+| Instead of the order | Why |
+|---|---|
+| `❚❚` and a time | On hold for so much longer, because a VM of this kind failed, for example without capacity: one minute at first, then longer, 15 minutes at most. Point at it to see the reason. A new controller tries all again |
+| at limit | Its cloud has as many VMs as its `max_vms` allows. Only if no other kind can be used, one of its VMs makes room |
+| no answer | Its cloud has not answered since the start |
+| too dear | Its price is above `max_price` |
+
+A grey line without any order is a machine that is not in the configuration any more. The numbers are at most a minute old. If the database does not answer, the last ones stay, and the
 line below the tables says from when they are. For any other time see the table "VMs of the profiles" in the [statistics](statistics.md).
 
 ## What it costs

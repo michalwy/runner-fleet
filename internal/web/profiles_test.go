@@ -3,6 +3,7 @@ package web_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,8 +30,14 @@ func TestProfiles(t *testing.T) {
 	variant := func(name, by string, c []status.Candidate) status.Variant {
 		return status.Variant{Name: name, ChooseBy: by, Similar: 0.1, Sharing: sharing, SoftMaxVMs: 2, SoftMaxWait: 15 * time.Minute, Candidates: c}
 	}
+	// In the other variant only the last one can be used now.
+	fast := slices.Clone(candidates)
+	fast[0].CloudFull = true
+	fast[1].AloneUntil, fast[1].Reason = now.Add(4*time.Minute+20*time.Second), `no capacity: "InsufficientInstanceCapacity"`
+	fast[2].TooDear, fast[2].Tier = true, 0
+	fast[3].Place = 1
 	f.Profiles = []status.Profile{
-		{Name: "fleet", Active: "cheap", Default: "cheap", Variants: []status.Variant{variant("cheap", "cost", candidates), variant("fast", "time", candidates)}},
+		{Name: "fleet", Active: "cheap", Default: "cheap", Variants: []status.Variant{variant("cheap", "cost", candidates), variant("fast", "time", fast)}},
 		{Name: "fleet-large", Variants: []status.Variant{variant("", "cost", candidates[1:])}},
 		{Name: "fleet-release", Variants: []status.Variant{variant("", "cost", candidates[1:3])}},
 	}
@@ -55,11 +62,23 @@ func TestProfiles(t *testing.T) {
 		`data-short>25m</time>`, `. The cloud has had it since `, `data-short>now</time>`,
 		`It could not be read again after that">▲ <time`, `data-short>3h</time>`,
 		`<td class="n">0.3333</td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`,
-		`<tr class="gone"><td><span class="quiet" title="Not in the configuration any more">`,
+		`<tr class="gone"><td title="Not in the configuration any more">`,
 		"Both are counted since 1 Dec, 09:00 UTC.",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
+		}
+	}
+	_, rest, _ := strings.Cut(page, "<b>fast</b>")
+	for _, want := range []string{ // in this order
+		`<tr><td>1</td>`, "europe-west4-b",
+		`<tr class="gone rests"><td title="On hold until 12:04:20 UTC, because a VM of this kind failed: no capacity: &#34;InsufficientInstanceCapacity&#34;"><i class="hold"></i> <time datetime="2026-12-01T12:04:20.000Z">4m20s</time></td>`, "m7a.2xlarge",
+		`<tr class="gone rests"><td title="Not used now: its cloud has as many VMs as provider.verda.max_vms allows">at limit</td>`,
+		`<tr class="gone rests"><td title="Not used now: its price is above max_price">too dear</td>`, "europe-southwest1-a", "</table>",
+	} {
+		found := false
+		if _, rest, found = strings.Cut(rest, want); !found {
+			t.Fatalf("the table of the variant lacks %q, or has it in another place", want)
 		}
 	}
 	h = newServer(func() status.Fleet { return f })

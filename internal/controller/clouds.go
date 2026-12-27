@@ -46,6 +46,20 @@ func (r *reach) silent(now time.Time) bool {
 	return r.answered.IsZero() && !r.asked.IsZero() && (r.failed != "" || now.Sub(r.asked) >= waitFor)
 }
 
+// silentLong tells whether people should know that.
+func (r *reach) silentLong(now time.Time) bool { return r.silent(now) && now.Sub(r.asked) >= silentFor }
+
+// fullNow tells whether a cloud has as many VMs as it may have, like the policy. The lock must be held.
+func (c *Controller) fullNow(name string) bool {
+	most, n := c.settings.Policy.MaxVMsIn[name], 0
+	for _, v := range c.vms {
+		if v.machine.Cloud == name {
+			n++
+		}
+	}
+	return most > 0 && n >= most
+}
+
 // ready tells whether enough is known to decide, and how many VMs may exist that nobody knows. The VMs of a cloud that has not answered since
 // the start count for the limits too. Only its own limit says how many they can be, so without one everything waits. The lock must be held.
 func (c *Controller) ready(now time.Time) (unknown int, ok bool) {
@@ -102,7 +116,7 @@ func (c *Controller) cloudsNow(now time.Time) (all []status.Cloud) {
 		r := c.reach[name]
 		one := status.Cloud{Name: name, Answered: r.answered, MaxVMs: c.settings.Policy.MaxVMsIn[name], Cost: c.spent[name]}
 		switch {
-		case r.silent(now) && now.Sub(r.asked) >= silentFor:
+		case r.silentLong(now):
 			one.Problem, one.Since = r.why(), r.asked
 			switch {
 			case ready:

@@ -40,6 +40,7 @@ var functions = template.FuncMap{
 	"at":       func(v status.Variant, p status.Profile, now time.Time) variantAt { return variantAt{v, p, now} },
 	"stamp":    stamp,
 	"age":      age,
+	"left":     left,
 	"when":     when,
 	"live":     live,
 	"paces":    paces,
@@ -118,6 +119,11 @@ func age(c status.Candidate, now time.Time) template.HTML {
 		title, mark, class = title+". It could not be read again after that", "▲ ", "bad"
 	}
 	return template.HTML(fmt.Sprintf(`<span class="%s" title="%s">%s<time datetime="%s" data-short>%s</time></span>`, class, title, mark, iso(c.PriceFrom), text)) //nolint:gosec // no text of others
+}
+
+// left is stamp without the title, for a cell that has one of its own.
+func left(t, now time.Time) template.HTML {
+	return template.HTML(fmt.Sprintf(`<time datetime="%s">%s</time>`, iso(t), elapsed(now.Sub(t).Abs()))) //nolint:gosec // no text of others
 }
 
 // live is how long a job has waited or run that still does. It has its seconds after an hour too.

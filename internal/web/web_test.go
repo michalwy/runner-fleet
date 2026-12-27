@@ -119,7 +119,7 @@ func TestPricesOnPage(t *testing.T) {
 	h.Switch = func(context.Context, string, string, time.Time) error { return nil }
 	_, page := get(t, h, "/")
 	for _, want := range []string{
-		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n">0.4000</td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`, `title="Not used: above max_price">too dear</span>`,
+		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n">0.4000</td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`, `title="Not used now: its price is above max_price">too dear</td>`,
 		`<span class="quiet" title="Not known">–</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
 		`title="the lowest cost: because">Job estimate: $0.0512/h × 1.25 / 2 jobs = $0.0320</p>`, `title="without a price, the only one of tier 1">by order</p>`, "Not all prices of google can be read", "it needs a permission",
 	} {
@@ -150,7 +150,7 @@ func TestPage(t *testing.T) {
 	page = untimed(page)
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
-		"There are 2 VMs, and max_vms is 2.", `title="Not tried for a while: `, "▲ 4m00s</span>", "3 jobs without a runner", "12.3 <small>of 100",
+		"There are 2 VMs, and max_vms is 2.", `because a VM of this kind failed: no capacity"`, "4m00s</td>", "3 jobs without a runner", "12.3 <small>of 100",
 		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs for each variant</dt><dd>none</dd>", "soft limit of VMs: none",
 		`<b>fast</b> <span><b class="good">● active</b> for 2h 30m more, then cheap</span>`, `<b>cheap</b> <span><span class="quiet">default</span></span>`,
 		" n4d-standard-4</td><td>Spot</td>", " e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
