@@ -2,6 +2,7 @@ package pretend
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,8 @@ const (
 type GitHub struct {
 	URL  string // where it is served
 	Mute bool   // no news about jobs any more, as if messages got lost
+	Left int    // how many calls are left until the next hour; 0: nothing is said about it
+	Asks int    // how many questions about workflow runs GitHub has counted
 
 	state
 	public  map[string]bool // repositories
@@ -74,9 +77,10 @@ type Job struct {
 	Started  time.Time
 	Runner   string
 
-	Fails    bool  // it ends with a failure of its own
-	ID       int64 // another one in each attempt
-	Attempts int   // how often it was started
+	Fails    bool   // it ends with a failure of its own
+	ID       int64  // another one in each attempt
+	Attempts int    // how often it was started
+	Group    string // of its runner
 
 	run      *WorkflowRun
 	ended    time.Time
@@ -179,6 +183,19 @@ func (r *WorkflowRun) status() string {
 		return "queued"
 	}
 	return "in_progress"
+}
+
+// updated is when something of it changed last.
+func (r *WorkflowRun) updated() time.Time {
+	last := r.created
+	for _, j := range r.Jobs {
+		for _, t := range []time.Time{j.Queued, j.Started, j.ended} {
+			if t.After(last) {
+				last = t
+			}
+		}
+	}
+	return last
 }
 
 // now returns a copy of the jobs of the current attempt.
@@ -398,6 +415,21 @@ func (g *GitHub) assign(s *set) {
 	}
 }
 
+// Take gives a job to a runner outside the fleet, and End ends it.
+func (g *GitHub) Take(j *Job, runner, group string) {
+	g.Lock()
+	defer g.Unlock()
+	j.Status, j.Started, j.Runner, j.Group = "running", time.Now(), runner, group
+	g.change()
+}
+
+// End ends a job.
+func (g *GitHub) End(j *Job, result string) {
+	g.Lock()
+	defer g.Unlock()
+	g.complete(j, result)
+}
+
 // untilWithdrawal is how long nothing happens by itself, at most the given time.
 func (g *GitHub) untilWithdrawal(s *set, most time.Duration) time.Duration {
 	for _, j := range g.jobs {
@@ -408,6 +440,22 @@ func (g *GitHub) untilWithdrawal(s *set, most time.Duration) time.Duration {
 	return most
 }
 
+// unchanged tells whether who asks knows the answer already. Such a question does not count.
+func (g *GitHub) unchanged(w http.ResponseWriter, r *http.Request, body any) bool {
+	b, _ := json.Marshal(body)
+	mark := fmt.Sprintf(`"%x"`, sha256.Sum256(b))
+	w.Header().Set("ETag", mark)
+	same := r.Header.Get("If-None-Match") == mark
+	if !same {
+		g.Asks++
+	}
+	if g.Left > 0 {
+		w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(g.Left))
+		w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Truncate(time.Hour).Add(time.Hour).Unix(), 10))
+	}
+	return same
+}
+
 // Handler serves the REST API and the scale set service.
 func (g *GitHub) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -415,6 +463,9 @@ func (g *GitHub) Handler() http.Handler {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			g.Lock()
 			status, body := f(r)
+			if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/actions/runs") && g.unchanged(w, r, body) {
+				status, body = http.StatusNotModified, nil
+			}
 			g.Unlock()
 			respond(w, status, body)
 		})
@@ -449,7 +500,7 @@ func (g *GitHub) Handler() http.Handler {
 	}
 	missing := map[string]any{"message": "Not Found"}
 	describe := func(w *WorkflowRun) map[string]any {
-		return map[string]any{"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created}
+		return map[string]any{"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created, "updated_at": w.updated()}
 	}
 	answer("GET "+repo+"/actions/runs", func(r *http.Request) (int, any) {
 		since, _ := time.Parse(time.RFC3339, strings.TrimPrefix(r.FormValue("created"), ">="))
@@ -500,7 +551,7 @@ func (g *GitHub) Handler() http.Handler {
 			list = append(list, map[string]any{
 				"id": j.ID, "name": j.Name, "status": j.shown(), "conclusion": result, "runner_name": j.Runner,
 				"labels": []string{j.Label}, "created_at": j.Queued, "started_at": began, "completed_at": ended, "run_id": w.id, "run_attempt": j.attempt,
-				"workflow_name": "CI",
+				"workflow_name": "CI", "runner_group_name": j.Group,
 			})
 		}
 		return 200, map[string]any{"total_count": len(all), "jobs": list}

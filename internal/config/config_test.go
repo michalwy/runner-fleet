@@ -182,3 +182,28 @@ func TestReportsEverythingAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestElsewhere(t *testing.T) {
+	b, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := Parse(b); err != nil || c.Elsewhere != nil {
+		t.Errorf("nobody should look without the setting: %v", err)
+	}
+	for text, want := range map[string]string{
+		"{}": "",
+		`{ places: [ { name: Example, labels: ["example-*"], prices: { "example-*": 0.001 } }, { name: GitHub } ] }`: "",
+		"{ max_calls_per_hour: 5000 }":                        "max_calls_per_hour: need",
+		"{ places: [ { name: Example } ] }":                   "places[0].labels: missing",
+		"{ places: [ { name: Fleet, labels: [a] } ] }":        "places[0].name",
+		"{ places: [ { name: GitHub }, { name: github } ] }":  "places[1].name",
+		`{ places: [ { name: GitHub, labels: ["a["] } ] }`:    "places[0].labels",
+		"{ places: [ { name: GitHub, prices: { a: -1 } } ] }": "places[0].prices.a",
+	} {
+		c, err := Parse([]byte(string(b) + "\nelsewhere: " + text))
+		if want == "" && (err != nil || c.Elsewhere.MaxCallsPerHour != 1000) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: want %q, got %v", text, want, err)
+		}
+	}
+}

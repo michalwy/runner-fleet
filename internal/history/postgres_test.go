@@ -255,3 +255,43 @@ func TestLateFile(t *testing.T) {
 	migrate(t, p)
 	one(t, p, 0)
 }
+
+func TestElsewhere(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	if jobs, read, err := p.Elsewhere(t.Context(), now); err != nil || len(jobs)+len(read) > 0 {
+		t.Errorf("before the first step: %v, %v, %v", jobs, read, err)
+	}
+	migrate(t, p)
+	full := status.Job{
+		ID: 7, Name: "docs (1/2)", Workflow: "CI", Repository: "example/app", Runner: "GitHub Actions 1", URL: "https://github.com/example/app/actions/runs/1", Result: "succeeded",
+		Ended: now.Add(-time.Hour), Waited: 5 * time.Second, Ran: 61 * time.Second, Cost: 0.012, Place: "GitHub", Machine: "ubuntu-24.04",
+	}
+	old := full
+	old.ID, old.Ended = 6, now.Add(-48*time.Hour)
+	for range 2 { // the same again changes nothing
+		if err := p.SaveElsewhere(t.Context(), []status.Job{full, old}, map[string]time.Time{"example/app": now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs, read, err := p.Elsewhere(t.Context(), now.Add(-24*time.Hour))
+	if err != nil || len(jobs) != 1 || !read["example/app"].Equal(now) {
+		t.Fatalf("%+v, %v, %v", jobs, read, err)
+	}
+	jobs[0].Ended = jobs[0].Ended.UTC()
+	if jobs[0] != full {
+		t.Errorf("%+v", jobs[0])
+	}
+	if r := report(t, p, month()); r.Now.Jobs != 0 {
+		t.Errorf("%d jobs of the fleet", r.Now.Jobs)
+	}
+	if err := p.Forget(t.Context(), now.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _, err := p.Elsewhere(t.Context(), now.Add(-72*time.Hour)); err != nil || len(jobs) != 1 {
+		t.Errorf("%d jobs, %v", len(jobs), err)
+	}
+	if other, read, err := open(t, "another", file).Elsewhere(t.Context(), now.Add(-72*time.Hour)); err != nil || len(other)+len(read) > 0 {
+		t.Errorf("of another fleet: %v, %v, %v", other, read, err)
+	}
+}

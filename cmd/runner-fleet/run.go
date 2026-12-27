@@ -30,6 +30,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/config"
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/dryrun"
+	"github.com/michalwy/runner-fleet/internal/elsewhere"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/history"
 	"github.com/michalwy/runner-fleet/internal/prometheus"
@@ -276,23 +277,43 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 	}
 	var past web.Past
 	var speed func() *history.Speed
+	var others *elsewhere.Watcher
+	if c.Elsewhere != nil {
+		others = watch(c, app, to, func() bool { return fleet.Status().Active }, log)
+	}
+	state := func() status.Fleet {
+		f := fleet.Status()
+		if others != nil {
+			f.Elsewhere = others.Status()
+		}
+		return f
+	}
 	if h := c.History; h != nil && to.imagined == nil { // what is imagined is no history
 		store, err := history.OpenPostgres(ctx, c.Fleet, h.Postgres.URLFile)
 		if err != nil {
 			return err
 		}
 		defer store.Close()
-		recorder := history.Recorder{Store: store, Fleet: fleet.Status, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
+		recorder := history.Recorder{Store: store, Fleet: state, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
 		defer beside(ctx, recorder.Run)()
 		defer beside(ctx, func(ctx context.Context) { history.Recall(ctx, store, fleet.Remember, log) })()
 		past = store
+		if others != nil {
+			others.Recall = func(ctx context.Context) (p elsewhere.Past, err error) {
+				p.Jobs, p.Read, err = store.Elsewhere(ctx, time.Now().Add(-status.Remembered))
+				return p, err
+			}
+		}
 		meter := history.Meter{Store: store, Leads: func() bool { return fleet.Status().Active }, Log: log}
 		defer beside(ctx, meter.Run)()
 		speed = meter.Speed
 	}
+	if others != nil {
+		defer beside(ctx, others.Run)()
+	}
 	if c.Status != nil {
 		server := web.New(func() status.Fleet {
-			f := fleet.Status()
+			f := state()
 			f.DryRun = to.imagined != nil
 			return f
 		}, lines, version())
@@ -330,6 +351,24 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		log.Info("stopped; the VMs and their jobs go on")
 	}
 	return err
+}
+
+// watch prepares to look at the jobs outside the fleet.
+func watch(c *config.Config, app github.App, to outside, leads func() bool, log *slog.Logger) *elsewhere.Watcher {
+	w := &elsewhere.Watcher{Fleet: c.Fleet, Web: to.github.Web, Config: *c.Elsewhere, Leads: leads, Log: log}
+	for _, r := range c.Repositories {
+		w.Repositories = append(w.Repositories, elsewhere.Repository{
+			Name: r.Name, Profiles: r.Profiles,
+			Open: func(ctx context.Context) (*github.Reader, error) {
+				repo, err := github.Open(ctx, to.github, app, r.Name, to.client, log)
+				if err != nil {
+					return nil, err
+				}
+				return repo.Reader(), nil
+			},
+		})
+	}
+	return w
 }
 
 // listen shows the state of the fleet until the returned function is called. The fleet goes on without it if it fails later.

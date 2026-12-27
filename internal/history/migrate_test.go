@@ -69,6 +69,10 @@ func TestEarlierTables(t *testing.T) {
 			}
 			near(t, "cost", r.Now.Cost, 0.5)
 			one(t, p, 2)
+			others, read, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour))
+			if want := map[bool]int{true: 1}[n >= 2]; err != nil || len(others) != want || len(read) != want {
+				t.Errorf("elsewhere: %+v, %v, %v", others, read, err)
+			}
 		})
 	}
 }

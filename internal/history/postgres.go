@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,9 +115,66 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 	return p.written(p.pool.SendBatch(ctx, &all).Close()) // all or nothing
 }
 
+const (
+	saveElsewhere = `INSERT INTO elsewhere (fleet, id, repository, workflow, name, job, url, place, machine, runner, result, ended, waited, ran, cost)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+ON CONFLICT (fleet, id) DO UPDATE SET result = excluded.result, ended = excluded.ended, waited = excluded.waited, ran = excluded.ran, cost = coalesce(excluded.cost, elsewhere.cost)`
+	saveRead = `INSERT INTO elsewhere_read (fleet, repository, until) VALUES ($1, $2, $3)
+ON CONFLICT (fleet, repository) DO UPDATE SET until = greatest(excluded.until, elsewhere_read.until)`
+)
+
+// SaveElsewhere is part of Store.
+func (p *Postgres) SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time) error {
+	var all pgx.Batch
+	for _, j := range jobs {
+		all.Queue(saveElsewhere, p.fleet, j.ID, j.Repository, orNull(j.Workflow), j.Name, JobOf(j.Name), j.URL, j.Place, j.Machine, j.Runner, j.Result, j.Ended,
+			orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), orNull(j.Cost))
+	}
+	for _, repository := range slices.Sorted(maps.Keys(read)) {
+		all.Queue(saveRead, p.fleet, repository, read[repository])
+	}
+	if all.Len() == 0 {
+		return nil
+	}
+	return p.written(p.pool.SendBatch(ctx, &all).Close())
+}
+
+// Elsewhere is part of Store.
+func (p *Postgres) Elsewhere(ctx context.Context, since time.Time) (all []status.Job, read map[string]time.Time, err error) {
+	read = map[string]time.Time{}
+	args := pgx.NamedArgs{"fleet": p.fleet, "from": since}
+	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		r := &reader{tx: tx}
+		r.all(ctx, `SELECT id, repository, coalesce(workflow, ''), name, url, place, machine, runner, result, ended, coalesce(waited, 0), coalesce(ran, 0), coalesce(cost, 0)
+FROM elsewhere WHERE fleet = @fleet AND ended >= @from ORDER BY ended DESC, id`, args, func(scan func(...any) error) error {
+			var j status.Job
+			var waited, ran float64
+			err := scan(&j.ID, &j.Repository, &j.Workflow, &j.Name, &j.URL, &j.Place, &j.Machine, &j.Runner, &j.Result, &j.Ended, &waited, &ran, &j.Cost)
+			j.Waited, j.Ran = seconds(waited), seconds(ran)
+			all = append(all, j)
+			return err
+		})
+		r.all(ctx, "SELECT repository, until FROM elsewhere_read WHERE fleet = @fleet", args, func(scan func(...any) error) error {
+			var repository string
+			var until time.Time
+			err := scan(&repository, &until)
+			read[repository] = until
+			return err
+		})
+		return r.err
+	})
+	if e := (*pgconn.PgError)(nil); errors.As(err, &e) && e.Code == "42P01" {
+		return nil, nil, nil // no table: nothing was ever saved
+	}
+	return all, read, err
+}
+
 // Forget is part of Store.
 func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 	if _, err := p.pool.Exec(ctx, "DELETE FROM jobs WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {
+		return p.written(err)
+	}
+	if _, err := p.pool.Exec(ctx, "DELETE FROM elsewhere WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {
 		return p.written(err)
 	}
 	_, err := p.pool.Exec(ctx, "DELETE FROM vms WHERE fleet = $1 AND seen < $2", p.fleet, before)

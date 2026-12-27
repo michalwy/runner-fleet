@@ -737,6 +737,13 @@ packages, and whether there is a metadata service at a public address.
     next to its setting. The controller that leads calculates it once an hour, with a limit of a minute, and `/metrics` only shows the last result. No decision uses it: whoever sees that a
     machine has changed changes the setting.
   - **The address with the password** is in a file, and never in the log or in an error.
+- **Jobs outside the fleet** ([manual](elsewhere.md)), only with `elsewhere` in the configuration: those of the same repositories on GitHub's own runners and at other providers.
+  - **A reader of its own** (`internal/elsewhere`), which the core does not know. Its result is a separate part of the status, so these jobs cannot get into the numbers, waits,
+    costs, limits or metrics of the fleet, and they have a table of their own.
+  - **The fleet's calls come first:** it asks once a minute, with the mark (ETag) of the last answer, because GitHub does not count an answer that is still the same. It has a limit of
+    calls, and stops while GitHub allows fewer than 2000 more in the hour.
+  - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
+  - **Places and prices are in the configuration.** The code knows only GitHub's own runners.
 - **Estimated costs of the last 24 hours** ([manual](watching.md#what-it-costs)), for people only. They are calculated anew each time from three things: when each VM existed (the clouds),
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is in the database, and a metric for each VM, which the controller reads back from
   Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.

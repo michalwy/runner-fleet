@@ -11,9 +11,6 @@ import (
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-// results translates the words of GitHub's REST API into those of its messages.
-var results = map[string]string{"success": "succeeded", github.Failure: "failed", "timed_out": "failed", github.Cancelled: "canceled"}
-
 // suffix is what follows the name of the fleet in the name of a runner: the rest of the VM's name, and four characters more.
 var suffix = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}$`)
 
@@ -81,12 +78,8 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 		if i < 0 {
 			continue
 		}
-		result := results[j.Conclusion]
-		if result == "" {
-			result = j.Conclusion
-		}
 		jobs = append(jobs, status.Job{
-			Name: j.Name, Workflow: j.Workflow, Repository: repo.Name, Profile: c.queues[i].profile, Runner: j.Runner, URL: c.runURL(repo.Name, j.Run), Result: result,
+			Name: j.Name, Workflow: j.Workflow, Repository: repo.Name, Profile: c.queues[i].profile, Runner: j.Runner, URL: c.runURL(repo.Name, j.Run), Result: github.Result(j.Conclusion),
 			Ended: j.Completed, Waited: j.Waited(), Ran: j.Ran(), Repeated: j.Repeated, Cloud: c.home(vmOf(j.Runner)),
 		})
 	}
