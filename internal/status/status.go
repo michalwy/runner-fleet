@@ -69,6 +69,7 @@ type Elsewhere struct {
 	// Unread is how many workflow runs of this time are still to be looked at, and Problem says why nothing is read at all.
 	Unread  int    `json:"unread_runs,omitempty"`
 	Problem string `json:"problem,omitempty"`
+	Priced  bool   `json:"-"` // the configuration has a price
 	// Read says until when all workflow runs of a repository that ended were read.
 	Read map[string]time.Time `json:"-"`
 }

@@ -39,10 +39,12 @@ func one(t *testing.T, p *history.Postgres, before int) {
 	if err := p.Save(t.Context(), []status.Job{job}, []history.VM{vm}); err != nil {
 		t.Fatal(err)
 	}
-	if r := report(t, p, month()); r.Now.Jobs != before+1 {
+	if r := report(t, p, fleet()); r.Now.Jobs != before+1 {
 		t.Errorf("%d jobs, want %d", r.Now.Jobs, before+1)
 	}
 }
+
+func fleet() history.Query { q := month(); q.Where = history.Fleet; return q }
 
 // Whatever an earlier version has saved is there after an update. A new step needs a file with the data of the one before it.
 func TestEarlierTables(t *testing.T) {
@@ -63,7 +65,7 @@ func TestEarlierTables(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			r := report(t, p, month())
+			r := report(t, p, fleet())
 			if r.Now.Jobs != 2 || r.Now.Failed != 1 || r.Now.Priced != 1 || len(r.Last) != 2 || r.Last[0].Name != "test (1/2)" || r.Last[0].Machine != "slow-8" {
 				t.Errorf("%+v", r)
 			}

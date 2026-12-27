@@ -182,44 +182,59 @@ func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 }
 
 // The jobs of a query. A job costs what its VM costs while it runs, divided by the slots of the VM: docs/watching.md, "What it costs".
-const chosen = `WITH every AS (
-    SELECT j.repository, coalesce(j.workflow, '') AS workflow, j.job, j.name, j.runner, j.url, j.result, j.ended, j.waited, j.ran, j.lost, j.repeated, j.given_up, j.profile,
+//
+// Those elsewhere have a place and no cloud. Their table is younger than the others, so it may be missing while a new version starts.
+const (
+	chosen = `WITH every AS (
+    SELECT ''::text AS place, j.repository, coalesce(j.workflow, '') AS workflow, j.job, j.name, j.runner, j.url, j.result, j.ended, j.waited, j.ran, j.lost, j.repeated, j.given_up, j.profile,
         coalesce(v.cloud, j.cloud, '') AS cloud, coalesce(v.type, '') AS machine, v.price * j.ran / 3600 / v.slots AS cost
     FROM jobs j LEFT JOIN vms v ON v.fleet = j.fleet AND v.name = j.vm
     WHERE j.fleet = @fleet AND j.ended >= @from AND j.ended < @to
+    /* elsewhere */
 ), chosen AS (
-    SELECT * FROM every WHERE @repository IN ('', repository) AND @cloud IN ('', cloud) AND @machine IN ('', machine)
+    SELECT * FROM every WHERE (@where = '' OR @where = CASE place WHEN '' THEN 'fleet' ELSE place END) AND @repository IN ('', repository) AND @cloud IN ('', cloud) AND @machine IN ('', machine)
         AND (@result = '' OR result = @result OR (@result = 'lost' AND lost))
         AND (@job = '' OR (repository, workflow, job) = (@job_repository, @job_workflow, @job))
 )
 `
+	others = `UNION ALL SELECT place, repository, coalesce(workflow, ''), job, name, runner, url, result, ended, waited, ran, false, false, false, '', '', machine, cost
+    FROM elsewhere WHERE fleet = @fleet AND ended >= @from AND ended < @to`
+)
 
 const numbers = `count(*), count(*) FILTER (WHERE result = 'succeeded'), count(*) FILTER (WHERE result = 'failed'), count(*) FILTER (WHERE lost),
     coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited), 0), coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY waited), 0),
     coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
     coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
-    coalesce(sum(cost), 0), count(cost)`
+    coalesce(sum(cost), 0), count(cost), count(*) FILTER (WHERE place <> ''), coalesce(sum(cost) FILTER (WHERE place <> ''), 0),
+    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited) FILTER (WHERE place = ''), 0)`
 
 func (n *Numbers) fields() []any {
-	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced}
+	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced, &n.Elsewhere, &n.ElsewhereCost, &n.FleetWaited}
 }
 
-func (g *Group) key() []any { return []any{&g.Repository, &g.Workflow, &g.Name, &g.Cloud, &g.Machine} }
+func (g *Group) key() []any {
+	return []any{&g.Repository, &g.Workflow, &g.Name, &g.Place, &g.Cloud, &g.Machine}
+}
 
 // keys are the columns that make a group.
 var keys = map[By]string{
-	ByJob: "repository, workflow, job, ''::text, ''::text", ByRepository: "repository, ''::text, ''::text, ''::text, ''::text", ByMachine: "''::text, ''::text, ''::text, cloud, machine",
+	ByJob: "repository, workflow, job, ''::text, ''::text, ''::text", ByRepository: "repository, ''::text, ''::text, ''::text, ''::text, ''::text",
+	ByMachine: "''::text, ''::text, ''::text, place, cloud, machine", ByPlace: "''::text, ''::text, ''::text, place, ''::text, ''::text",
 }
 
 // reader asks one question after the other until something fails.
 type reader struct {
-	tx  pgx.Tx
-	err error
+	tx     pgx.Tx
+	err    error
+	others bool // the table elsewhere is there
 }
 
 func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row func(scan func(...any) error) error) {
 	if r.err != nil {
 		return
+	}
+	if r.others {
+		sql = strings.Replace(sql, "/* elsewhere */", others, 1)
 	}
 	rows, err := r.tx.Query(ctx, sql, args)
 	if err != nil {
@@ -237,7 +252,7 @@ func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row fu
 
 func (p *Postgres) args(q Query) pgx.NamedArgs {
 	return pgx.NamedArgs{
-		"fleet": p.fleet, "from": q.From, "to": q.To, "repository": q.Repository, "cloud": q.Cloud, "machine": q.Machine, "result": q.Result,
+		"fleet": p.fleet, "from": q.From, "to": q.To, "repository": q.Repository, "where": q.Where, "cloud": q.Cloud, "machine": q.Machine, "result": q.Result,
 		"job_repository": q.Job.Repository, "job_workflow": q.Job.Workflow, "job": q.Job.Name,
 	}
 }
@@ -265,8 +280,13 @@ func (p *Postgres) report(ctx context.Context, tx pgx.Tx, q Query) (*Report, err
 	one := func(sql string, args pgx.NamedArgs, to ...any) {
 		r.all(ctx, sql, args, func(scan func(...any) error) error { return scan(to...) })
 	}
+	one("SELECT to_regclass('elsewhere') IS NOT NULL", args, &r.others)
 	var since *time.Time
-	one("SELECT min(ended) FROM jobs WHERE fleet = @fleet", args, &since)
+	first := "SELECT min(ended) FROM jobs WHERE fleet = @fleet"
+	if r.others {
+		first = "SELECT least((" + first + "), (SELECT min(ended) FROM elsewhere WHERE fleet = @fleet))"
+	}
+	one(first, args, &since)
 	if since != nil {
 		f.Since = *since
 	}
@@ -281,9 +301,14 @@ func (p *Postgres) report(ctx context.Context, tx pgx.Tx, q Query) (*Report, err
 		return err
 	})
 	groups := func(by By) (all []Group) {
-		r.all(ctx, chosen+"SELECT "+keys[by]+", "+numbers+" FROM chosen GROUP BY 1, 2, 3, 4, 5", args, func(scan func(...any) error) error {
+		r.all(ctx, chosen+"SELECT "+keys[by]+", array_agg(DISTINCT cloud || '|' || place), "+numbers+" FROM chosen GROUP BY 1, 2, 3, 4, 5, 6", args, func(scan func(...any) error) error {
 			var g Group
-			err := scan(append(g.key(), g.fields()...)...)
+			var spots []string
+			err := scan(slices.Concat(g.key(), []any{&spots}, g.fields())...)
+			for _, s := range spots {
+				in, place, _ := strings.Cut(s, "|")
+				g.Spots = append(g.Spots, Spot{in, place})
+			}
 			all = append(all, g)
 			return err
 		})
@@ -314,6 +339,7 @@ FROM vms WHERE fleet = @fleet AND seen >= @from AND created < @to AND @cloud IN 
 		})
 	}
 	choices("repository", &f.Repositories)
+	choices("place", &f.Places)
 	choices("cloud", &f.Clouds)
 	choices("machine", &f.MachineTypes)
 	r.all(ctx, chosen+"SELECT DISTINCT repository, workflow, job FROM every WHERE @repository IN ('', repository) ORDER BY 1, 3, 2", args, func(scan func(...any) error) error {
@@ -333,7 +359,7 @@ WHERE fleet = @fleet AND seen >= @from AND created < @to AND job_time IS NOT NUL
 		var t float64
 		err := scan(&in, &machine, &t)
 		for i := range machines {
-			if g := &machines[i]; g.Cloud == in && g.Machine == machine {
+			if g := &machines[i]; g.Place == "" && g.Cloud == in && g.Machine == machine {
 				g.JobTime = t
 			}
 		}
@@ -350,7 +376,7 @@ func (f *Report) trends(ctx context.Context, r *reader, q Query, args pgx.NamedA
 		index[f.Groups[i].place()] = i
 	}
 	r.all(ctx, chosen+"SELECT "+keys[q.By]+", date_bin(@step, ended, @from), percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FROM chosen"+
-		" WHERE result = 'succeeded' AND ran IS NOT NULL GROUP BY 1, 2, 3, 4, 5, 6", args, func(scan func(...any) error) error {
+		" WHERE result = 'succeeded' AND ran IS NOT NULL GROUP BY 1, 2, 3, 4, 5, 6, 7", args, func(scan func(...any) error) error {
 		var g Group
 		var start time.Time
 		var ran float64
@@ -366,11 +392,11 @@ func (f *Report) trends(ctx context.Context, r *reader, q Query, args pgx.NamedA
 const listed = 50
 
 func jobs(ctx context.Context, r *reader, args pgx.NamedArgs, order string) (all []Job) {
-	r.all(ctx, chosen+`SELECT repository, workflow, name, runner, url, result, ended, coalesce(waited, 0), coalesce(ran, 0), lost, repeated, given_up, profile, cloud, machine, coalesce(cost, 0)
+	r.all(ctx, chosen+`SELECT repository, workflow, name, runner, url, result, ended, coalesce(waited, 0), coalesce(ran, 0), lost, repeated, given_up, profile, place, cloud, machine, coalesce(cost, 0)
 FROM chosen ORDER BY `+order+fmt.Sprintf(", runner LIMIT %d", listed), args, func(scan func(...any) error) error {
 		var j Job
 		var waited, ran float64
-		err := scan(&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Cloud,
+		err := scan(&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Place, &j.Cloud,
 			&j.Machine, &j.Cost)
 		j.Waited, j.Ran = time.Duration(waited*float64(time.Second)), time.Duration(ran*float64(time.Second))
 		all = append(all, j)
@@ -382,10 +408,10 @@ FROM chosen ORDER BY `+order+fmt.Sprintf(", runner LIMIT %d", listed), args, fun
 // place is a job on a kind of machine.
 type place struct {
 	JobID
-	Cloud, Machine string
+	Place, Cloud, Machine string
 }
 
-func (g Group) place() place { return place{g.JobID, g.Cloud, g.Machine} }
+func (g Group) place() place { return place{g.JobID, g.Place, g.Cloud, g.Machine} }
 
 type middle struct {
 	jobs int
@@ -395,11 +421,11 @@ type middle struct {
 // middles returns the run time of each job on each kind of machine.
 func middles(ctx context.Context, r *reader, args pgx.NamedArgs) map[place]middle {
 	all := map[place]middle{}
-	r.all(ctx, chosen+`SELECT repository, workflow, job, cloud, machine, count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FROM chosen
-WHERE result = 'succeeded' AND ran > 0 GROUP BY 1, 2, 3, 4, 5`, args, func(scan func(...any) error) error {
+	r.all(ctx, chosen+`SELECT repository, workflow, job, place, cloud, machine, count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FROM chosen
+WHERE result = 'succeeded' AND ran > 0 GROUP BY 1, 2, 3, 4, 5, 6`, args, func(scan func(...any) error) error {
 		var at place
 		var m middle
-		err := scan(&at.Repository, &at.Workflow, &at.Name, &at.Cloud, &at.Machine, &m.jobs, &m.ran)
+		err := scan(&at.Repository, &at.Workflow, &at.Name, &at.Place, &at.Cloud, &at.Machine, &m.jobs, &m.ran)
 		all[at] = m
 		return err
 	})
@@ -438,7 +464,9 @@ func (f *Report) compare(q Query, now, before map[place]middle) {
 		case ByRepository:
 			key.JobID = JobID{Repository: at.Repository}
 		case ByMachine:
-			key = place{Cloud: at.Cloud, Machine: at.Machine}
+			key = place{Place: at.Place, Cloud: at.Cloud, Machine: at.Machine}
+		case ByPlace:
+			key = place{Place: at.Place}
 		}
 		if groups[key] == nil {
 			groups[key] = &mean{}
@@ -456,12 +484,12 @@ func (f *Report) compare(q Query, now, before map[place]middle) {
 	f.places = now
 }
 
-// measure compares the machines by the jobs that ran on them and on the one that has had most jobs. It returns how many jobs each comparison rests on.
+// measure compares the machines by the jobs that ran on them and on the one of the fleet that has had most jobs. It returns how many jobs each comparison rests on.
 func measure(machines []Group, places map[place]middle, least int) []int {
 	runs := make([]int, len(machines))
 	most := -1
 	for i, g := range machines {
-		if g.Machine != "" && (most < 0 || cmp.Or(cmp.Compare(g.Jobs, machines[most].Jobs), cmp.Compare(machines[most].Cloud+machines[most].Machine, g.Cloud+g.Machine)) > 0) {
+		if g.Machine != "" && g.Place == "" && (most < 0 || cmp.Or(cmp.Compare(g.Jobs, machines[most].Jobs), cmp.Compare(machines[most].Cloud+machines[most].Machine, g.Cloud+g.Machine)) > 0) {
 			most = i
 		}
 	}
@@ -473,8 +501,8 @@ func measure(machines []Group, places map[place]middle, least int) []int {
 		g := &machines[i]
 		var m mean
 		for at, n := range places {
-			with := places[place{at.JobID, of.Cloud, of.Machine}]
-			if at.Cloud == g.Cloud && at.Machine == g.Machine && g.Machine != "" && n.jobs >= least && with.jobs >= least {
+			with := places[place{at.JobID, "", of.Cloud, of.Machine}]
+			if at.Place == g.Place && at.Cloud == g.Cloud && at.Machine == g.Machine && g.Machine != "" && n.jobs >= least && with.jobs >= least {
 				m.add(n.ran/with.ran, n.jobs)
 				runs[i] += n.jobs
 			}

@@ -127,6 +127,7 @@ func (w *Watcher) Status() *status.Elsewhere {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	s := w.result
+	s.Priced = slices.ContainsFunc(w.Config.Places, func(p config.Place) bool { return len(p.Prices) > 0 })
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
 	return &s
 }

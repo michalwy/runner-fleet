@@ -131,6 +131,63 @@ func full() (status.Fleet, *status.Log) {
 	return f, log
 }
 
+// elsewhere adds jobs outside the fleet.
+func elsewhere(f status.Fleet) status.Fleet {
+	e := &status.Elsewhere{Priced: true, Current: []status.Current{
+		{Name: "docs / build", Repository: "example/app", Queued: now.Add(-8 * time.Second), Place: "Ubicloud", Machine: "ubicloud-standard-2"},
+		{Name: "dependency review", Repository: "example/app", Queued: now.Add(-24 * time.Second), Started: now.Add(-20 * time.Second), Waited: 4 * time.Second, Place: "GitHub", Machine: "ubuntu-24.04", Runner: "GitHub Actions 1", Cost: 0.006},
+	}}
+	for i := range 40 {
+		e.Ended = append(e.Ended, status.Job{ID: int64(i), Name: "storybook", Repository: []string{"example/app", "example/shop-frontend"}[i%2], Place: []string{"Ubicloud", "GitHub", "Other"}[i%3],
+			Result: []string{"succeeded", "failed"}[min(1, i%9/8)], Ended: now.Add(-time.Duration(10+30*i) * time.Minute), Waited: 9 * time.Second, Ran: 3 * time.Minute, Cost: 0.004, URL: "https://github.com/example/app/actions/runs/7"})
+	}
+	f.Elsewhere = e
+	return f
+}
+
+func TestElsewhere(t *testing.T) {
+	f, log := full()
+	h := web.New(func() status.Fleet { return f }, log, "test")
+	_, without := get(t, h, "/?jobs=all")
+	if strings.Contains(without, "lsewhere") || strings.Contains(without, "Which jobs") {
+		t.Error("the page mentions jobs elsewhere although nobody looks")
+	}
+	_, before := get(t, h, "/metrics")
+	f = elsewhere(f)
+	if _, after := get(t, h, "/metrics"); after != before {
+		t.Error("jobs elsewhere are in the metrics of the fleet")
+	}
+	_, fleet := get(t, h, "/")
+	_, all := get(t, h, "/?last=6h&jobs=all")
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		_ = os.WriteFile(dir+"/elsewhere.html", []byte(all), 0o600)
+	}
+	if strings.Contains(fleet, "storybook") || !strings.Contains(fleet, `<a href="?jobs=all">All</a>`) {
+		t.Error("at first the list has only the jobs of the fleet, and a switch")
+	}
+	for _, want := range []string{
+		"storybook", `<a href="?last=6h">Fleet</a>`, `href="?last=24h&amp;jobs=all"`, `<a href="jobs?jobs=all&amp;last=6h">`, "Elsewhere, 24 hours", `<td class="n now-n">1</td><td class="n">20</td>`, `role="img" aria-label="Ubicloud"`,
+		"Not in the list: 2 that wait and whose names GitHub has not said yet.",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	figures := func(page string) string {
+		return page[strings.Index(page, `<section class="figures">`):strings.Index(page, "<h2>Repositories")]
+	}
+	if figures(all) != figures(without) {
+		t.Error("jobs elsewhere are in the figures of the fleet")
+	}
+	if _, page := get(t, h, "/jobs?jobs=all"); strings.Count(page, "storybook</a>") != 40 {
+		t.Error("the page of all jobs lacks those elsewhere")
+	}
+	f.Elsewhere.Problem, f.Elsewhere.Unread = "GitHub refused to answer", 3
+	if _, page := get(t, h, "/?jobs=all"); !strings.Contains(page, "of 3 workflow runs that are still to be read, news from outside the fleet, because GitHub refused to answer.") {
+		t.Error("the page does not say what is missing")
+	}
+}
+
 func TestFullPage(t *testing.T) {
 	f, log := full()
 	h := web.New(func() status.Fleet { return f }, log, "test")

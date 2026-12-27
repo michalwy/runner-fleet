@@ -76,5 +76,14 @@ func TestSteadyPage(t *testing.T) {
 		} else if got != want {
 			t.Errorf("%s: other blocks than when all is calm:\n%s\nwant\n%s", one.name, got, want)
 		}
+		// Those who look elsewhere have the same blocks, whatever they choose.
+		more := one.fleet
+		more.Elsewhere = &status.Elsewhere{Problem: "GitHub refused to answer", Unread: 2}
+		h = web.New(func() status.Fleet { return more }, log, "test")
+		for _, path := range []string{"/", "/?jobs=all"} {
+			if _, page := get(t, h, path); strings.Join(block.FindAllString(page, -1), "\n") != want {
+				t.Errorf("%s: other blocks at %s", one.name, path)
+			}
+		}
 	}
 }

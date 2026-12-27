@@ -23,6 +23,7 @@ import (
 // past is a pretended database. It answers every question with the same jobs.
 type past struct {
 	asked history.Query
+	mixed bool // some jobs are elsewhere
 	err   error
 	empty bool
 }
@@ -57,12 +58,35 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 			g.Trend = append(g.Trend, g.Ran*(1+0.3*math.Sin(float64(i+j)/4)))
 		}
 		r.Groups = append(r.Groups, g)
-		r.Last = append(r.Last, history.Job{Machine: "n4d-standard-8", Cost: 0.013, Job: status.Job{Repository: id.Repository, Workflow: "CI", Name: name, Cloud: "google",
-			Result: []string{"succeeded", "failed"}[i%2], Ended: now.Add(-time.Duration(i*i*20+2) * time.Minute), Waited: 40 * time.Second, Ran: 200 * time.Second, URL: fmt.Sprintf("https://github.com/example/app/actions/runs/%d", i)}})
+		r.Last = append(r.Last, history.Job{Machine: "n4d-standard-8", Cost: 0.013, Repository: id.Repository, Workflow: "CI", Name: name, Cloud: "google",
+			Result: []string{"succeeded", "failed"}[i%2], Ended: now.Add(-time.Duration(i*i*20+2) * time.Minute), Waited: 40 * time.Second, Ran: 200 * time.Second, URL: fmt.Sprintf("https://github.com/example/app/actions/runs/%d", i)})
 	}
 	for i, m := range r.MachineTypes {
 		r.Machines = append(r.Machines, history.Group{Machine: m, Cloud: []string{"verda", "google", "aws", "google"}[i], JobTime: 1 + 0.1*float64(i), Measured: 1 + 0.15*float64(i), Change: 1,
 			Numbers: history.Numbers{Jobs: 100 + i, Succeeded: 100, Failed: i, Waited: 40, Ran: 200 + 40*float64(i), LongRun: 420 + 60*float64(i), Cost: 1.2, Priced: 100}})
+	}
+	if p.mixed {
+		r.Places = []string{"GitHub", "Ubicloud"}
+		r.Now.Elsewhere, r.Now.ElsewhereCost, r.Now.FleetWaited = 312, 2.5, 61
+		for i := range r.Steps {
+			r.Steps[i].Elsewhere, r.Steps[i].ElsewhereCost = r.Steps[i].Jobs/4, r.Steps[i].Cost/5
+		}
+		for i := range r.Groups {
+			r.Groups[i].Spots = [][]history.Spot{{{Cloud: "aws"}, {Cloud: "google"}, {Place: "Ubicloud"}}, {{Cloud: "google"}}, {{Place: "GitHub"}}}[i%3]
+			if i%3 == 2 {
+				r.Groups[i].Elsewhere = r.Groups[i].Jobs
+			}
+		}
+		r.Last[2].Place, r.Last[2].Cloud, r.Last[2].Machine = "GitHub", "", "ubuntu-24.04"
+		other := r.Machines[2]
+		other.Cloud, other.Place, other.Machine, other.Elsewhere = "", "Ubicloud", "ubicloud-standard-4", other.Jobs
+		r.Machines = append(r.Machines, other)
+		if q.By == history.ByPlace {
+			fleet, hosted := r.Machines[0], other
+			fleet.Cloud, fleet.Machine, fleet.Spots = "", "", []history.Spot{{Cloud: "aws"}, {Cloud: "google"}}
+			hosted.Place, hosted.Machine, other.Machine = "GitHub", "", ""
+			r.Groups = []history.Group{fleet, hosted, other}
+		}
 	}
 	switch {
 	case q.Job != history.JobID{}:
@@ -113,6 +137,38 @@ func TestStatistics(t *testing.T) {
 	}
 	if _, page := get(t, h, "/"); !strings.Contains(page, `<a href="statistics">Statistics</a>`) {
 		t.Error("the first page has no link to the statistics")
+	}
+}
+
+func TestStatisticsElsewhere(t *testing.T) {
+	if _, page := get(t, withPast(&past{}), "/statistics"); strings.Contains(page, ">Where") || strings.Contains(page, "lsewhere") {
+		t.Error("the page mentions places although nothing ran there")
+	}
+	p := &past{mixed: true}
+	h := withPast(p)
+	for path, want := range map[string][]string{
+		"/statistics": {
+			`<option value="fleet">Fleet</option><option value="GitHub">GitHub</option><option value="Ubicloud">Ubicloud</option>`, "312 elsewhere", "$2.50 elsewhere", "fleet: 1m01s",
+			`<span class="key second">Elsewhere</span>`, `aria-label="Ubicloud"`, `<use href="#github"/>`, "ubuntu-24.04", "52 % of the fleet", `<td class="n">–</td>`,
+		},
+		"/statistics?by=place":   {`<a href="statistics?where=fleet">Fleet</a>`, `<a href="statistics?where=Ubicloud">Ubicloud</a>`},
+		"/statistics?by=machine": {`<a href="statistics?machine=ubicloud-standard-4&amp;where=Ubicloud">ubicloud-standard-4</a>`},
+		"/statistics?where=Gone": {`<option value="Gone" selected>Gone</option>`},
+		"/statistics?job=" + url.QueryEscape("example/app|CI|test"): {"The same job in each place", "ubicloud-standard-4"},
+	} {
+		code, page := get(t, h, path)
+		if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+			_ = os.WriteFile(dir+"/mixed"+map[bool]string{true: "-job", false: ""}[strings.Contains(path, "job=")]+map[bool]string{true: "-place", false: ""}[strings.Contains(path, "by=place")]+".html", []byte(page), 0o600)
+		}
+		for _, text := range want {
+			if code != 200 || !strings.Contains(page, text) {
+				t.Errorf("%s: status %d, the page lacks %q", path, code, text)
+			}
+		}
+	}
+	get(t, h, "/statistics?where=fleet")
+	if p.asked.Where != history.Fleet {
+		t.Errorf("asks for %q", p.asked.Where)
 	}
 }
 
