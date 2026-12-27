@@ -715,8 +715,8 @@ func (p statistics) IdlePart() float64 { return p.Idle() / max(p.VMCost, 1e-9) }
 func (p statistics) CostGap() string {
 	now := p.Now
 	var all []string
-	if now.Priced > 0 && now.Priced < now.Jobs {
-		all = append(all, fmt.Sprintf("Without the cost of %d jobs, which is not known.", now.Jobs-now.Priced))
+	if unknown := now.Jobs - now.Priced - now.Free; now.Priced > 0 && unknown > 0 {
+		all = append(all, fmt.Sprintf("Without the cost of %d jobs, which is not known.", unknown))
 	}
 	if p.VMCost > 0 && p.Unpriced > 0 {
 		all = append(all, fmt.Sprintf("Without %d VMs whose price is not known.", p.Unpriced))

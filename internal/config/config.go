@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 
@@ -327,9 +329,13 @@ const GitHubPlace = "GitHub" // as in status
 
 // Place is somewhere else where jobs run.
 type Place struct {
-	Name   string             `yaml:"name"`
-	Labels []string           `yaml:"labels"` // patterns with *; the runner has one of them
-	Prices map[string]float64 `yaml:"prices"` // USD for each minute, by the same kind of patterns
+	Name    string             `yaml:"name"`
+	Labels  []string           `yaml:"labels"`  // patterns with *; the job asks for one of them
+	Runners []string           `yaml:"runners"` // or the name of the runner fits one of these patterns
+	Prices  map[string]float64 `yaml:"prices"`  // USD for each minute, by patterns of the label; 0: it costs nothing
+	// What stands for it in lists: one or two signs, or a picture. Without both it is the first letter of the name.
+	Icon     string `yaml:"icon"`
+	IconFile string `yaml:"icon_file"`
 }
 
 // Duration is written like 90s, 5m or 12h.
@@ -644,7 +650,13 @@ func (e *Elsewhere) check(k *checker) {
 		name := strings.ToLower(p.Name)
 		k.that(!seen[name] && len(p.Name) <= 30, "%s.name: need a name of its own, at most 30 long, and not all, fleet, elsewhere or other", at)
 		seen[name] = true
-		k.that(len(p.Labels) > 0 || p.Name == GitHubPlace, "%s.labels: missing", at)
+		k.that(len(p.Labels) > 0 || len(p.Runners) > 0 || p.Name == GitHubPlace, "%s.labels: missing, and there are no runners either", at)
+		k.that(p.Icon == "" || p.IconFile == "", "%s: need icon or icon_file, not both", at)
+		k.that(p.Name != GitHubPlace || p.Icon == "" && p.IconFile == "", "%s: GitHub has its own icon", at)
+		k.that(shortIcon(p.Icon), "%s.icon: need one or two signs, or one emoji, and not %q", at, p.Icon)
+		for _, r := range p.Runners {
+			k.that(pattern(r), "%s.runners: need names like example-* and not %q", at, r)
+		}
 		for _, l := range p.Labels {
 			k.that(pattern(l), "%s.labels: need labels like example-* and not %q", at, l)
 		}
@@ -653,6 +665,15 @@ func (e *Elsewhere) check(k *checker) {
 			k.that(isPrice(p.Prices[l]), "%s.prices.%s: need USD for each minute, like 0.006", at, l)
 		}
 	}
+}
+
+// shortIcon tells whether a text is as short as an icon. An emoji can have more parts than one sees, but none of them is a letter.
+func shortIcon(s string) bool {
+	most := 2
+	if !strings.ContainsFunc(s, func(r rune) bool { return r < 0x2000 }) {
+		most = 8
+	}
+	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= most && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 func (c *checker) softLimit(at string, vms int, wait Duration, maxVMs int) {

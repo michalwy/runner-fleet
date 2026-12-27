@@ -297,6 +297,16 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		}
 		defer store.Close()
 		recorder := history.Recorder{Store: store, Fleet: state, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
+		if c.Elsewhere != nil {
+			places := c.Elsewhere.Places
+			recorder.Unknown, recorder.Find = elsewhere.Other, func(machine, runner string) (string, *float64) {
+				place := elsewhere.Find(places, machine, runner)
+				if usd, ok := elsewhere.Price(places, place, machine); ok {
+					return place, &usd
+				}
+				return place, nil
+			}
+		}
 		defer beside(ctx, recorder.Run)()
 		defer beside(ctx, func(ctx context.Context) { history.Recall(ctx, store, fleet.Remember, log) })()
 		past = store
@@ -320,6 +330,9 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 			return f
 		}, lines, version())
 		server.Past, server.Speed = past, speed
+		if c.Elsewhere != nil {
+			server.Icons = web.Icons(c.Elsewhere.Places, log)
+		}
 		if c.Status.PasswordFile != "" && to.imagined == nil {
 			if server.Password, err = readPassword(c.Status.PasswordFile); err != nil {
 				return err

@@ -46,7 +46,7 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 		r.Steps = append(r.Steps, history.Step{Start: q.From.Add(time.Duration(i) * q.Step), Numbers: history.Numbers{Jobs: n, Succeeded: n - failed, Failed: failed,
 			Waited: 45 + 20*random.Float64(), LongWait: 90 + 60*random.Float64(), Ran: ran, LongRun: 2.4 * ran, Cost: 0.012 * float64(n), Priced: n}})
 	}
-	r.Now = history.Numbers{Jobs: 1042, Succeeded: 980, Failed: 47, Lost: 6, Waited: 52, LongWait: 118, Ran: 262, LongRun: 640, Cost: 12.5, Priced: 1030}
+	r.Now = history.Numbers{Jobs: 1042, Succeeded: 980, Failed: 47, Lost: 6, Waited: 52, LongWait: 118, Ran: 262, LongRun: 640, Cost: 12.5, Priced: 1020, Free: 10}
 	r.Before = history.Numbers{Jobs: 900, Succeeded: 860, Failed: 30, Lost: 2, Waited: 50, LongWait: 120, Ran: 240, LongRun: 610, Cost: 11.2, Priced: 900}
 	for i, name := range []string{"test", "build <image>", "lint", "browser tests of the whole shop with every payment", "deploy"} {
 		id := history.JobID{Repository: r.Repositories[i%2], Workflow: "CI", Name: name}

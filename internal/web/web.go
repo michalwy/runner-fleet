@@ -27,7 +27,7 @@ var script template.JS
 
 // policy allows this one script and nothing else.
 var policy = fmt.Sprintf(
-	"default-src 'none'; style-src 'self'; script-src 'sha256-%s'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+	"default-src 'none'; style-src 'self'; img-src 'self'; script-src 'sha256-%s'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 	hash(script))
 
 func hash(s template.JS) string {
@@ -64,6 +64,8 @@ type Server struct {
 	Password string
 	// Past answers for the page of the statistics. Without it there is none.
 	Past Past
+	// Icons are those of the places outside the fleet, by name. A place without one has its first letter.
+	Icons map[string]Icon
 	// Speed is how fast the machines have been, for the metrics. Nil, or without a result, there are none about it.
 	Speed func() *history.Speed
 	// Prometheus says that the history does not end at the start of the controller.
@@ -77,7 +79,7 @@ type Server struct {
 // New returns a server for a fleet. The log is where it reads the last decisions and the errors.
 func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 	s := &Server{fleet: fleet, log: log, mux: http.NewServeMux()}
-	s.page = template.Must(template.New("page.html").Funcs(functions).ParseFS(files, "page.html", "switch.html", "settings.html", "history.html", "jobs.html", "log.html", "statistics.html"))
+	s.page = template.Must(template.New("page.html").Funcs(functions).Funcs(template.FuncMap{"icon": func(place string) Icon { return s.Icons[place] }}).ParseFS(files, "page.html", "switch.html", "settings.html", "history.html", "jobs.html", "log.html", "statistics.html"))
 	s.mux.HandleFunc("GET /{$}", s.overview)
 	s.mux.HandleFunc("GET /history", s.history)
 	s.mux.HandleFunc("GET /jobs", s.jobs)
@@ -94,6 +96,7 @@ func New(fleet func() status.Fleet, log *status.Log, version string) *Server {
 	s.mux.HandleFunc("GET /settings", s.settings)
 	s.mux.Handle("POST /settings", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.set)))
 	s.mux.Handle("GET /style.css", http.FileServerFS(files))
+	s.mux.HandleFunc("GET /icon", s.icon)
 	s.mux.HandleFunc("GET /metrics", s.metrics)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	// A web page of somebody else must not read the fleet through the browser of a person who can.

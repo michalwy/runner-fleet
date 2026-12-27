@@ -20,6 +20,8 @@ type Store interface {
 	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
 	// Public corrects the jobs of a repository that an earlier version has saved without a look whether they were free.
 	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error
+	// Settle gives the jobs outside the fleet that had no place of their own the one that the configuration has for them now.
+	Settle(ctx context.Context, unknown string, find Finder) error
 	// Elsewhere returns what SaveElsewhere has saved. The jobs are those that ended since a time.
 	Elsewhere(ctx context.Context, since time.Time) ([]status.Job, map[string]time.Time, error)
 	// Forget removes what ended before a time.
@@ -28,6 +30,9 @@ type Store interface {
 	// Day returns what the page about now shows of the 24 hours before.
 	Day(ctx context.Context, now time.Time) (status.Past, error)
 }
+
+// Finder returns the place of a job by its label and the name of its runner, or nothing, and the price of a minute there. Nil: nobody knows it.
+type Finder func(machine, runner string) (place string, price *float64)
 
 // VM is one that exists or existed.
 type VM struct {
@@ -98,7 +103,8 @@ type Numbers struct {
 	// The middle value, and what one of ten exceeds. Only jobs that succeeded count for Ran. 0 if nothing is known.
 	Waited, LongWait, Ran, LongRun float64
 	Cost                           float64
-	Priced                         int // jobs whose cost is known
+	Priced                         int // jobs that cost something, if it is known how much
+	Free                           int // jobs that cost nothing
 
 	// Those that did not run in the fleet are in the numbers above too.
 	Elsewhere     int

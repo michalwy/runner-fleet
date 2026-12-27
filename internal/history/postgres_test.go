@@ -385,6 +385,52 @@ func TestReportBeforeStep(t *testing.T) {
 }
 
 // An earlier version counted the list price for jobs that were free. They are corrected once it is known that the repository is public.
+// What had no place gets the one that the configuration has for it now.
+func TestSettle(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	migrate(t, p)
+	job := func(id int64, place, machine, runner string) status.Job {
+		return status.Job{ID: id, Name: "a", Repository: "example/app", Runner: runner, Result: "succeeded", Ended: now.Add(-time.Duration(id) * time.Hour), Ran: 61 * time.Second, Place: place, Machine: machine}
+	}
+	jobs := []status.Job{job(1, "Other", "linux", "bench-1"), job(2, "Other", "arm64", "lab"), job(3, "Other", "linux", "x"), job(4, "Gone", "linux", "bench-1"), job(5, "Other", "linux", "plain")}
+	if err := p.SaveElsewhere(t.Context(), jobs, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	nothing, usd := 0.0, 0.01
+	for range 2 { // each start does it again
+		if err := p.Settle(t.Context(), "Other", func(_, runner string) (string, *float64) {
+			switch runner {
+			case "bench-1":
+				return "Workshop", &nothing
+			case "lab":
+				return "Lab", &usd
+			case "plain":
+				return "Plain", nil
+			}
+			return "", nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs[0].Place, jobs[0].Free = "Workshop", true
+	jobs[1].Place, jobs[1].Cost = "Lab", 0.02
+	jobs[4].Place = "Plain"
+	found, _, err := p.Elsewhere(t.Context(), now.Add(-24*time.Hour))
+	if err != nil || len(found) != len(jobs) {
+		t.Fatalf("%+v, %v", found, err)
+	}
+	for i, j := range found {
+		j.Ended = jobs[i].Ended
+		if j != jobs[i] {
+			t.Errorf("%+v, want %+v", j, jobs[i])
+		}
+	}
+	if r := report(t, p, month()); r.Now.Priced != 1 || r.Now.Free != 1 || r.Now.Jobs != 5 {
+		t.Errorf("%+v", r.Now)
+	}
+}
+
 func TestFree(t *testing.T) {
 	file := database(t)
 	p := open(t, "example", file)
@@ -413,7 +459,7 @@ VALUES ('example', %d, '%s', 'a', 'a', '', '%s', '%s', 'r%d', 'succeeded', '%s',
 	save(nil, map[string]bool{"example/app": true, "example/web": false})
 	r := report(t, p, month())
 	near(t, "cost", r.Now.Cost, 0.04)
-	if r.Now.Priced != 4 || r.Now.Jobs != 5 {
+	if r.Now.Priced != 4 || r.Now.Free != 1 || r.Now.Jobs != 5 {
 		t.Errorf("%+v", r.Now)
 	}
 	save(nil, map[string]bool{"example/app": false, "example/web": true}) // later that changes nothing of what is known
