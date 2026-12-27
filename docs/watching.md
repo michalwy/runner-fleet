@@ -50,7 +50,8 @@ leads to its block, and the name to the top. A narrow screen has only some of th
 
 ## Jobs that wait or run
 
-They are at the top of the list of jobs, with the time that they have waited or run so far. When a job ends it moves down to the others.
+The jobs and the VMs come first on the page, right below the numbers, so both are in sight without scrolling.
+Jobs that wait or run are at the top of their list, with the time that they have waited or run so far. When a job ends it moves down to the others.
 
 GitHub's messages do not name every job, so the controller asks for the names: at most every few seconds, and only while something waits or a
 name is missing. A job is never in the list twice: if a runner has one and GitHub has not said which, the job that has waited longest is shown as "starting" until
@@ -129,7 +130,7 @@ at its last known price, with `extra_price`. Traffic, storage, snapshots, taxes 
 | Cost of a job | The price of its VM / slots x the time that the job ran. So it does not depend on whether the other slots were in use |
 | Cost of a repository | The sum of its jobs, those that run now included |
 | Empty slots | The other slots of a VM while it had a job at least |
-| VMs without a job | A whole VM while it started, waited for a job or was deleted |
+| Idle VMs | A whole VM while it started, waited for a job or was deleted |
 | Unused | Empty slots and VMs without a job, as a part of the cost. `wait_for_slot`, a soft limit, `idle_timeout` and the number of slots change it |
 
 The card of a VM shows what it has cost since it was created, and the unused part. `Job estimate` below it is another number: [why this kind was chosen](cost.md#seeing-it). After a

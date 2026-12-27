@@ -45,58 +45,6 @@
   {{end}}{{end}}
 </section>
 
-<section>
-  <div class="title"><h2>Repositories</h2>
-    {{- if or .Day.Lost .EndedGap}}<p class="quiet note">{{if .EndedAsked}}<i class="works"></i> GitHub is being asked for the jobs that ended before. {{else}}{{with .EndedGap}}<span class="bad" title="{{.}}">▲ {{.}}</span> {{end}}{{end}}
-      {{- with .Day.Lost}}Lost: the VM was taken away. GitHub calls the job failed. {{$.Day.Repeated}} of {{.}} repeated.{{end}}</p>{{end}}</div>
-  <div class="wide"><table class="repositories">
-    <thead>
-      <tr><td></td><th colspan="2" scope="colgroup"><span>Now</span></th><th colspan="{{if .Day.Others}}5{{else}}4{{end}}" scope="colgroup"><span>Ended in 24 hours</span></th><th colspan="{{if .Priced}}3{{else}}2{{end}}" scope="colgroup"><span>On average</span></th>{{if .Priced}}<th colspan="1" scope="colgroup"><span>In 24 hours</span></th>{{end}}{{if .Elsewhere}}<th colspan="{{if .OutsidePriced}}4{{else}}3{{end}}" scope="colgroup" title="Outside the fleet. They are in no other number here"><span>Elsewhere, 24 hours</span></th>{{end}}</tr>
-      <tr>{{range .RepositoryColumns}}{{template "column" .}}{{end}}</tr>
-    </thead>
-    <tbody>
-    {{range .RepositoryRows}}
-    <tr>
-      <td title="{{.Repository}}">{{$.Short .Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
-        {{- if .Paused}} <span class="bad" title="It is public, so nothing starts for it">▲ paused</span>{{else if not .Listening}} <span class="bad" title="There is no session with GitHub">▲ no session</span>{{end}}</td>
-      <td class="n now-n">{{template "count" .AllWaiting}}</td><td class="n now-n">{{template "count" .Running}}</td>
-      <td class="n">{{template "count" (.Day.Of "succeeded")}}</td><td class="n">{{template "count" (.Day.Of "failed")}}</td><td class="n">{{template "count" (.Day.Of "canceled")}}</td>{{if $.Day.Others}}<td class="n">{{template "count" .Day.Others}}</td>{{end}}
-      <td class="n">{{if .Day.Lost}}<span class="bad">{{.Day.Lost}}</span>{{else}}{{template "count" 0}}{{end}}</td>
-      <td class="n">{{average .Day.Waited}}</td><td class="n">{{average .Day.Ran}}</td>{{if $.Priced}}<td class="n">{{money .Day.Cost}}</td><td class="n">{{money .Cost}}</td>{{end}}
-      {{- if $.Elsewhere}}{{if .First}}{{with .Outside}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{end}}{{else}}<td></td><td></td><td></td>{{if $.OutsidePriced}}<td></td>{{end}}{{end}}{{end}}
-    </tr>
-    {{end}}
-    {{- if .Watches}}
-    <tr>
-      <td title="They cannot use the fleet: {{range $i, $r := .Elsewhere.Watched}}{{if $i}}, {{end}}{{$r}}{{end}}">{{if .HasPast}}<a href="statistics?by=repository">Others ({{len .Elsewhere.Watched}})</a>{{else}}Others ({{len .Elsewhere.Watched}}){{end}}</td><td colspan="{{.FleetColumns}}"></td>
-      {{- with .Watched}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{end}}
-    </tr>
-    {{- end}}
-    </tbody>
-  </table></div>
-</section>
-
-{{if or .Priced .OutsidePriced}}
-<section id="section-costs">
-  <div class="title"><h2>Estimated cost in 24 hours</h2>
-    {{- $gap := .CostGap}}{{$outside := .OutsideGap}}
-    <p class="quiet note" title="{{with $gap}}{{.}} {{end}}{{with $outside}}{{.}} {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}">{{if or $gap $outside}}<span class="bad">▲ {{$gap}}{{if and $gap $outside}} {{end}}{{$outside}}</span> {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}</p></div>
-  <div class="wide"><table class="costs">
-    <thead><tr>{{range .CostColumns}}{{template "column" .}}{{end}}</tr></thead>
-    <tbody>
-    {{range .CloudCosts}}<tr><td>{{with .Cloud}}{{template "cloud" .}} {{if eq . "google"}}Google Cloud{{else if eq . "aws"}}AWS{{else if eq . "verda"}}Verda{{end}}{{else}}not known{{end}}</td>{{template "cost" .}}</tr>
-    {{end}}
-    {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>{{if .OutsidePriced}}Fleet{{else}}All{{end}}</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
-    {{- if .OutsidePriced}}{{range .PlaceCosts}}
-    <tr>{{$place := .Name}}<td>{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td></td><td class="n now-n"{{with .Free}} title="{{.}} free{{if eq $place "GitHub"}}: standard runners of GitHub in public repositories{{end}}"{{end}}>{{money .USD}}</td><td colspan="4"></td></tr>
-    {{- end}}
-    <tr class="sum"><td>All</td><td></td><td class="n">{{money .AllCosts}}</td><td colspan="4"></td></tr>{{end}}
-    </tbody>
-  </table></div>
-</section>
-{{end}}
-<section>{{template "chart" .EndedChart}}</section>
-
 <div class="pair">
 <section id="section-jobs">
   {{if .Elsewhere}}<div class="title"><h2>Jobs</h2>{{template "scope" .Period}}</div>{{else}}<h2>Jobs</h2>{{end}}
@@ -144,6 +92,60 @@
   {{else}}<p class="quiet">None. The next job creates one.</p>{{end}}
   </div>
 </section>
+</div>
+
+<section>
+  <div class="title"><h2>Repositories</h2>
+    {{- if or .Day.Lost .EndedGap}}<p class="quiet note">{{if .EndedAsked}}<i class="works"></i> GitHub is being asked for the jobs that ended before. {{else}}{{with .EndedGap}}<span class="bad" title="{{.}}">▲ {{.}}</span> {{end}}{{end}}
+      {{- with .Day.Lost}}Lost: the VM was taken away. GitHub calls the job failed. {{$.Day.Repeated}} of {{.}} repeated.{{end}}</p>{{end}}</div>
+  <div class="wide"><table class="repositories">
+    <thead>
+      <tr><td></td><th colspan="2" scope="colgroup"><span>Now</span></th><th colspan="{{if .Day.Others}}5{{else}}4{{end}}" scope="colgroup"><span>Ended in 24 hours</span></th><th colspan="{{if .Priced}}3{{else}}2{{end}}" scope="colgroup"><span>On average</span></th>{{if .Priced}}<th colspan="1" scope="colgroup"><span>In 24 hours</span></th>{{end}}{{if .Elsewhere}}<th colspan="{{if .OutsidePriced}}4{{else}}3{{end}}" scope="colgroup" title="Outside the fleet. They are in no other number here"><span>Elsewhere, 24 hours</span></th>{{end}}</tr>
+      <tr>{{range .RepositoryColumns}}{{template "column" .}}{{end}}</tr>
+    </thead>
+    <tbody>
+    {{range .RepositoryRows}}
+    <tr>
+      <td title="{{.Repository}}">{{$.Short .Repository}}{{if gt (len $.Profiles) 1}} <code>{{.Profile}}</code>{{end}}
+        {{- if .Paused}} <span class="bad" title="It is public, so nothing starts for it">▲ paused</span>{{else if not .Listening}} <span class="bad" title="There is no session with GitHub">▲ no session</span>{{end}}</td>
+      <td class="n now-n">{{template "count" .AllWaiting}}</td><td class="n now-n">{{template "count" .Running}}</td>
+      <td class="n">{{template "count" (.Day.Of "succeeded")}}</td><td class="n">{{template "count" (.Day.Of "failed")}}</td><td class="n">{{template "count" (.Day.Of "canceled")}}</td>{{if $.Day.Others}}<td class="n">{{template "count" .Day.Others}}</td>{{end}}
+      <td class="n">{{if .Day.Lost}}<span class="bad">{{.Day.Lost}}</span>{{else}}{{template "count" 0}}{{end}}</td>
+      <td class="n">{{average .Day.Waited}}</td><td class="n">{{average .Day.Ran}}</td>{{if $.Priced}}<td class="n">{{money .Day.Cost}}</td><td class="n">{{money .Cost}}</td>{{end}}
+      {{- if $.Elsewhere}}{{if .First}}{{with .Outside}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{end}}{{else}}<td></td><td></td><td></td>{{if $.OutsidePriced}}<td></td>{{end}}{{end}}{{end}}
+    </tr>
+    {{end}}
+    {{- if .Watches}}
+    <tr>
+      <td title="They cannot use the fleet: {{range $i, $r := .Elsewhere.Watched}}{{if $i}}, {{end}}{{$r}}{{end}}">{{if .HasPast}}<a href="statistics?by=repository">Others ({{len .Elsewhere.Watched}})</a>{{else}}Others ({{len .Elsewhere.Watched}}){{end}}</td><td colspan="{{.FleetColumns}}"></td>
+      {{- with .Watched}}<td class="n now-n">{{template "count" .Running}}</td><td class="n">{{template "count" .Ended}}</td><td class="n">{{template "count" .Failed}}</td>{{if $.OutsidePriced}}<td class="n">{{money .Cost}}</td>{{end}}{{end}}
+    </tr>
+    {{- end}}
+    </tbody>
+  </table></div>
+</section>
+
+<div class="two">
+{{if or .Priced .OutsidePriced}}
+<section id="section-costs">
+  <div class="title"><h2>Estimated cost in 24 hours</h2>
+    {{- $gap := .CostGap}}{{$outside := .OutsideGap}}
+    <p class="quiet note" title="{{with $gap}}{{.}} {{end}}{{with $outside}}{{.}} {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}">{{if or $gap $outside}}<span class="bad">▲ {{$gap}}{{if and $gap $outside}} {{end}}{{$outside}}</span> {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}</p></div>
+  <div class="wide"><table class="costs">
+    <thead><tr>{{range .CostColumns}}{{template "column" .}}{{end}}</tr></thead>
+    <tbody>
+    {{range .CloudCosts}}<tr><td>{{with .Cloud}}{{template "cloud" .}} {{if eq . "google"}}Google Cloud{{else if eq . "aws"}}AWS{{else if eq . "verda"}}Verda{{end}}{{else}}not known{{end}}</td>{{template "cost" .}}</tr>
+    {{end}}
+    {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>{{if .OutsidePriced}}Fleet{{else}}All{{end}}</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
+    {{- if .OutsidePriced}}{{range .PlaceCosts}}
+    <tr>{{$place := .Name}}<td colspan="2">{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td class="n now-n"{{with .Free}} title="{{.}} free{{if eq $place "GitHub"}}: standard runners of GitHub in public repositories{{end}}"{{end}}>{{money .USD}}</td><td colspan="4"></td></tr>
+    {{- end}}
+    <tr class="sum"><td>All</td><td></td><td class="n">{{money .AllCosts}}</td><td colspan="4"></td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+{{end}}
+<section>{{template "chart" .EndedChart}}</section>
 </div>
 
 <section id="section-charts">
@@ -294,12 +296,12 @@
 <figure>
   <figcaption><h3>{{.Title}}</h3>{{range .Lines}}{{if .Name}}<span class="key {{.Class}}">{{.Name}}</span>{{end}}{{end}}</figcaption>
   <div class="chart">
-    <svg class="axis" aria-hidden="true">{{range .Ticks}}<text x="100%" y="{{.Y}}" dy="4">{{.Text}}</text>{{end}}</svg>
-    <svg class="plot" role="img" aria-label="{{.Title}}, {{.Long}}. {{.Summary}}">
+    <svg class="axis" height="{{.Height}}" aria-hidden="true">{{range .Ticks}}<text x="100%" y="{{.Y}}" dy="4">{{.Text}}</text>{{end}}</svg>
+    <svg class="plot" height="{{.Height}}" role="img" aria-label="{{.Title}}, {{.Long}}. {{.Summary}}">
       {{range .Ticks}}<line class="grid" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>{{end}}
-      {{range .Hours}}<text x="{{.X}}%" y="150">{{.Text}}</text>{{end}}
+      {{range .Hours}}<text x="{{.X}}%" y="{{$.Low}}">{{.Text}}</text>{{end}}
       {{with .Limit}}<line class="limit" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/><text class="limit" x="100%" y="{{.Y}}" dy="-5">{{.Text}}</text>{{end}}
-      <svg width="100%" height="152" viewBox="0 0 1440 152" preserveAspectRatio="none">
+      <svg width="100%" height="{{.Height}}" viewBox="0 0 1440 {{.Height}}" preserveAspectRatio="none">
         {{range .Lines}}{{if .Area}}<path class="area {{.Class}}" d="{{.Area}}"/>{{end}}{{if .Path}}<path class="line {{.Class}}" d="{{.Path}}"/>{{end}}{{end}}
         {{range .Columns}}<rect class="column {{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"/>{{end}}
         {{range .Spots}}<rect class="spot" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"><title>{{.Text}}</title></rect>{{end}}

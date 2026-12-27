@@ -96,6 +96,9 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .log + p { margin-top: 8px; }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0; }
 .pair > section { display: flex; flex-direction: column; max-height: 580px; margin: 0; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0; }
+.two > section { min-width: 0; margin: 0; }
+@media (min-width: 1400px) { .two:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 /* Always one line above the list, so the list does not move when jobs begin to wait. */
 .why, #why { flex: none; margin: 0 0 8px; font-size: 13px; }
 #why summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -120,7 +123,7 @@ th.n:last-child, td.n:last-child { padding-right: 0; }
 .repositories th[colspan] span { display: block; border-bottom: 1px solid var(--line); }
 .repositories th:not([colspan]), .repositories tbody td { padding-right: 0; padding-left: 12px; }
 .repositories tr > :first-child { padding-left: 0; }
-.costs { table-layout: fixed; min-width: 760px; }
+.costs { table-layout: fixed; min-width: 620px; }
 .costs th:first-child { width: 22%; }
 .costs th, .costs td { padding-right: 0; padding-left: 12px; }
 .costs tr > :first-child { padding-left: 0; }
@@ -155,6 +158,13 @@ time { font-variant-numeric: tabular-nums; }
 .jobs th.n { min-width: 72px; }
 .jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
 .jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 1100px) and (max-width: 1860px) { /* two blocks side by side in a small window: the list keeps all its columns */
+  .pair .jobs :is(th, td) { padding-right: 6px; }
+  .pair .jobs .for { max-width: 78px; }
+  .pair .jobs th.n { min-width: 54px; }
+  .pair .jobs .name { min-width: 100px; }
+  .pair .jobs small { display: none; } /* the block of the repositories counts the lost VMs, and the list of all jobs names them */
+}
 /* All cards have the same width, and their columns too. Profiles with one variant are side by side, so no half stays empty. With prices
    the tables have three more columns: the width is what all of them need, so none is out of sight. */
 .variants, .profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
@@ -235,8 +245,8 @@ figcaption h3 { margin: 0; }
 .key.second::before { background: var(--second); }
 .chart { display: flex; gap: 8px; }
 .chart svg { display: block; overflow: visible; }
-.axis { flex: none; width: 32px; height: 156px; }
-.plot { flex: 1; min-width: 0; height: 156px; }
+.axis { flex: none; width: 32px; }
+.plot { flex: 1; min-width: 0; }
 .chart text { fill: var(--quiet); font-size: 12px; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .axis text, .chart text.limit { text-anchor: end; }
 .grid { stroke: var(--line); }
