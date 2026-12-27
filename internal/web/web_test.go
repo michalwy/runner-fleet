@@ -120,7 +120,7 @@ func TestPricesOnPage(t *testing.T) {
 	h.Switch, h.Password = func(context.Context, string, string, time.Time) error { return nil }, "a long password"
 	_, page := get(t, h, "/")
 	for _, want := range []string{
-		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `0.4000 <small>configured</small>`, "not used</span>", "above max_price",
+		`<td class="n">0.0512</td>`, `<td class="n">0.75</td><td class="n">0.0192</td>`, `<td class="n">0.4000</td>`, `<span class="quiet">configured price</span>`, "not used</span>", "above max_price",
 		`<span class="quiet">not known</span>`, "Those within 10 % of it count as equal", "None above 0.3 USD an hour is used.",
 		`title="the lowest cost: because">Job estimate: $0.0512/h × 1.25 / 2 jobs = $0.0320</p>`, `title="without a price, the only one of tier 1">by order</p>`, "Not all prices of google can be read", "it needs a permission",
 	} {

@@ -216,15 +216,15 @@
   <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
 </dl>
 <div class="wide"><table class="candidates{{if .ChooseBy}} priced{{end}}">
-  <thead><tr><th title="{{if .ChooseBy}}By {{.ChooseBy}}, as the prices are now{{else}}The first that has room is taken{{end}}. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th>Machine</th><th>Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n">Memory per job</th>{{end}}
-    {{- if .ChooseBy}}<th class="n" title="USD for each hour of the VM">Price</th><th class="n" title="How long a job takes, compared with the others">Job time</th><th class="n" title="Price x job time / jobs per VM, in USD: what a job costs that takes an hour at a job time of 1">Job cost</th>{{end}}<th>Zone</th></tr></thead>
+  <thead><tr><th title="{{if .ChooseBy}}By {{.ChooseBy}}, as the prices are now{{else}}The first that has room is taken{{end}}. Of those with the same number, one is drawn for each new VM">Order</th><th>Cloud</th><th class="machine">Machine</th><th class="kind">Kind</th>{{if .Mixed}}<th class="n">Jobs per VM</th><th class="n memory">Memory per job</th>{{end}}
+    {{- if .ChooseBy}}<th class="n price" title="USD for each hour of the VM">Price</th><th class="n" title="How long a job takes, compared with the others">Job time</th><th class="n" title="Price x job time / jobs per VM, in USD: what a job costs that takes an hour at a job time of 1">Job cost</th>{{end}}<th>Zone</th></tr></thead>
   <tbody>
   {{range .Candidates}}
   <tr><td>{{if .TooDear}}<span class="quiet">not used</span>{{else}}{{.Tier}}{{end}}</td><td>{{template "cloud" .Cloud}}</td><td>{{.Type}}</td><td>{{if .Spot}}Spot{{else}}on demand{{end}}</td>
     {{- if $.Mixed}}{{with $.Of .}}<td class="n">{{.Slots}}</td><td class="n">{{size .JobMemory}}{{with .DockerMemory}} <small>{{size .}} Docker</small>{{end}}</td>{{end}}{{end}}
-    {{- if $.ChooseBy}}<td class="n">{{if .Price}}{{usd .Price}}{{if .PriceFrom.IsZero}} <small>configured</small>{{end}}{{else}}<span class="quiet">not known</span>{{end}}</td>
+    {{- if $.ChooseBy}}<td class="n">{{if .Price}}{{usd .Price}}{{else}}<span class="quiet">not known</span>{{end}}</td>
     <td class="n">{{.JobTime}}</td><td class="n">{{if .Cost}}{{usd .Cost}}{{end}}</td>{{end}}
-    <td>{{.Zone}}{{if .TooDear}} <span class="quiet">above max_price</span>{{end}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{stamp .AloneUntil $.Now}} more</span>{{end}}</td></tr>
+    <td>{{.Zone}}{{if and $.ChooseBy .Price .PriceFrom.IsZero}} <span class="quiet">configured price</span>{{end}}{{if .TooDear}} <span class="quiet">above max_price</span>{{end}}{{if not .AloneUntil.IsZero}} <span class="bad" title="{{.Reason}}">▲ not tried for {{stamp .AloneUntil $.Now}} more</span>{{end}}</td></tr>
   {{end}}
   </tbody>
 </table></div>
