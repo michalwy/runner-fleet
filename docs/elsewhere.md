@@ -42,6 +42,8 @@ elsewhere:
 - **`github`:** take a second GitHub App for this. That of the fleet may administer each repository for which it is installed, so do not install it where the fleet does not work. The second one
   needs no webhook and only the repository permissions *Actions: read* and *Metadata: read*. Install it for **all repositories** of the account, those of the fleet included: the controller
   then asks for everything on this page with it, and its calls are not taken from those of the fleet. A private App can only be installed for the account that owns it.
+- **Its key is still a secret:** *Actions: read* covers the logs and artifacts of private repositories too, not only the list of jobs. The controller never asks for them, but whoever has the key
+  can.
 - **Without `github`** the App of the fleet is used, with a token that can only read. It sees only the repositories for which it is installed.
 - If the key is missing or does not work, the page and the log say so, and the fleet goes on.
 
