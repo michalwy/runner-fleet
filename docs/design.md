@@ -162,8 +162,9 @@ a profile, the third job waits for the slot of the short one. It costs waiting t
   broken, of another variant, or that makes room for another profile does not count. So `forever` is safe: when the last such VM stops
   counting, the job gets a new one.
 - Otherwise the wait ends after `wait_for_slot`, counted from when the job was assigned without finding a slot. GitHub only says how many jobs there are, so
-  the controller counts the oldest one first. A job that GitHub withdraws and assigns again within a minute (section 3) goes on waiting. A restart
-  of the controller begins the wait anew.
+  the controller counts the oldest one first. A job that GitHub withdraws and assigns again within a minute (section 3) goes on waiting.
+- **A restart does not begin the wait anew.** The REST API says since when each job is queued, and the controller asks it while jobs wait (section 8). An age only
+  gets older by that. If the API does not answer, the wait counts from the start of the controller.
 - With `forever`, a job can wait as long as the longest job on the VMs takes. Whoever has jobs of hours next to urgent ones sets a time, or gives
   the urgent ones a profile of their own.
 
@@ -173,9 +174,11 @@ then, so that VM is full at once and wastes hardly anything.
 
 - Every job that has waited long enough may get a VM, so a long queue can bring several at once. Adding one after the other saved hardly more in the simulator, and jobs waited
   longer.
-- The VMs of all profiles count, and those that go. So the first VM of a profile can have to wait too, but never longer than `soft_max_wait`.
+- The VMs of all profiles count, and those that go.
+- **A job waits only while its profile has a VM that will have room**, as with `wait_for_slot`. VMs of other profiles can never take it, so waiting for them would save
+  nothing: the same VM would come later. So the first VM of a profile comes at once, also above the soft limit.
 - `wait_for_slot` still holds: a job that has waited long enough but would not fill the new VM goes on waiting for a slot.
-- The wait counts from when GitHub assigns the job. So the controller reports a capacity of 1000 instead of `max_vms` times the slots; otherwise the
+- The wait counts from when GitHub assigns the job, or from when it was queued as soon as the REST API has said that. So the controller reports a capacity of 1000 instead of `max_vms` times the slots; otherwise the
   jobs that GitHub keeps back would begin to wait only when it is their turn.
 
 **Docker's data in memory, if wanted.** Installing packages and unpacking images write many small files, and disks that are reached
@@ -650,7 +653,7 @@ What a first try with real VMs showed is in [section 10](#the-first-try-at-aws).
   broken or goes says why and since when.
 - **Jobs that wait or run** are in the same list as those that ended. The messages do not name jobs for which there is no room, and tell a new
   controller nothing about the jobs that run already. So the controller asks the REST API, only while there is something it does not know, with
-  a pause after each answer that grows with the number of calls. No decision depends on it.
+  a pause after each answer that grows with the number of calls. Decisions use only one thing of it: how long the jobs have waited (section 4).
 - **Jobs that ended in the last 24 hours:** results, losses and repeats for each repository, average waiting and running time, and a list with
   links. A new controller asks GitHub for them, because GitHub is the only one who knows the jobs that ended while none ran. It recognises
   its own by the names of their runners, which no other job ever had, so none counts twice. Names of jobs do not go into metrics: each
