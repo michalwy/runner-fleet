@@ -23,7 +23,7 @@ func (c *Controller) priceNow(v *vm) float64 {
 			continue
 		}
 		own := id.Profile == v.profile && id.Variant == v.variant
-		if p, _ := c.priceOf(m); p > 0 && (own || usd == 0) {
+		if p := c.priceOf(m).USD; p > 0 && (own || usd == 0) {
 			if usd = p; own {
 				break
 			}

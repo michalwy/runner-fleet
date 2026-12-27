@@ -29,7 +29,13 @@ type Provider interface {
 // Pricer is a Provider that knows what its Spot VMs cost now.
 type Pricer interface {
 	// SpotPrices returns the prices in USD for one hour of a machine. Those that it could not read are missing, and the error says why.
-	SpotPrices(ctx context.Context, kinds []Kind) (map[Kind]float64, error)
+	SpotPrices(ctx context.Context, kinds []Kind) (map[Kind]Price, error)
+}
+
+// Price is what a Spot VM costs.
+type Price struct {
+	USD   float64
+	Since time.Time // when the cloud set it, zero if it does not say
 }
 
 // Slow is a Provider whose VMs need longer than usual until their agents report.

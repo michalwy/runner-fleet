@@ -196,7 +196,8 @@ func (c *Controller) profile(name string, all policy.Settings, known policy.Stat
 				candidate.Own = &of
 			}
 			way := policy.Candidate{Tier: m.Tier, Slots: v.Of(candidate).Slots, JobTime: m.JobTime}
-			way.Price, candidate.PriceFrom = c.priceOf(m)
+			p := c.priceOf(m)
+			way.Price, candidate.PriceFrom, candidate.PriceSince = p.USD, p.read, p.Since
 			candidate.JobTime, candidate.Price, candidate.Cost = m.JobTime, way.Price, way.Cost()
 			ways, v.Candidates = append(ways, way), append(v.Candidates, candidate)
 		}

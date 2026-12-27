@@ -61,6 +61,9 @@ func TestPrices(t *testing.T) {
 			p.Candidates[3].Price != 0.5 || !p.Candidates[3].PriceFrom.IsZero() || p.Candidates[2].Price < 0.1099 || p.Candidates[2].Tier != 3 {
 			t.Errorf("candidates %+v", p.Candidates)
 		}
+		if a := p.Candidates[0]; !a.PriceSince.Before(a.PriceFrom) || !p.Candidates[3].PriceSince.IsZero() {
+			t.Errorf("the first price was read %v and holds since %v", a.PriceFrom, a.PriceSince)
+		}
 		here.Store(50)
 		time.Sleep(time.Hour)
 		run("google")
@@ -70,6 +73,9 @@ func TestPrices(t *testing.T) {
 		time.Sleep(2 * time.Hour)
 		if s := f.status(); len(s.PriceProblems) != 1 || s.PriceProblems[0].Cloud != "google" {
 			t.Errorf("problems %+v", s.PriceProblems)
+		}
+		if old := time.Since(f.status().Profiles[0].Variants[0].Candidates[0].PriceFrom); old < 2*time.Hour {
+			t.Errorf("the price of Google was read %v ago", old)
 		}
 		run("google")
 		_ = stop()

@@ -548,7 +548,7 @@ func TestPrices(t *testing.T) {
 		}
 		small, large, unknown := cloud.Kind{Type: "CPU-TURIN.4V.16G", Zone: "FIN-03"}, cloud.Kind{Type: "CPU-TURIN.8V.32G", Zone: "FIN-01"}, cloud.Kind{Type: "CPU-TURIN.1V.1G", Zone: "FIN-01"}
 		prices, err := provider(w).SpotPrices(t.Context(), []cloud.Kind{small, large, unknown})
-		if prices[small] != 0.05 || prices[large] != 0.09 || len(prices) != 2 || err == nil || !strings.Contains(err.Error(), "CPU-TURIN.1V.1G") {
+		if prices[small] != (cloud.Price{USD: 0.05}) || prices[large] != (cloud.Price{USD: 0.09}) || len(prices) != 2 || err == nil || !strings.Contains(err.Error(), "CPU-TURIN.1V.1G") {
 			t.Errorf("prices %v, %v", prices, err)
 		}
 	})

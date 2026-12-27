@@ -17,12 +17,12 @@ import (
 )
 
 // SpotPrices is part of cloud.Pricer. AWS has a price for each zone.
-func (a *AWS) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]float64, error) {
+func (a *AWS) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kind]cloud.Price, error) {
 	regions := map[string][]cloud.Kind{}
 	for _, k := range kinds {
 		regions[regionOf(k.Zone)] = append(regions[regionOf(k.Zone)], k)
 	}
-	all := map[cloud.Kind]float64{}
+	all := map[cloud.Kind]cloud.Price{}
 	var errs []error
 	for _, region := range slices.Sorted(maps.Keys(regions)) {
 		if err := a.spotPrices(ctx, region, regions[region], all); err != nil {
@@ -37,14 +37,13 @@ func (a *AWS) SpotPrices(ctx context.Context, kinds []cloud.Kind) (map[cloud.Kin
 	return all, errors.Join(errs...)
 }
 
-func (a *AWS) spotPrices(ctx context.Context, region string, kinds []cloud.Kind, all map[cloud.Kind]float64) error {
+func (a *AWS) spotPrices(ctx context.Context, region string, kinds []cloud.Kind, all map[cloud.Kind]cloud.Price) error {
 	var machines []types.InstanceType
 	for _, k := range kinds {
 		if t := types.InstanceType(k.Type); !slices.Contains(machines, t) {
 			machines = append(machines, t)
 		}
 	}
-	newest := map[cloud.Kind]time.Time{}
 	// From now on means: the last change before now, for each type and zone.
 	pages := ec2.NewDescribeSpotPriceHistoryPaginator(a.ec2[region], &ec2.DescribeSpotPriceHistoryInput{
 		InstanceTypes: machines, ProductDescriptions: []string{"Linux/UNIX"}, StartTime: new(time.Now()),
@@ -61,10 +60,10 @@ func (a *AWS) spotPrices(ctx context.Context, region string, kinds []cloud.Kind,
 			k := cloud.Kind{Type: string(p.InstanceType), Zone: sdk.ToString(p.AvailabilityZone)}
 			usd, err := strconv.ParseFloat(sdk.ToString(p.SpotPrice), 64)
 			at := sdk.ToTime(p.Timestamp)
-			if err != nil || usd <= 0 || !slices.Contains(kinds, k) || !newest[k].IsZero() && !at.After(newest[k]) {
+			if err != nil || usd <= 0 || !slices.Contains(kinds, k) || !all[k].Since.IsZero() && !at.After(all[k].Since) {
 				continue
 			}
-			all[k], newest[k] = usd, at
+			all[k] = cloud.Price{USD: usd, Since: at}
 		}
 	}
 	return nil

@@ -769,7 +769,7 @@ func (c *Controller) state(now time.Time) policy.State {
 	for _, id := range c.candidates {
 		own := c.settings.Profiles[id.Profile][id.Variant].Candidates[id.Index]
 		way := policy.Candidate{ID: id, Cloud: own.Cloud, Silent: c.reach[own.Cloud].answered.IsZero(), Tier: own.Tier, Slots: own.Slots, Spot: own.Spot, JobTime: own.JobTime}
-		way.Price, _ = c.priceOf(own)
+		way.Price = c.priceOf(own).USD
 		if b := c.blocks[id]; b != nil {
 			way.Blocked = b.until
 		}
@@ -826,7 +826,7 @@ func (c *Controller) create(ctx context.Context, a policy.Create, now time.Time)
 	v := newVM(cloud.Ref{Zone: m.Zone, Name: c.settings.Fleet + "-" + random(4)}, id.Profile, id.Variant, now)
 	v.machine = status.Machine{Cloud: m.Cloud, Type: m.Type, Zone: m.Zone, Spot: m.Spot}
 	v.candidate, v.limits, v.slots, v.choice = id, variant.limits(own), a.Slots, a.Choice
-	v.price, _ = c.priceOf(own)
+	v.price = c.priceOf(own).USD
 	v.jobTime = own.JobTime
 	if v.chosenBy = c.settings.Policy.Profiles[id.Profile].ChooseOf(id.Variant).By; v.chosenBy != "" && v.price <= 0 {
 		v.chosenBy = "order"

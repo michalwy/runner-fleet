@@ -21,8 +21,11 @@ func TestProfiles(t *testing.T) {
 		{Tier: 2, Machine: status.Machine{Cloud: "google", Type: "n2d-standard-8", Zone: "europe-west4-b", Spot: true}},
 	}
 	for i := range candidates {
-		candidates[i].Price, candidates[i].JobTime, candidates[i].Cost, candidates[i].PriceFrom = 0.1111*float64(i+1), 1.25, 0.0694*float64(i+1), time.Now()
+		candidates[i].Price, candidates[i].JobTime, candidates[i].Cost, candidates[i].PriceFrom = 0.1111*float64(i+1), 1.25, 0.0694*float64(i+1), now
 	}
+	// Read a while ago, not for long, from the configuration, and just now.
+	candidates[0].PriceFrom, candidates[0].PriceSince = now.Add(-25*time.Minute-30*time.Second), now.Add(-30*time.Hour)
+	candidates[1].PriceFrom, candidates[2].PriceFrom = now.Add(-3*time.Hour-12*time.Minute-30*time.Second), time.Time{}
 	variant := func(name, by string, c []status.Candidate) status.Variant {
 		return status.Variant{Name: name, ChooseBy: by, Similar: 0.1, Sharing: sharing, SoftMaxVMs: 2, SoftMaxWait: 15 * time.Minute, Candidates: c}
 	}
@@ -49,6 +52,9 @@ func TestProfiles(t *testing.T) {
 		`<td class="n first">21</td><td class="n"><span class="bad">3</span></td><td class="n">6</td><td class="n">18.4 h</td><td class="n">212</td>`,
 		`<td class="n">$2.04</td><td class="n">$0.010</td><td class="n">26 %</td>`,
 		`<td class="n first">24</td><td class="n"><span class="bad">4</span></td><td class="n">20</td><td class="n">20.0 h</td><td class="n">223</td>`, // of the variant
+		`data-short>25m</time>`, `. The cloud has had it since `, `data-short>now</time>`,
+		`It could not be read again after that">▲ <time`, `data-short>3h</time>`,
+		`<td class="n">0.3333</td><td class="n"><span class="quiet" title="The price is from the configuration">config</span></td>`,
 		`<tr class="gone"><td><span class="quiet" title="Not in the configuration any more">`,
 		"Both are counted since 1 Dec, 09:00 UTC.",
 	} {

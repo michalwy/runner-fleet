@@ -40,20 +40,21 @@ func (p *priceless) reason() string {
 
 // price is what a cloud said last.
 type price struct {
-	usd float64
-	at  time.Time
+	cloud.Price
+	read time.Time
 }
 
-// priceOf returns what a VM costs in an hour, with everything, and when its cloud said that. The time is zero if it is from the
-// configuration. The price is 0 if nobody knows it. The lock must be held.
-func (c *Controller) priceOf(m Candidate) (float64, time.Time) {
+// priceOf returns what a VM costs in an hour, with everything. The time of the reading is zero if it is from the configuration.
+// The price is 0 if nobody knows it. The lock must be held.
+func (c *Controller) priceOf(m Candidate) price {
 	if p, ok := c.prices[cloud.Kind{Type: m.Type, Zone: m.Zone}]; ok && m.Spot {
-		return p.usd + m.Extra, p.at
+		p.USD += m.Extra
+		return p
 	}
 	if m.Price == 0 {
-		return 0, time.Time{}
+		return price{}
 	}
-	return m.Price + m.Extra, time.Time{}
+	return price{Price: cloud.Price{USD: m.Price + m.Extra}}
 }
 
 // pricedKinds returns the Spot VMs of a cloud whose price matters.
@@ -100,12 +101,12 @@ func (c *Controller) watchPrices(ctx context.Context, in string) {
 	}
 }
 
-func (c *Controller) learnPrices(in string, found map[cloud.Kind]float64, err error) {
+func (c *Controller) learnPrices(in string, found map[cloud.Kind]cloud.Price, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	for k, usd := range found {
-		c.prices[k] = price{usd, now}
+	for k, p := range found {
+		c.prices[k] = price{p, now}
 	}
 	p := c.priceless[in]
 	if err == nil {

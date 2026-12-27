@@ -39,6 +39,7 @@ var functions = template.FuncMap{
 	"look":     func() string { return look },
 	"at":       func(v status.Variant, p status.Profile, now time.Time) variantAt { return variantAt{v, p, now} },
 	"stamp":    stamp,
+	"age":      age,
 	"when":     when,
 	"live":     live,
 	"paces":    paces,
@@ -96,6 +97,27 @@ func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z")
 // stamp writes how far away a time is, with the time itself for whoever points at it. The script of the page keeps it right.
 func stamp(t, now time.Time) template.HTML {
 	return template.HTML(fmt.Sprintf(`<time datetime="%s" title="%s">%s</time>`, iso(t), t.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), elapsed(now.Sub(t).Abs()))) //nolint:gosec // no text of others
+}
+
+// priceOld is when people are told that a price is old. Usually it is read each hour.
+const priceOld = 90 * time.Minute
+
+// age is the cell of a price with how long ago it was read: now, 25m, 3h. The script of the page keeps it right.
+func age(c status.Candidate, now time.Time) template.HTML {
+	old, text := now.Sub(c.PriceFrom), "now"
+	if old >= time.Hour {
+		text = fmt.Sprintf("%dh", int(old.Hours()))
+	} else if old >= time.Minute {
+		text = fmt.Sprintf("%dm", int(old.Minutes()))
+	}
+	title, mark, class := "The price was read "+c.PriceFrom.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), "", "quiet"
+	if !c.PriceSince.IsZero() {
+		title += ". The cloud has had it since " + c.PriceSince.UTC().Format("Mon 2 Jan, 15:04 UTC")
+	}
+	if old >= priceOld {
+		title, mark, class = title+". It could not be read again after that", "▲ ", "bad"
+	}
+	return template.HTML(fmt.Sprintf(`<span class="%s" title="%s">%s<time datetime="%s" data-short>%s</time></span>`, class, title, mark, iso(c.PriceFrom), text)) //nolint:gosec // no text of others
 }
 
 // live is how long a job has waited or run that still does. It has its seconds after an hour too.
