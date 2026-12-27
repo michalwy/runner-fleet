@@ -37,6 +37,7 @@ var functions = template.FuncMap{
 	"stamp":    stamp,
 	"when":     when,
 	"live":     live,
+	"paces":    paces,
 	"iso":      iso,
 	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
 	"money":    money,
@@ -67,6 +68,22 @@ type variantAt struct {
 }
 
 func (v variantAt) Active() bool { return v.Name != "" && v.Name == v.Profile.Active }
+
+// pace is how often a page is new.
+type pace struct{ time.Duration }
+
+func (p pace) String() string { return brief(p.Duration) }
+
+func paces(all ...string) (paces []pace, err error) {
+	for _, text := range all {
+		d, err := time.ParseDuration(text)
+		if err != nil {
+			return nil, err
+		}
+		paces = append(paces, pace{d})
+	}
+	return paces, nil
+}
 
 func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 

@@ -9,7 +9,7 @@ status:
 
 | Path | What |
 |---|---|
-| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that wait, run and have ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 10 seconds ([more](#the-page-during-an-update)) |
+| `/` | Page for people: what waits and why, the VMs and what runs on them, the jobs that wait, run and have ended, charts of the last 24 hours, the last decisions, warnings and errors. It is new every 5 seconds, or as often as you choose ([more](#the-page-during-an-update)) |
 | `/jobs` | All jobs that wait or run, and those that ended in the last 24 hours |
 | `/log` | The last 200 decisions, warnings and errors |
 | `/statistics` | Statistics of up to a year, only with a database: [manual](statistics.md) |
@@ -29,7 +29,7 @@ The small icon at VMs, kinds of VMs and jobs says in which cloud they are. A clo
 A VM that is **deleting** says why and for how long. Its runners are taken away from GitHub first, then the cloud gets the order. The VM
 stays on the page and counts for the limits until the cloud does not list it any more, usually within a minute or two.
 
-The page is new every 10 seconds, and **nothing on it moves when something comes or goes** on a wide screen: every block is always there. What keeps jobs waiting is
+The page is new every 5 seconds, and **nothing on it moves when something comes or goes** on a wide screen: every block is always there. What keeps jobs waiting is
 one line in the block of the jobs. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
 does not answer, or the VM hours are used up.
 
@@ -121,13 +121,15 @@ The counters lack the time in which no controller ran.
 
 ## The page during an update
 
-A small script gets the new content every 10 seconds. While the controller does not answer, or a proxy in front of it answers with an error, the
+A small script gets the new content every 5 seconds. The list at the top right changes that to 10 seconds, 30 seconds, a minute or never, and the button beside it loads the
+page at once. The browser remembers the choice, for this page and for the [statistics](statistics.md) apart. With "Off" the page says in red how old it is, and its times still
+count on. A load only reads what the controller has in memory: it asks neither GitHub nor a cloud nor Prometheus, so it costs no calls. While the controller does not answer, or a proxy in front of it answers with an error, the
 last content stays, with a note of when it is from. The page tries again every 5 seconds and goes on by itself. Without scripts the browser loads the
-whole page again, and then a failure ends in its error page.
+whole page again every 10 seconds, and then a failure ends in its error page.
 
 Times are written as how long ago they were. In the lists of jobs and decisions, those of more than an hour ago are the time itself, with the date
 if it was another day. Point at a time to see it to the second. The script counts them on each second, by the clock of the controller and also without
-a connection: so does the time that a job waits or runs, until it ends. Costs and all other numbers are new every 10 seconds. All
+a connection: so does the time that a job waits or runs, until it ends. Costs and all other numbers are new with the page. All
 times, those of the charts too, are in UTC.
 
 How to have hardly any gap at all is in [setup](setup.md#update).
