@@ -5,29 +5,46 @@
 (() => {
   const every = 10_000, soon = 5_000, patience = 15_000; // milliseconds
   const pause = () => 1000 * document.body.dataset.every || every; // some pages are new less often
-  let timer, turn = 0, lost = false, shown = Date.now();
+  let timer, turn = 0, lost = false, ahead;
 
-  // Times are written as how far away they are, and get older while the page is open, also without a connection. The clock of this
-  // computer only says how much time has passed.
+  // How far the controller's clock is ahead of the one here. Each answer was on its way for a while, so it says too little, and the
+  // largest is the best: with it no time ever goes back. If they are far apart, somebody has set a clock.
+  function compare() {
+    const one = Date.parse(document.body.dataset.now) - Date.now();
+    ahead = Math.abs(one - ahead) < patience ? Math.max(one, ahead) : one;
+  }
+
+  // Times are written as how far away they are, and get older each second while the page is open, also without a connection.
   function tell() {
-    const now = Date.parse(document.body.dataset.now) + Date.now() - shown;
+    const now = Date.now() + ahead, second = (t) => Math.floor(t / 1000); // all change at the same moment
     const write = (e, text) => e.textContent === text || (e.textContent = text);
     for (const e of document.querySelectorAll("time")) {
-      write(e, span(Math.floor(Math.abs(now - Date.parse(e.dateTime)) / 1000)));
+      const seconds = Math.abs(second(now) - second(Date.parse(e.dateTime)));
+      write(e, "exact" in e.dataset ? counted(seconds) : elapsed(seconds));
     }
     const today = new Date(now).toISOString().slice(0, 10);
     for (const e of document.querySelectorAll("[data-at]")) { // like the function "when" in page.go
-      const { at, full } = e.dataset, seconds = Math.floor((now - Date.parse(at)) / 1000);
-      write(e, seconds < 3600 ? `${span(Math.max(0, seconds))} ago` : at.startsWith(today) ? full.slice(-5) : full);
+      const { at, full } = e.dataset, seconds = second(now) - second(Date.parse(at));
+      write(e, seconds < 3600 ? `${elapsed(Math.max(0, seconds))} ago` : at.startsWith(today) ? full.slice(-5) : full);
     }
   }
 
-  function span(seconds) { // like the function of the same name in page.go
+  // These two are like the functions of the same names in page.go.
+  function elapsed(seconds) {
     const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
-    if (!minutes) {
-      return `${seconds}s`;
+    return hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : counted(seconds);
+  }
+
+  function counted(seconds) {
+    const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60), two = (n) => String(n % 60).padStart(2, "0");
+    return hours ? `${hours}h${two(minutes)}m${two(seconds)}s` : minutes ? `${minutes}m${two(seconds)}s` : `${seconds}s`;
+  }
+
+  function tick() {
+    if (!document.hidden) {
+      tell();
     }
-    return hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`;
+    setTimeout(tick, 1010 - (((Date.now() + ahead) % 1000) + 1000) % 1000); // just after the next second begins
   }
 
   // All animations count from the start of the page and not of their element, so new content goes on where the old one was.
@@ -81,12 +98,17 @@
   function show(next) {
     const focused = document.activeElement?.getAttribute("href"), area = document.activeElement?.id;
     const areas = [...document.querySelectorAll(".scroll")].map((e) => [e.id, e.scrollLeft, e.scrollTop]);
+    const open = [...document.querySelectorAll("details[open]")].map((e) => e.id);
     const [x, y] = [scrollX, scrollY];
     document.title = next.title;
     Object.assign(document.body.dataset, next.body.dataset);
-    shown = Date.now();
+    compare();
     document.body.replaceChildren(...next.body.childNodes);
+    tell();
     align();
+    for (const id of open) {
+      document.getElementById(id)?.setAttribute("open", "");
+    }
     for (const [id, left, top] of areas) {
       document.getElementById(id)?.scrollTo(left, top);
     }
@@ -128,6 +150,9 @@
     if (document.body.dataset.seen) {
       timer = setTimeout(refresh, pause());
     }
-    setInterval(() => document.hidden || tell(), 1000);
+    if (document.body.dataset.now) {
+      compare();
+      tick();
+    }
   });
 })();

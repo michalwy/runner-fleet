@@ -116,7 +116,7 @@ func rows(f status.Fleet, p period) []row {
 		r.Started++
 		r.LongestWait = max(r.LongestWait, s.Waited)
 	}
-	if f.Costs.Sum().Hours > 0 {
+	if priced(f) {
 		for _, c := range f.Costs.Points {
 			at(c.Start).Cost.Join(c)
 		}
@@ -148,7 +148,7 @@ func charts(f status.Fleet, p period) []chart {
 		d.waits("Longest wait for a runner"),
 		d.lines("VM hours, rolling 24 hours", number, limit{"max_vm_hours_per_day", f.MaxVMHours}, hours),
 	}
-	if f.Costs.Sum().Hours > 0 {
+	if priced(f) {
 		all = append(all, d.costs("Cost, USD per hour"))
 	}
 	return all

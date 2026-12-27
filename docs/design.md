@@ -697,7 +697,8 @@ packages, and whether there is a metadata service at a public address.
   the port may read it.
 - **The page is for one look:** first one table of the repositories, with what waits and runs now and what ended in the last 24 hours, and the
   jobs of each hour. Below, jobs and VMs are side by side on a wide screen, in blocks of the same fixed height that scroll within, so the page does not
-  jump when VMs come and go. Other charts, decisions and definitions follow. A VM that is
+  jump when VMs come and go. Nothing else may push the page either: a block is there also when it is empty, a reason or a warning has its place within a block
+  or in the first line of the page, and `TestSteadyPage` compares the blocks in different states. Other charts, decisions and definitions follow. A VM that is
   broken or goes says why and since when.
 - **Jobs that wait or run** are in the same list as those that ended. The messages do not name jobs for which there is no room, and tell a new
   controller nothing about the jobs that run already. So the controller asks the REST API, only while there is something it does not know, with

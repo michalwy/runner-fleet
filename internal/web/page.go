@@ -36,6 +36,7 @@ var functions = template.FuncMap{
 	"at":       func(v status.Variant, p status.Profile, now time.Time) variantAt { return variantAt{v, p, now} },
 	"stamp":    stamp,
 	"when":     when,
+	"live":     live,
 	"iso":      iso,
 	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
 	"money":    money,
@@ -71,14 +72,19 @@ func iso(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z")
 
 // stamp writes how far away a time is, with the time itself for whoever points at it. The script of the page keeps it right.
 func stamp(t, now time.Time) template.HTML {
-	return template.HTML(fmt.Sprintf(`<time datetime="%s" title="%s">%s</time>`, iso(t), t.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), span(now.Sub(t).Abs()))) //nolint:gosec // no text of others
+	return template.HTML(fmt.Sprintf(`<time datetime="%s" title="%s">%s</time>`, iso(t), t.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), elapsed(now.Sub(t).Abs()))) //nolint:gosec // no text of others
+}
+
+// live is how long a job has waited or run that still does. It has its seconds after an hour too.
+func live(since, now time.Time) template.HTML {
+	return template.HTML(fmt.Sprintf(`<time datetime="%s" data-exact title="since %s">%s</time>`, iso(since), since.UTC().Format("Mon 2 Jan, 15:04:05 UTC"), counted(now.Sub(since)))) //nolint:gosec // no text of others
 }
 
 // when is a cell of a list with the time of something: how long ago it was, and after an hour the time itself, with the date if that
 // is another one. The script of the page does the same as time goes on.
 func when(t, now time.Time) template.HTML {
 	t, now = t.UTC(), now.UTC()
-	full, text := t.Format("2 Jan, 15:04"), span(max(0, now.Sub(t)))+" ago"
+	full, text := t.Format("2 Jan, 15:04"), elapsed(now.Sub(t))+" ago"
 	if now.Sub(t) >= time.Hour {
 		text = full
 		if t.Format(time.DateOnly) == now.Format(time.DateOnly) {
@@ -86,6 +92,26 @@ func when(t, now time.Time) template.HTML {
 		}
 	}
 	return template.HTML(fmt.Sprintf(`<td data-at="%s" data-full="%s" title="%s">%s</td>`, iso(t), full, t.Format("Mon 2 Jan, 15:04:05 UTC"), text)) //nolint:gosec // no text of others
+}
+
+// elapsed is for a time that goes on: 45s, 5m07s, 2h 10m.
+func elapsed(d time.Duration) string {
+	if d < time.Hour {
+		return counted(d)
+	}
+	return span(d)
+}
+
+// counted writes a duration with its seconds: 45s, 5m07s, 1h02m07s.
+func counted(d time.Duration) string {
+	s := int(max(0, d).Seconds())
+	switch {
+	case s < 60:
+		return fmt.Sprintf("%ds", s)
+	case s < 3600:
+		return fmt.Sprintf("%dm%02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%dh%02dm%02ds", s/3600, s/60%60, s%60)
 }
 
 // span writes a duration for people: 45s, 5m, 2h 10m.
@@ -103,7 +129,7 @@ func took(d time.Duration) string {
 	case d <= 0:
 		return "–"
 	case d < 10*time.Minute:
-		return d.Round(time.Second).String()
+		return counted(d.Round(time.Second))
 	}
 	return span(d.Round(time.Minute))
 }
@@ -147,6 +173,11 @@ func (o overview) Begins() time.Time {
 }
 
 func (o overview) Obstacles() []string { return o.Fleet.Obstacles() }
+
+// HoursUsed tells whether the limit of VM hours keeps new VMs away, as in Obstacles.
+func (o overview) HoursUsed() bool {
+	return o.MaxVMHours > 0 && o.VMHours+o.AssumedHours >= o.MaxVMHours
+}
 
 // Ago is how long ago something was, or how long it is until then.
 func (o overview) Ago(t time.Time) template.HTML { return stamp(t, o.Now) }
@@ -213,8 +244,33 @@ func (o overview) Short(repository string) string {
 // Day counts the jobs of all queues that ended.
 func (o overview) Day() status.Count { return status.CountJobs(o.Ended) }
 
-// Priced tells whether the price of any VM of the last 24 hours is known. Without one the page has no costs.
-func (o overview) Priced() bool { return o.Costs.Sum().Hours > 0 }
+// Priced tells whether the price of any VM is known: of the last 24 hours, or of one that may come. Without one the page has no costs.
+func (o overview) Priced() bool { return priced(o.Fleet) }
+
+func priced(f status.Fleet) bool {
+	if f.Costs.Sum().Hours > 0 {
+		return true
+	}
+	for _, p := range f.Profiles { // else the costs would come only after a start, and move the rest of the page
+		for _, v := range p.Variants {
+			if slices.ContainsFunc(v.Candidates, func(c status.Candidate) bool { return c.Price > 0 }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CloudCosts has a line for each cloud of the fleet, also for one that had no VM.
+func (o overview) CloudCosts() []status.CloudCost {
+	all := slices.Clone(o.Costs.Clouds)
+	for _, c := range o.Clouds {
+		if !slices.ContainsFunc(all, func(one status.CloudCost) bool { return one.Cloud == c.Name }) {
+			all = append(all, status.CloudCost{Cloud: c.Name})
+		}
+	}
+	return all
+}
 
 // CostGap says why the costs are too low, or the unused part too high, or nothing.
 func (o overview) CostGap() string {
