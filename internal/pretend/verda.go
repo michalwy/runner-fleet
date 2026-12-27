@@ -48,6 +48,7 @@ type Verda struct {
 	objects map[string]stored
 	tokens  map[string]time.Time // and their ends
 	calls   map[string][]time.Time
+	good    map[string]bool // links whose signature was checked: an agent uses the same one all the time
 	last    int
 	version int
 	Faults  []string // what the caller did wrong
@@ -86,7 +87,7 @@ type Disk struct {
 
 // NewVerda returns a cloud without VMs.
 func NewVerda() *Verda {
-	v := &Verda{Balance: 100, objects: map[string]stored{}, tokens: map[string]time.Time{}, calls: map[string][]time.Time{}}
+	v := &Verda{Balance: 100, objects: map[string]stored{}, tokens: map[string]time.Time{}, calls: map[string][]time.Time{}, good: map[string]bool{}}
 	for _, part := range []string{"tools.tar", "job-image.tar.zst"} {
 		v.objects["runner-fleet/bundle/"+part] = stored{object{[]byte(part), `"0"`}, time.Now()}
 	}
@@ -473,6 +474,10 @@ func (c *Verda) signed(r *http.Request) bool {
 	if err != nil || life <= 0 || life > 7*24*3600 || time.Now().After(at.Add(time.Duration(life)*time.Second)) {
 		return false
 	}
+	name := r.Method + " " + r.URL.RequestURI()
+	if c.good[name] {
+		return true
+	}
 	again := *r.URL
 	again.Scheme, again.Host = "http", r.Host
 	want := q.Get("X-Amz-Signature")
@@ -486,7 +491,8 @@ func (c *Verda) signed(r *http.Request) bool {
 	}
 	signer := v4.NewSigner(func(o *v4.SignerOptions) { o.DisableURIPathEscaping = true })
 	link, _, err := signer.PresignHTTP(context.Background(), aws.Credentials{AccessKeyID: "bucket-key", SecretAccessKey: "pretended"}, req, "UNSIGNED-PAYLOAD", "s3", "eu-north-3", at)
-	return err == nil && strings.Contains(link, "X-Amz-Signature="+want)
+	c.good[name] = err == nil && strings.Contains(link, "X-Amz-Signature="+want)
+	return c.good[name]
 }
 
 func (c *Verda) listObjects(w http.ResponseWriter, r *http.Request) {
