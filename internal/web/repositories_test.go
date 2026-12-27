@@ -134,6 +134,13 @@ func TestCostsElsewhere(t *testing.T) {
 	if t.Failed() {
 		t.Log(page)
 	}
+	f.Elsewhere.Ended[1].Cost, f.Elsewhere.Ended[1].Free = 0, true
+	if page := table(f); !strings.Contains(page, `GitHub</td><td></td><td class="n now-n" title="1 free: standard runners of GitHub in public repositories">$0.054</td>`) {
+		t.Errorf("a job that was free: %s", page)
+	}
+	if _, page := get(t, newServer(func() status.Fleet { return f }), "/"); strings.Count(page, `<td class="n" title="Free: a standard runner of GitHub in a public repository">–</td>`) != 1 {
+		t.Error("the list does not say why the job has no cost")
+	}
 	f.Elsewhere.Unread = 3
 	if page := table(f); !strings.Contains(page, "▲ Outside the fleet, 3 workflow runs are still to be read.</span>") {
 		t.Errorf("runs that are not read yet: %s", page)

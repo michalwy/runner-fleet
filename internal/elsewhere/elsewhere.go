@@ -86,7 +86,8 @@ type Watcher struct {
 
 type repo struct {
 	Repository
-	watched bool // it cannot use the fleet
+	public  *bool // nil: not known yet
+	watched bool  // it cannot use the fleet
 	asked   time.Time
 	reader  *github.Reader
 	runs    map[int64]*run
@@ -151,7 +152,7 @@ func (w *Watcher) Status() *status.Elsewhere {
 		s.Places = append(s.Places, config.GitHubPlace)
 	}
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
-	s.Calls, s.Watched = slices.Clone(s.Calls), slices.Clone(s.Watched)
+	s.Calls, s.Watched, s.Public = slices.Clone(s.Calls), slices.Clone(s.Watched), maps.Clone(s.Public)
 	for i, c := range s.Calls {
 		if !time.Now().Before(c.Until) { // GitHub has begun to count anew
 			s.Calls[i].Left, s.Calls[i].Until = 0, time.Time{}
@@ -325,6 +326,9 @@ func (w *Watcher) list(ctx context.Context, r *repo, now time.Time) error {
 		if err != nil {
 			return err
 		}
+		if len(runs) > 0 && runs[0].Repository.Private != nil {
+			r.settle(!*runs[0].Repository.Private)
+		}
 		news := false
 		for _, one := range runs {
 			seen[one.ID] = true
@@ -360,6 +364,26 @@ func (w *Watcher) list(ctx context.Context, r *repo, now time.Time) error {
 		r.listed = now
 	}
 	return nil
+}
+
+// settle learns whether everybody can see the repository now. Only for jobs of which nobody knew it then, it counts afterwards.
+func (r *repo) settle(public bool) {
+	r.public = &public
+	for id, j := range r.ended {
+		if j.Unsure {
+			if j.Unsure, j.Free = false, public && standard(j.Place, j.Machine); j.Free {
+				j.Cost = 0
+			}
+			r.ended[id] = j
+		}
+	}
+}
+
+var standardRunner = regexp.MustCompile("(?i)" + status.StandardRunners)
+
+// standard tells whether it is one of GitHub's runners that are free in a public repository.
+func standard(place, machine string) bool {
+	return place == config.GitHubPlace && standardRunner.MatchString(machine)
 }
 
 func (r *repo) learn(one github.Run) {
@@ -408,6 +432,16 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			continue
 		}
 		place, machine := w.place(j)
+		free := r.public != nil && *r.public && standard(place, machine) && (j.Group == "" || j.Hosted())
+		if before, ok := r.ended[j.ID]; ok && !before.Unsure { // the repository was as it was then
+			free = before.Free
+		}
+		cost := func(ran time.Duration) float64 {
+			if free {
+				return 0
+			}
+			return w.cost(place, machine, ran)
+		}
 		url := fmt.Sprintf("%s/%s/actions/runs/%d", w.Web, r.Name, run.ID)
 		switch j.Status {
 		case "queued":
@@ -415,7 +449,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 		case "in_progress":
 			run.current = append(run.current, status.Current{
 				Name: j.Name, Repository: r.Name, URL: url, Queued: j.Created, Started: j.Started, Waited: j.Waited(), Runner: j.Runner, Place: place, Machine: machine,
-				Cost: w.cost(place, machine, now.Sub(j.Started)),
+				Cost: cost(now.Sub(j.Started)), Free: free,
 			})
 		case "completed":
 			if j.Runner == "" || known[had{j.Runner, j.Started}] { // without a runner it never ran
@@ -424,7 +458,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			known[had{j.Runner, j.Started}] = true
 			r.ended[j.ID] = status.Job{
 				ID: j.ID, Name: j.Name, Workflow: j.Workflow, Repository: r.Name, Runner: j.Runner, URL: url, Result: github.Result(j.Conclusion), Ended: j.Completed,
-				Waited: j.Waited(), Ran: j.Ran(), Place: place, Machine: machine, Cost: w.cost(place, machine, j.Ran()),
+				Waited: j.Waited(), Ran: j.Ran(), Place: place, Machine: machine, Cost: cost(j.Ran()), Free: free, Unsure: r.public == nil,
 			}
 		}
 	}
@@ -438,7 +472,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 }
 
 func (w *Watcher) publish(now time.Time, problem string) {
-	s := status.Elsewhere{Problem: problem, Read: map[string]time.Time{}}
+	s := status.Elsewhere{Problem: problem, Read: map[string]time.Time{}, Public: map[string]bool{}}
 	if len(w.Accounts) > 0 {
 		s.Watched = []string{}
 	}
@@ -447,6 +481,9 @@ func (w *Watcher) publish(now time.Time, problem string) {
 			s.Watched = append(s.Watched, r.Name)
 		}
 		s.Calls = append(s.Calls, r.calls)
+		if r.public != nil {
+			s.Public[r.Name] = *r.public
+		}
 		if !r.read.IsZero() {
 			s.Read[r.Name] = r.read
 		}

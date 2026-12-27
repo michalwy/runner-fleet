@@ -49,7 +49,7 @@ func (o overview) RepositoryColumns() []column {
 	if o.Elsewhere != nil {
 		all = append(all, column{Name: "elsewhere_running", Title: "Running"}, column{Name: "elsewhere_ended", Title: "Ended"}, column{Name: "elsewhere_failed", Title: "Failed"})
 		if o.OutsidePriced() {
-			all = append(all, column{Name: "elsewhere_cost", Title: "Cost", Help: "The configured price for each minute that began"})
+			all = append(all, column{Name: "elsewhere_cost", Title: "Cost", Help: "The configured price for each minute that began. GitHub's standard runners are free in public repositories"})
 		}
 	}
 	now, dir := o.Period.Sort, o.Period.Dir

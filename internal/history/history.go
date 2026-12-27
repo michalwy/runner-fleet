@@ -18,7 +18,8 @@ type Store interface {
 	// Save adds jobs that ended and VMs. What is there already is completed: something that is not known does not replace what was known.
 	Save(ctx context.Context, jobs []status.Job, vms []VM) error
 	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
-	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time) error
+	// Public corrects the jobs of a repository that an earlier version has saved without a look whether they were free.
+	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error
 	// Elsewhere returns what SaveElsewhere has saved. The jobs are those that ended since a time.
 	Elsewhere(ctx context.Context, since time.Time) ([]status.Job, map[string]time.Time, error)
 	// Forget removes what ended before a time.

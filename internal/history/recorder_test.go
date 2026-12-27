@@ -55,7 +55,7 @@ func (m *memory) Save(_ context.Context, jobs []status.Job, vms []history.VM) er
 	return nil
 }
 
-func (m *memory) SaveElsewhere(_ context.Context, jobs []status.Job, read map[string]time.Time) error {
+func (m *memory) SaveElsewhere(_ context.Context, jobs []status.Job, read map[string]time.Time, _ map[string]bool) error {
 	m.Lock()
 	defer m.Unlock()
 	m.elsewhere, m.read = append(m.elsewhere, jobs...), read

@@ -78,7 +78,7 @@
     {{end}}
     {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>{{if .OutsidePriced}}Fleet{{else}}All{{end}}</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
     {{- if .OutsidePriced}}{{range .PlaceCosts}}
-    <tr><td>{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td></td><td class="n now-n">{{money .USD}}</td><td colspan="4"></td></tr>
+    <tr><td>{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td></td><td class="n now-n"{{with .Free}} title="{{.}} free: standard runners of GitHub in public repositories"{{end}}>{{money .USD}}</td><td colspan="4"></td></tr>
     {{- end}}
     <tr class="sum"><td>All</td><td></td><td class="n">{{money .AllCosts}}</td><td colspan="4"></td></tr>{{end}}
     </tbody>
@@ -194,7 +194,7 @@
   {{- end}}</i> {{.Mood}} <span class="slots" aria-hidden="true">{{range .Places}}<i{{if .}} class="full"{{end}}></i>{{end}}</span><span class="hidden">, {{.Busy}} of {{.Slots}} slots in use</span></span>{{end}}
 
 {{define "estimate"}}VM time at the known prices, without traffic, storage and snapshots.{{end}}
-{{define "list"}}Outside the fleet: the configured price for each minute that began, without free minutes and discounts.{{end}}
+{{define "list"}}Outside the fleet: the configured price for each minute that began, without free minutes and discounts. GitHub's standard runners are free in public repositories.{{end}}
 {{define "cost"}}<td class="n">{{hours .Hours}}</td><td class="n now-n">{{money .USD}}</td><td class="n">{{money .Jobs}}</td><td class="n">{{money .Empty}}</td><td class="n">{{money .Idle}}</td><td class="n">{{if .USD}}{{part .Unused}}{{else}}–{{end}}</td>{{end}}
 
 {{/* How often the page is new. The script shows it and remembers the choice; without the script nothing here would work. */}}
@@ -215,11 +215,12 @@
     <td>{{template "where" .}}</td>
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}</a>{{else}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}</td>
     <td title="{{.Repository}}">{{$.Short .Repository}}</td>
-    <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Priced}}<td class="n">{{money .Cost}}</td>{{end}}</tr>
+    <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}
   </tbody>
 </table></div>
 {{end}}
+{{define "jobcost"}}<td class="n"{{if .Free}} title="Free: a standard runner of GitHub in a public repository"{{end}}>{{money .Cost}}</td>{{end}}
 {{define "unnamed"}}<span class="quiet" title="GitHub has not said yet which job it is.">name follows</span>{{end}}
 {{define "result"}}{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
       {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}{{end}}

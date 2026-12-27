@@ -270,7 +270,7 @@ func TestElsewhere(t *testing.T) {
 	old := full
 	old.ID, old.Ended = 6, now.Add(-48*time.Hour)
 	for range 2 { // the same again changes nothing
-		if err := p.SaveElsewhere(t.Context(), []status.Job{full, old}, map[string]time.Time{"example/app": now}); err != nil {
+		if err := p.SaveElsewhere(t.Context(), []status.Job{full, old}, map[string]time.Time{"example/app": now}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -309,7 +309,7 @@ func TestReportElsewhere(t *testing.T) {
 		jobs = append(jobs, status.Job{ID: int64(i), Name: "test (1/2)", Workflow: "CI", Repository: "example/app", Runner: fmt.Sprint("r", i), Result: "succeeded", Ended: now.Add(-10*time.Minute - time.Duration(i)*7*time.Hour),
 			Waited: 2 * time.Second, Ran: 5 * time.Minute, Cost: 0.01, Place: []string{"GitHub", "Ubicloud"}[i%2], Machine: []string{"ubuntu-24.04", "ubicloud-standard-4"}[i%2]})
 	}
-	if err := p.SaveElsewhere(t.Context(), jobs, nil); err != nil {
+	if err := p.SaveElsewhere(t.Context(), jobs, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r := report(t, p, month())
@@ -363,5 +363,54 @@ func TestReportBeforeStep(t *testing.T) {
 	fill(t, p)
 	if r := report(t, p, month()); r.Now.Jobs == 0 || r.Since.IsZero() {
 		t.Errorf("%+v", r.Now)
+	}
+}
+
+// An earlier version counted the list price for jobs that were free. They are corrected once it is known that the repository is public.
+func TestFree(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	if err := p.MigrateTo(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	for i, j := range [][3]string{
+		{"example/app", "GitHub", "Ubuntu-latest"}, {"example/app", "GitHub", "macos-15-xlarge"}, {"example/app", "Ubicloud", "ubicloud-standard-2"}, {"example/web", "GitHub", "ubuntu-24.04"},
+		{"example/api", "GitHub", "ubuntu-24.04"},
+	} {
+		run(t, file, fmt.Sprintf(`INSERT INTO elsewhere (fleet, id, repository, name, job, url, place, machine, runner, result, ended, ran, cost)
+VALUES ('example', %d, '%s', 'a', 'a', '', '%s', '%s', 'r%d', 'succeeded', '%s', 60, 0.01)`, i, j[0], j[1], j[2], i, now.Add(-time.Hour).Format(time.RFC3339)))
+	}
+	near(t, "cost before the step", report(t, p, month()).Now.Cost, 0.05)
+	if jobs, _, err := p.Elsewhere(t.Context(), now.Add(-24*time.Hour)); err != nil || len(jobs) != 5 || !jobs[0].Unsure || jobs[0].Cost != 0.01 {
+		t.Errorf("before the step: %+v, %v", jobs, err)
+	}
+	migrate(t, p)
+	near(t, "cost as long as nobody knows more", report(t, p, month()).Now.Cost, 0.05)
+	save := func(jobs []status.Job, public map[string]bool) {
+		t.Helper()
+		if err := p.SaveElsewhere(t.Context(), jobs, nil, public); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(nil, map[string]bool{"example/app": true, "example/web": false})
+	r := report(t, p, month())
+	near(t, "cost", r.Now.Cost, 0.04)
+	if r.Now.Priced != 4 || r.Now.Jobs != 5 {
+		t.Errorf("%+v", r.Now)
+	}
+	save(nil, map[string]bool{"example/app": false, "example/web": true}) // later that changes nothing of what is known
+	near(t, "cost later", report(t, p, month()).Now.Cost, 0.04)
+	save([]status.Job{{ID: 9, Name: "b", Repository: "example/app", Runner: "r9", Result: "succeeded", Ended: now.Add(-time.Minute), Ran: time.Minute, Place: "GitHub", Machine: "ubuntu-24.04", Free: true}}, nil)
+	if r := report(t, p, month()); !r.Last[0].Free || r.Last[0].Cost != 0 {
+		t.Errorf("%+v", r.Last[0])
+	}
+	jobs, _, err := p.Elsewhere(t.Context(), now.Add(-24*time.Hour))
+	for _, j := range jobs {
+		if j.Free != (j.ID == 0 || j.ID == 9) || j.Unsure != (j.ID == 4) || (j.Cost == 0) != j.Free {
+			t.Errorf("%+v", j)
+		}
+	}
+	if err != nil {
+		t.Error(err)
 	}
 }

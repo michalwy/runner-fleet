@@ -56,7 +56,7 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 |---|---|
 | `jobs` | Job that ended: repository, workflow, name, link, result, when it ended, how long it waited and ran, whether its VM was lost and whether it was repeated |
 | `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there |
-| `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label and what it cost |
+| `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
 
 Nothing else is kept: no logs of jobs, no names of people or branches. After `keep_days` the rows are deleted. You can ask the tables yourself, for example with

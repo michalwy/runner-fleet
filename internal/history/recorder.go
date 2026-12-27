@@ -25,6 +25,7 @@ type Recorder struct {
 
 	saved  map[string]status.Job // by runner
 	others map[int64]status.Job  // those saved that ran elsewhere
+	public map[string]bool       // the repositories whose earlier jobs are corrected
 	vms    map[string]VM         // that are not saved as they were last
 	fails  bool
 	forgot time.Time
@@ -33,7 +34,7 @@ type Recorder struct {
 
 // Run records until the context ends.
 func (r *Recorder) Run(ctx context.Context) {
-	r.saved, r.others, r.vms = map[string]status.Job{}, map[int64]status.Job{}, map[string]VM{}
+	r.saved, r.others, r.public, r.vms = map[string]status.Job{}, map[int64]status.Job{}, map[string]bool{}, map[string]VM{}
 	tick := time.NewTicker(saveEvery)
 	defer tick.Stop()
 	for {
@@ -74,6 +75,14 @@ func (r *Recorder) record(ctx context.Context) {
 	}
 	r.saved = known
 	elsewhere, read := r.elsewhere(f)
+	public := map[string]bool{}
+	if f.Elsewhere != nil {
+		for name, is := range f.Elsewhere.Public {
+			if !r.public[name] {
+				public[name] = is
+			}
+		}
+	}
 	var vms []VM
 	for _, v := range r.vms {
 		vms = append(vms, v)
@@ -84,7 +93,7 @@ func (r *Recorder) record(ctx context.Context) {
 	if err == nil {
 		err = r.Store.Save(ctx, jobs, vms)
 		if err == nil {
-			err = r.Store.SaveElsewhere(ctx, elsewhere, read)
+			err = r.Store.SaveElsewhere(ctx, elsewhere, read, public)
 		}
 		r.ready = err == nil // it may be another database now, for example an older backup
 	}
@@ -94,6 +103,9 @@ func (r *Recorder) record(ctx context.Context) {
 		}
 		for _, j := range elsewhere {
 			r.others[j.ID] = j
+		}
+		for name := range public {
+			r.public[name] = true
 		}
 		clear(r.vms)
 		if f.Now.Sub(r.forgot) >= forgetEvery {

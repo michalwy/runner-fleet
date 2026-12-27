@@ -38,8 +38,18 @@ type Job struct {
 	ID    int64  // at GitHub
 	Place string // where it ran
 
+	Free   bool // it cost nothing, whatever the price
+	Unsure bool // an earlier version did not look whether it was free
+
 	Machine string // the kind of VM, or elsewhere the label that it asked for; only the history knows that of the fleet
 }
+
+// GitHubPlace is the place of the runners that GitHub hosts.
+const GitHubPlace = "GitHub"
+
+// StandardRunners are the labels of those runners of GitHub that are free in a public repository. The larger ones have other names and never are. It is a
+// regular expression for Go and for PostgreSQL.
+const StandardRunners = `^(ubuntu-(latest|slim|[0-9.]+)(-arm)?|windows-(latest|[0-9]+)(-vs[0-9]+)?(-arm)?|macos-(latest|[0-9]+)(-intel)?|xcode-[0-9]+)$`
 
 // Jobs are those that ended in the last 24 hours.
 type Jobs struct {
