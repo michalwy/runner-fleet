@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -160,6 +161,32 @@ func TestLifeOfAVM(t *testing.T) {
 }
 
 // TestTaken: Verda takes VMs back without a word. A deletion by us or by the guard is something else.
+// TestSSHKey: Verda wants a key, so the fleet makes one, once.
+func TestSSHKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		v := provider(w)
+		var both sync.WaitGroup
+		for _, name := range []string{"example-1", "example-2"} {
+			both.Go(func() { create(t, v, spec(name)) })
+		}
+		both.Wait()
+		create(t, provider(w), spec("example-3")) // a later controller
+		if got := w.Verda.SSHKeys(); !slices.Equal(got, []string{"runner-fleet-example"}) {
+			t.Errorf("keys %v", got)
+		}
+		if script, _ := w.Verda.All()[0].Body["startup_script"].(string); !strings.Contains(script, "authorized_keys") {
+			t.Error("the VM keeps the key")
+		}
+		w.Verda.RemoveSSHKeys() // by hand
+		if err := v.Create(t.Context(), spec("example-4")); !errors.Is(err, cloud.ErrNotCreated) {
+			t.Errorf("without the key: %v", err)
+		}
+		create(t, v, spec("example-5"))
+		faultless(t, w)
+	})
+}
+
 func TestTaken(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)
