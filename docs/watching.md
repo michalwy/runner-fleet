@@ -46,7 +46,7 @@ does not answer, or the VM hours are used up.
 
 When the numbers at the top are out of sight, **a thin bar with the most important ones stays at the top of the window**: the queue with the time that the oldest job waits, the jobs that run, the VMs and the VM hours
 with their limits, and the cost. It lies over the page and moves nothing. The sign before the name is red as soon as something serious is in the first line of the page, and on a wide screen the bar says what. Each number
-leads to its block, and the name to the top. A narrow screen has only some of them.
+leads to its block, and the name to the top. The choice of how often the page is new moves into the bar too. A narrow screen has only some of them.
 
 ## Jobs that wait or run
 

@@ -215,15 +215,15 @@
 {{define "list"}}Outside the fleet: the configured price for each minute that began, without free minutes and discounts. GitHub's standard runners are free in public repositories.{{end}}
 {{define "cost"}}<td class="n">{{hours .Hours}}</td><td class="n now-n">{{money .USD}}</td><td class="n">{{money .Jobs}}</td><td class="n">{{money .Empty}}</td><td class="n">{{money .Idle}}</td><td class="n">{{if .USD}}{{part .Unused}}{{else}}–{{end}}</td>{{end}}
 
-{{/* How often the page is new. The script shows it and remembers the choice; without the script nothing here would work. */}}
 {{/* The script shows it while a new controller starts, and keeps what the one before said. */}}
 {{define "alarms"}}{{range .Clouds}}{{if .Problem}}<a class="alarm" href="#reasons" title="{{.Effect}} The reason: {{.Problem}}">▲ No answer from {{.Name}} for {{$.Ago .Since}}</a>{{end}}{{end}}
   {{if .HoursUsed}}<a class="alarm" href="#reasons">▲ No new VMs: the VM hours are used up</a>{{end}}{{end}}
 {{define "oldest"}}<small>{{with .LongestSince}}{{if and $.Waiting (not .IsZero)}}oldest {{live . $.Now}}{{end}}{{end}}</small>{{end}}
 {{define "change"}}<span id="change" hidden>, a new controller takes over</span>{{end}}
 {{define "asked"}}<p class="quiet asked"><i class="works"></i> More jobs are being loaded from GitHub.</p>{{end}}
-{{define "refresh"}}<div class="refresh" id="refresh" hidden><button type="button" id="again" title="Load now" aria-label="Load now">↻</button><select id="pace" title="How often the page is new" aria-label="How often the page is new">
-  <option value="0">Off</option>{{range .}}<option value="{{.Seconds}}">{{.}}</option>{{end}}</select></div>{{end}}
+{{/* How often the page is new. The script shows it and remembers the choice; without the script nothing here would work. */}}
+{{define "refresh"}}<div class="refresh" id="refresh" hidden><div><button type="button" id="again" title="Load now" aria-label="Load now">↻</button><select id="pace" title="How often the page is new" aria-label="How often the page is new">
+  <option value="0">Off</option>{{range .}}<option value="{{.Seconds}}">{{.}}</option>{{end}}</select></div></div>{{end}}
 {{define "count"}}{{if .}}{{.}}{{else}}<span class="zero">0</span>{{end}}{{end}}
 
 {{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
