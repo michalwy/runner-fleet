@@ -21,7 +21,7 @@ func TestEarlierVersions(t *testing.T) {
 			},
 		},
 		"all-fields.yaml": {
-			MaxVMs: 8, MaxVMHours: 100, SoftMaxVMs: 2, SoftMaxWait: 20 * time.Minute, MaxVMsIn: map[string]int{"google": 6, "aws": 4},
+			MaxVMs: 8, MaxVMHours: 100, SoftMaxVMs: 2, SoftMaxWait: 20 * time.Minute, MaxVMsIn: map[string]int{"google": 6, "aws": 4, "verda": 3},
 			Profiles: map[string]policy.Profile{
 				"fleet": {
 					IdleTimeout: 2 * time.Minute, MaxAge: 6 * time.Hour, WaitForSlot: policy.Forever,

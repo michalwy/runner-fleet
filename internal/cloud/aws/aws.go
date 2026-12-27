@@ -3,14 +3,12 @@
 package aws
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -28,6 +26,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
+	"github.com/michalwy/runner-fleet/internal/cloud/bucket"
 )
 
 const (
@@ -49,12 +48,8 @@ const (
 	pollEvery = 2 * time.Second
 	// lag is how long EC2's list may lack a new VM.
 	lag = 2 * time.Minute
-	// kept is how far back the memory in the bucket is used. Its lifecycle rule must not delete anything earlier.
-	kept = 7 * 24 * time.Hour
 	// notice is how long before its end a Spot VM knows it. A job that failed since then was probably lost.
 	notice = 2 * time.Minute
-	// stamp is a time in the name of an object.
-	stamp = "20060102T150405Z"
 )
 
 // Settings say where the VMs are created. The names of the subnet, the security group and the image are the same in every region.
@@ -79,14 +74,14 @@ type AWS struct {
 	settings  Settings
 	ec2       map[string]*ec2.Client // by region
 	schedules map[string]*scheduler.Client
-	s3        *s3.Client
+	bucket    *bucket.Bucket
 	iam       *iam.Client
 	keys      sdk.CredentialsProvider
 
 	mu    sync.Mutex
 	role  string            // the id of the role of the VMs
 	vms   map[string]*known // by name
-	noted map[string]bool   // objects that exist, so that they are not written again
+	ended map[string]bool   // ids of VMs whose end is written down
 }
 
 // known is a VM that this provider has created or listed.
@@ -104,9 +99,9 @@ var (
 func New(s Settings, c sdk.Config, at Endpoint) *AWS {
 	a := &AWS{
 		settings: s, keys: c.Credentials, ec2: map[string]*ec2.Client{}, schedules: map[string]*scheduler.Client{},
-		s3:  Bucket(c, s.BucketRegion, at),
-		iam: iam.NewFromConfig(c, func(o *iam.Options) { o.Region, o.BaseEndpoint = s.BucketRegion, at.of("iam", s.BucketRegion) }),
-		vms: map[string]*known{}, noted: map[string]bool{},
+		bucket: &bucket.Bucket{S3: Bucket(c, s.BucketRegion, at), Name: s.Bucket, Fleet: s.Fleet},
+		iam:    iam.NewFromConfig(c, func(o *iam.Options) { o.Region, o.BaseEndpoint = s.BucketRegion, at.of("iam", s.BucketRegion) }),
+		vms:    map[string]*known{}, ended: map[string]bool{},
 	}
 	for _, zone := range s.Zones {
 		region := regionOf(zone)
@@ -127,11 +122,7 @@ func (e Endpoint) of(service, region string) *string {
 
 // Bucket returns a client for the mailboxes. The agent uses it too.
 func Bucket(c sdk.Config, region string, at Endpoint) *s3.Client {
-	return s3.NewFromConfig(c, func(o *s3.Options) {
-		o.Region, o.BaseEndpoint, o.UsePathStyle = region, at.of("s3", region), at != nil
-		o.RequestChecksumCalculation = sdk.RequestChecksumCalculationWhenRequired
-		o.ResponseChecksumValidation = sdk.ResponseChecksumValidationWhenRequired
-	})
+	return bucket.Client(c, region, at.of("s3", region))
 }
 
 // regionOf cuts the letter off a zone like eu-central-1a.
@@ -311,7 +302,7 @@ func (a *AWS) create(ctx context.Context, spec cloud.Spec) error {
 	if err := a.plan(ctx, vm, spec); err != nil {
 		return fmt.Errorf("schedule of its end: %w", err)
 	}
-	if err := a.write(ctx, a.settings.Fleet+"/mail/"+role+":"+vm.id+"/"+OrdersKey, spec.Orders); err != nil {
+	if err := a.bucket.Write(ctx, a.settings.Fleet+"/mail/"+role+":"+vm.id+"/"+OrdersKey, spec.Orders); err != nil {
 		return fmt.Errorf("first orders: %w", err)
 	}
 	if err := a.started(ctx, vm); err != nil {
@@ -510,7 +501,7 @@ func (a *AWS) toVM(ctx context.Context, name, mail string, i types.Instance) (cl
 	if s := state(i); s != types.InstanceStateNamePending && s != types.InstanceStateNameRunning {
 		vm.Stopped = true
 	}
-	found, err := a.read(ctx, mail+OrdersKey, &vm.Orders)
+	found, err := a.bucket.Read(ctx, mail+OrdersKey, &vm.Orders)
 	if !found {
 		vm.Stopped = true // its creation was never finished
 	}
@@ -519,50 +510,32 @@ func (a *AWS) toVM(ctx context.Context, name, mail string, i types.Instance) (cl
 
 // remember writes down when a VM began and ended. The times are in the names of empty objects, so one list tells everything.
 func (a *AWS) remember(ctx context.Context, name, mail string, i types.Instance) error {
-	if err := a.note(ctx, name, "from", sdk.ToTime(i.LaunchTime)); err != nil || state(i) != types.InstanceStateNameTerminated {
+	if err := a.bucket.Note(ctx, name, bucket.From, sdk.ToTime(i.LaunchTime)); err != nil || state(i) != types.InstanceStateNameTerminated {
 		return err
 	}
 	id := sdk.ToString(i.InstanceId)
 	a.mu.Lock()
-	known := a.noted[id]
+	known := a.ended[id]
 	a.mu.Unlock()
 	if known {
 		return nil
 	}
 	end := ended(sdk.ToString(i.StateTransitionReason))
 	if c := sdk.ToString(reason(i).Code); c == "Server.SpotInstanceTermination" || c == "Server.SpotInstanceShutdown" {
-		if err := a.take(ctx, name, end.Add(-notice)); err != nil {
+		if err := a.bucket.NoteOnce(ctx, name, bucket.Taken, end.Add(-notice)); err != nil {
 			return err
 		}
 	}
-	if err := a.note(ctx, name, "until", end); err != nil {
+	if err := a.bucket.Note(ctx, name, bucket.Until, end); err != nil {
 		return err
 	}
 	// The configurations of its runners are of no use any more.
-	if _, err := a.s3.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &a.settings.Bucket, Key: new(mail + OrdersKey)}); err != nil {
+	if err := a.bucket.Remove(ctx, mail+OrdersKey); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.noted[id] = true
-	return nil
-}
-
-// take writes down once that AWS takes a VM back.
-func (a *AWS) take(ctx context.Context, name string, at time.Time) error {
-	key := "taken/" + name
-	a.mu.Lock()
-	known := a.noted[key]
-	a.mu.Unlock()
-	if known {
-		return nil
-	}
-	if err := a.note(ctx, name, "taken", at); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.noted[key] = true
+	a.ended[id] = true
 	return nil
 }
 
@@ -576,96 +549,16 @@ func ended(text string) time.Time {
 	return time.Now()
 }
 
-func (a *AWS) lives() string { return a.settings.Fleet + "/lives/" }
-
-func (a *AWS) note(ctx context.Context, name, what string, at time.Time) error {
-	key := a.lives() + name + "/" + what + "-" + at.UTC().Format(stamp)
-	a.mu.Lock()
-	known := a.noted[key]
-	a.mu.Unlock()
-	if known {
-		return nil
-	}
-	if _, err := a.s3.PutObject(ctx, &s3.PutObjectInput{Bucket: &a.settings.Bucket, Key: &key, Body: bytes.NewReader(nil)}); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.noted[key] = true
-	return nil
-}
-
-// notes calls f for everything that was written down.
-func (a *AWS) notes(ctx context.Context, f func(vm, what string, at time.Time)) error {
-	pages := s3.NewListObjectsV2Paginator(a.s3, &s3.ListObjectsV2Input{Bucket: &a.settings.Bucket, Prefix: new(a.lives())})
-	for pages.HasMorePages() {
-		page, err := pages.NextPage(ctx)
-		if err != nil {
-			return fmt.Errorf("list the VMs of the past: %w", explain(err))
-		}
-		for _, o := range page.Contents {
-			vm, note, _ := strings.Cut(strings.TrimPrefix(sdk.ToString(o.Key), a.lives()), "/")
-			what, text, _ := strings.Cut(note, "-")
-			if at, err := time.Parse(stamp, text); err == nil {
-				f(vm, what, at)
-			}
-		}
-	}
-	return nil
-}
-
 // Taken reads what List and Report have written down.
 func (a *AWS) Taken(ctx context.Context, since time.Time) (map[string]time.Time, error) {
-	taken := map[string]time.Time{}
-	err := a.notes(ctx, func(vm, what string, at time.Time) {
-		if before, ok := taken[vm]; what == "taken" && !at.Before(since) && (!ok || at.Before(before)) {
-			taken[vm] = at // every controller that saw it has written its own time
-		}
-	})
-	return taken, err
+	taken, err := a.bucket.Taken(ctx, since)
+	return taken, explain(err)
 }
 
 // Lives reads what List has written down. A VM that ended long before the next List has no end.
 func (a *AWS) Lives(ctx context.Context) (map[string]cloud.Life, time.Time, error) {
-	since := time.Now().Add(-kept)
-	lives := map[string]cloud.Life{}
-	err := a.notes(ctx, func(vm, what string, at time.Time) {
-		life := lives[vm]
-		switch {
-		case what == "from":
-			life.From = at
-		case what == "until" && (life.Until.IsZero() || at.Before(life.Until)): // without a time from EC2 a later controller writes a later one
-			life.Until = at
-		}
-		lives[vm] = life
-	})
-	maps.DeleteFunc(lives, func(_ string, l cloud.Life) bool { return l.From.Before(since) })
-	return lives, since, err
-}
-
-func (a *AWS) write(ctx context.Context, key string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	_, err = a.s3.PutObject(ctx, &s3.PutObjectInput{Bucket: &a.settings.Bucket, Key: &key, Body: bytes.NewReader(b)})
-	return err
-}
-
-func (a *AWS) read(ctx context.Context, key string, v any) (found bool, err error) {
-	reply, err := a.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: &a.settings.Bucket, Key: &key})
-	if code(err) == "NoSuchKey" {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer reply.Body.Close()
-	b, err := io.ReadAll(reply.Body)
-	if err != nil {
-		return false, err
-	}
-	return true, json.Unmarshal(b, v)
+	lives, since, err := a.bucket.Lives(ctx)
+	return lives, since, explain(err)
 }
 
 // mail returns the beginning of the names in the mailbox of a VM.
@@ -688,7 +581,7 @@ func (a *AWS) mail(ctx context.Context, vm cloud.Ref) (string, error) {
 func (a *AWS) Send(ctx context.Context, vm cloud.Ref, orders cloud.Orders) error {
 	mail, err := a.mail(ctx, vm)
 	if err == nil {
-		err = a.write(ctx, mail+OrdersKey, orders)
+		err = a.bucket.Write(ctx, mail+OrdersKey, orders)
 	}
 	if err != nil {
 		return fmt.Errorf("orders for %s: %w", vm, explain(err))
@@ -705,7 +598,7 @@ func (a *AWS) Report(ctx context.Context, vm cloud.Ref) (*cloud.Report, error) {
 	var r cloud.Report
 	found := false
 	if err == nil {
-		found, err = a.read(ctx, mail+ReportKey, &r)
+		found, err = a.bucket.Read(ctx, mail+ReportKey, &r)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("report of %s: %w", vm, explain(err))
@@ -715,7 +608,7 @@ func (a *AWS) Report(ctx context.Context, vm cloud.Ref) (*cloud.Report, error) {
 	}
 	if r.Preempted {
 		// The controller deletes such a VM as soon as it is empty, and then EC2 does not say any more that it was taken.
-		if err := a.take(ctx, vm.Name, time.Now()); err != nil {
+		if err := a.bucket.NoteOnce(ctx, vm.Name, bucket.Taken, time.Now()); err != nil {
 			return nil, fmt.Errorf("report of %s: %w", vm, explain(err))
 		}
 	}

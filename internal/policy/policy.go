@@ -184,8 +184,9 @@ type VM struct {
 	Slots     int
 	Phase     Phase
 	Created   time.Time
-	IdleSince time.Time // since when it has had no job; without meaning while a runner is busy
-	Runners   []Runner  // ordered and not finished
+	StartTime time.Duration // how long it may take until its agent reports. 0: StartTimeout
+	IdleSince time.Time     // since when it has had no job; without meaning while a runner is busy
+	Runners   []Runner      // ordered and not finished
 }
 
 // NoQueue is the queue of a runner whose repository or profile is not in the configuration any more.
@@ -750,8 +751,8 @@ func (p *plan) goes(v VM) (reason string, failed bool) {
 	age := p.now.Now.Sub(v.Created)
 	switch v.Phase {
 	case Starting:
-		if age >= StartTimeout {
-			return fmt.Sprintf("did not start within %s", StartTimeout), true
+		if limit := cmp.Or(v.StartTime, StartTimeout); age >= limit {
+			return fmt.Sprintf("did not start within %s", limit), true
 		}
 		if len(v.Runners) > 0 {
 			return "", false // the controller has just started and does not know yet what they do

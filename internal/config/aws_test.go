@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// withAWS returns the example with the lines about AWS switched on.
-func withAWS(t *testing.T) string {
+// withCloud returns the example with the lines about one more cloud switched on. The machine is the beginning of a type of that cloud.
+func withCloud(t *testing.T, cloud, machine string) string {
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
@@ -15,8 +15,8 @@ func withAWS(t *testing.T) string {
 	on := false
 	var text strings.Builder
 	for line := range strings.Lines(string(b)) {
-		if strings.HasPrefix(line, "  # aws:") || strings.Contains(line, "# - { type: m7i") {
-			on = true
+		if key, ok := strings.CutPrefix(line, "  # "); ok && key[0] != ' ' || strings.Contains(line, "# - {") {
+			on = strings.HasPrefix(key, cloud+":") || strings.Contains(line, "# - { type: "+machine)
 		}
 		plain := strings.Replace(line, "# ", "", 1)
 		if !on || plain == line || !strings.HasPrefix(strings.TrimSpace(line), "#") {
@@ -28,7 +28,7 @@ func withAWS(t *testing.T) string {
 }
 
 func TestAWS(t *testing.T) {
-	text := withAWS(t)
+	text := withCloud(t, "aws", "m7i")
 	c, err := Parse([]byte(text))
 	if err != nil {
 		t.Fatal(err)

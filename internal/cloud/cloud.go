@@ -32,6 +32,9 @@ type Pricer interface {
 	SpotPrices(ctx context.Context, kinds []Kind) (map[Kind]float64, error)
 }
 
+// Slow is a Provider whose VMs need longer than usual until their agents report.
+type Slow interface{ StartTime() time.Duration }
+
 // Kind is what a price depends on.
 type Kind struct{ Type, Zone string }
 

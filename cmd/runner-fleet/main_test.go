@@ -141,6 +141,83 @@ func TestServeAWS(t *testing.T) {
 	})
 }
 
+// TestServeVerda checks the same for Verda, with the guard, which reads the same file.
+func TestServeVerda(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	file := func(name, text string) string {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	c.Status, c.Provider.Google = nil, nil
+	c.Provider.Verda = &config.Verda{
+		ClientIDFile: file("id", "client"), ClientSecretFile: file("secret", "pretended\n"), AccessKeyFile: file("access", "bucket-key"), SecretKeyFile: file("key", "pretended"),
+		Bucket: "my-ci-mailbox", BucketRegion: "eu-north-3", Image: "24.04.base", Bundle: "runner-fleet/bundle", DiskGB: 60,
+		MinBalance: new(5.0), GuardWithin: new(config.Duration(time.Hour)), SpotMinCommitment: true,
+	}
+	for name, p := range c.Profiles {
+		p.VMs = []config.Tier{{{Type: "CPU.4V.16G", Zone: "FIN-01", Spot: true, DiskType: "NVMe"}}}
+		c.Profiles[name] = p
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		c.Provider.Verda.BucketEndpoint = w.URL + "/verda/s3"
+		log := slog.New(slog.DiscardHandler)
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, verda: w.URL + "/verda/v1"}
+		if err := to.signIn(t.Context(), c.Provider); err != nil {
+			t.Error(err)
+		}
+		run := func() {
+			ctx, stop := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer stop()
+			if err := serve(ctx, c, pretend.AppKey(), to, log); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("ended with %v", err)
+			}
+		}
+		w.GitHub.Queue("test", "fleet", time.Minute)
+		run()
+		if n := len(w.Verda.All()); n != 0 {
+			t.Errorf("%d VMs without a guard", n)
+		}
+		if err := guard(t.Context(), c, to, log); err != nil {
+			t.Error(err)
+		}
+		run()
+		if len(w.Verda.All()) != 1 || len(w.Verda.Faults) > 0 {
+			t.Fatalf("%d VMs, want 1; %v", len(w.Verda.All()), w.Verda.Faults)
+		}
+		m := w.Verda.All()[0]
+		if m.Type != "CPU.4V.16G" || m.Zone != "FIN-01" || !m.Spot || !strings.HasPrefix(m.Name, "example-") || m.Body["spot_min_commitment"] != true ||
+			m.Body["os_volume"].(map[string]any)["size"] != 60.0 {
+			t.Errorf("a wrong VM: %+v", m)
+		}
+		time.Sleep(19 * time.Hour) // no controller runs, and the VM is older than it may be
+		if err := guard(t.Context(), c, to, log); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(time.Minute)
+		if vms := w.Verda.VMs(); len(vms) > 0 {
+			t.Errorf("the guard has left %v", vms)
+		}
+	})
+	if err := os.Remove(c.Provider.Verda.SecretKeyFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := new(outside).signIn(t.Context(), c.Provider); err == nil {
+		t.Error("no error at the start without the key of the only cloud")
+	}
+	c.Provider.Verda = nil
+	if err := guard(t.Context(), c, outside{}, slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("a guard with nothing to guard says nothing")
+	}
+}
+
 // TestChosenVariant starts with a choice that somebody wrote into the file, and switches back.
 func TestChosenVariant(t *testing.T) {
 	c, err := config.Load(example)

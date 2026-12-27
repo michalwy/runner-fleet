@@ -24,6 +24,21 @@ provider:
   #   schedule_role: arn:aws:iam::123456789012:role/runner-fleet-schedule
   #   disk_gb: 50                # default 50, at least 20
   #   max_vms: 4                 # default: only limits.max_vms counts
+  # verda:                       # beside the others or instead of them; it needs a guard: docs/verda.md
+  #   client_id_file: /run/secrets/verda-client-id
+  #   client_secret_file: /run/secrets/verda-client-secret
+  #   bucket: example-fleet-verda # private; at Verda, or at any other store that speaks S3
+  #   bucket_endpoint: https://objects.example.com
+  #   bucket_region: eu-north-3
+  #   access_key_file: /run/secrets/bucket-access-key
+  #   secret_key_file: /run/secrets/bucket-secret-key
+  #   bundle: runner-fleet/bundle # default; the directory in the bucket with what a VM installs
+  #   image: 24.04.base          # default; the name of Verda's Ubuntu 24.04
+  #   disk_gb: 50                # default 50, at least 30
+  #   min_balance: 10            # default 10, in the currency of the account; with less no VM is created. 0: do not look
+  #   guard_within: 1h           # default 1h; no VM is created if the guard ran longer ago. 0s: do not look
+  #   spot_min_commitment: false # default false; true: pay for 10 minutes at least, in which a Spot VM is not taken back
+  #   max_vms: 3                 # default: only limits.max_vms counts
 
 limits:                          # both are required
   max_vms: 8
@@ -47,6 +62,7 @@ profiles:                        # each has its own VMs, but the limits are for 
       - - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
         - { type: n4d-standard-4, zone: europe-west1-c, spot: true, disk_type: hyperdisk-balanced }
         # - { type: m7i.xlarge, zone: eu-central-1a, spot: true }    # AWS; disk_type: gp3
+        # - { type: CPU.4V.16G, zone: FIN-03, spot: true }    # Verda; the zone is its location
       - { type: e2-standard-4, zone: europe-west1-b }    # spot: false, disk_type: pd-balanced
       # - { type: e2-standard-8, zone: europe-west1-b, slots: 5, job_memory: 5g }    # other slots, job_memory or docker_memory (0m: on the disk) than above
       # - { type: e2-standard-4, zone: europe-west1-c, job_time: 1, price: 0.15 }    # for choose_by: how long a job takes, and USD for an hour if the cloud does not say it

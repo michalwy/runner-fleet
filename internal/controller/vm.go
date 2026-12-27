@@ -155,7 +155,7 @@ func (c *Controller) build(ctx context.Context, v *vm, m cloud.Machine) bool {
 	defer cancel()
 	err := c.of(v).Create(call, cloud.Spec{
 		Name: v.Name, Profile: v.profile, Variant: v.variant, Machine: m,
-		MaxRunTime: c.settings.Policy.Profiles[v.profile].MaxAge + jobTime,
+		MaxRunTime: c.settings.Policy.Profiles[v.profile].MaxAge + JobTime,
 		Orders:     cloud.Orders{Limits: v.limits, Slots: v.slots},
 	})
 	if err == nil {

@@ -22,7 +22,9 @@ import (
 	"github.com/michalwy/runner-fleet/internal/agent"
 	"github.com/michalwy/runner-fleet/internal/cloud"
 	"github.com/michalwy/runner-fleet/internal/cloud/aws"
+	"github.com/michalwy/runner-fleet/internal/cloud/bucket"
 	"github.com/michalwy/runner-fleet/internal/cloud/google"
+	"github.com/michalwy/runner-fleet/internal/cloud/verda"
 	"github.com/michalwy/runner-fleet/internal/controller"
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/policy"
@@ -39,6 +41,7 @@ type fleet struct {
 
 	mu       sync.Mutex
 	aws      bool
+	verda    *verda.Settings // nil: not used
 	noKey    map[string]bool // clouds for which the controller has no valid key now
 	last     *controller.Controller
 	ends     []error     // of all controllers
@@ -90,6 +93,14 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 	}
 	f.world.AWS.Boot = func(vm context.Context, m *pretend.Instance) {
 		boot(vm, agent.NewAWS(m.Client(f.world), f.world.Endpoint), m.Shutdown)
+	}
+	f.world.Verda.Boot = func(vm context.Context, m *pretend.Server) {
+		mailbox, err := agent.NewLinks([]byte(m.Links), f.world.Client)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		boot(vm, mailbox, m.Shutdown)
 	}
 	t.Cleanup(func() {
 		for _, m := range f.machines() {
@@ -181,6 +192,30 @@ func (f *fleet) useAWS() {
 	f.settings.Profiles["fleet"], f.settings.Profiles["release"] = controller.Profile{"": own}, controller.Profile{"": release}
 }
 
+// useVerda puts Verda in the first place for both profiles, before what is there.
+func (f *fleet) useVerda() {
+	f.verda = &verda.Settings{Fleet: "example", Image: "24.04.base", Bundle: "runner-fleet/bundle", DiskGB: 50, MinBalance: 10, MaxRunTime: 18 * time.Hour}
+	for name, kind := range map[string]string{"fleet": "CPU.4V.16G", "release": "CPU.8V.32G"} {
+		own := f.settings.Profiles[name][""]
+		all := []controller.Candidate{{Tier: 1, Machine: cloud.Machine{Cloud: "verda", Type: kind, Zone: "FIN-03", Spot: name == "fleet", DiskType: "NVMe"}}}
+		for _, c := range own.Candidates {
+			c.Tier++
+			all = append(all, c)
+		}
+		own.Candidates = all
+		f.settings.Profiles[name] = controller.Profile{"": own}
+	}
+}
+
+func (f *fleet) ofVerda() *verda.Verda {
+	return verda.New(*f.verda, f.world.URL+"/verda/v1", f.world.Client, func() (string, string, error) {
+		if err := f.keyOf("verda"); err != nil {
+			return "", "", err
+		}
+		return f.world.VerdaSecret()
+	}, &bucket.Bucket{S3: f.world.VerdaBucket(func() error { return f.keyOf("verda") }), Name: "my-ci-mailbox", Fleet: "example"}, f.log)
+}
+
 func (f *fleet) clouds() map[string]cloud.Provider {
 	all := map[string]cloud.Provider{"google": f.provider()}
 	if f.aws {
@@ -196,6 +231,9 @@ func (f *fleet) clouds() map[string]cloud.Provider {
 			Fleet: "example", Bucket: "my-ci-mailbox", BucketRegion: "eu-central-1", Subnet: "ci", SecurityGroup: "ci", Image: "runner-fleet",
 			InstanceProfile: "runner-fleet-vm", DiskGB: 50, Zones: []string{"eu-central-1a", "eu-central-1b", "eu-west-1b"},
 		}, keys, f.world.Endpoint)
+	}
+	if f.verda != nil {
+		all["verda"] = f.ofVerda()
 	}
 	return all
 }
@@ -216,9 +254,15 @@ func (f *fleet) machines() (all []machine) {
 	}
 	f.world.Google.Unlock()
 	f.world.AWS.Lock()
-	defer f.world.AWS.Unlock()
 	for _, m := range ofAWS {
 		all = append(all, machine{"aws", m.Name, m.Created, m.Gone, m.Vanish, m.Preempt})
+	}
+	f.world.AWS.Unlock()
+	ofVerda := f.world.Verda.All()
+	f.world.Verda.Lock()
+	defer f.world.Verda.Unlock()
+	for _, m := range ofVerda {
+		all = append(all, machine{"verda", m.Name, m.Created, m.Gone, m.Vanish, m.Vanish}) // it gives no notice
 	}
 	return all
 }
@@ -273,10 +317,10 @@ func (f *fleet) check(jobs int, wait time.Duration) []pretend.Job {
 			f.t.Errorf("%s is still %s", j.Name, j.Status)
 		}
 	}
-	if vms := append(f.world.Google.VMs(), f.world.AWS.VMs()...); len(vms) > 0 {
+	if vms := slices.Concat(f.world.Google.VMs(), f.world.AWS.VMs(), f.world.Verda.VMs(), f.world.Verda.Disks()); len(vms) > 0 {
 		f.t.Errorf("VMs left: %v", vms)
 	}
-	if faults := slices.Concat(f.world.Google.Faults, f.world.AWS.Faults); len(faults) > 0 {
+	if faults := slices.Concat(f.world.Google.Faults, f.world.AWS.Faults, f.world.Verda.Faults); len(faults) > 0 {
 		f.t.Errorf("%d faults, the first: %s", len(faults), faults[0])
 	}
 	if n := f.mostVMs(); n > f.settings.Policy.MaxVMs {
@@ -562,7 +606,7 @@ func TestRandom(t *testing.T) {
 	for seed := range uint64(40) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, false) })
+			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, "google") })
 		})
 	}
 }
@@ -572,12 +616,24 @@ func TestRandomTwoClouds(t *testing.T) {
 	for seed := range uint64(12) { // each combination of what depends on the seed once
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, true) })
+			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, "aws") })
 		})
 	}
 }
 
-func randomStory(t *testing.T, seed uint64, two bool) {
+// TestRandomVerda is the same with Google and Verda.
+func TestRandomVerda(t *testing.T) {
+	for seed := range uint64(12) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { randomStory(t, seed, "verda") })
+		})
+	}
+}
+
+// randomStory has a second cloud beside Google, unless that is Google again.
+func randomStory(t *testing.T, seed uint64, second string) {
+	two := second != "google"
 	var mu sync.Mutex
 	source := rand.New(rand.NewPCG(seed, 0))
 	calm := false // at the end nothing goes wrong any more
@@ -597,14 +653,18 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 		}
 		return []pretend.Trouble{pretend.Refused, pretend.AnswerLost}[number(2)]
 	})
-	if two {
+	switch second {
+	case "aws":
 		f.useAWS()
 		f.world.AWS.Late = time.Duration(number(20)) * time.Second
+	case "verda":
+		f.useVerda()
+		f.world.Verda.Late = time.Duration(number(20)) * time.Second
 	}
 	f.settings.Policy.MaxVMs = 1 + number(4)
 	if two && seed%3 > 0 {
 		f.settings.Policy.MaxVMs += 2
-		f.settings.Policy.MaxVMsIn = map[string]int{"google": 1 + number(3), "aws": 1 + number(2)}
+		f.settings.Policy.MaxVMsIn = map[string]int{"google": 1 + number(3), second: 1 + number(2)}
 	}
 	for name := range f.settings.Policy.Profiles {
 		f.profile(name, func(p *policy.Profile) {
@@ -619,6 +679,7 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 		f.profile("fleet", func(p *policy.Profile) { p.Choose = policy.Choose{By: policy.ByCost, Similar: 0.1} })
 		price := func(string, string) float64 { return 0.01 * float64(number(20)) }
 		f.world.Google.Prices, f.world.AWS.Prices = price, price
+		f.world.Verda.Prices = func(kind string) float64 { return price(kind, "") }
 	}
 	labels := map[string][]string{"example/app": {"fleet"}}
 	if seed%2 > 0 {
@@ -640,6 +701,8 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 	}
 	f.world.Google.Full = func(string, string, bool) bool { return chance(0.2) || two && chance(0.4) }
 	f.world.AWS.Full = func(string, string, bool) bool { return chance(0.2) }
+	f.world.Verda.Full = func(string, string, bool) bool { return chance(0.2) }
+	f.world.Verda.Taken = func(string, string, bool) bool { return chance(0.1) }
 	f.noBoot = func() bool { return chance(0.1) }
 	f.badStart = func() bool { return chance(0.05) }
 
@@ -666,7 +729,7 @@ func randomStory(t *testing.T, seed uint64, two bool) {
 			_ = stop()
 			time.Sleep(time.Duration(number(200)) * time.Second)
 			if two && chance(0.6) {
-				in := []string{"google", "aws"}[number(2)]
+				in := []string{"google", second}[number(2)]
 				f.takeKey(in, true)
 				time.AfterFunc(time.Duration(number(900))*time.Second, func() { f.takeKey(in, false) })
 			}
