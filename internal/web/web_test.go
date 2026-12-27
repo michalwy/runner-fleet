@@ -152,7 +152,7 @@ func TestPage(t *testing.T) {
 	for _, want := range []string{
 		"● Working", "test &lt;b&gt;&amp;</a>", `href="https://github.com/example/app/actions/runs/1"`, "2h 10m", "n4d-standard-4 Spot",
 		"There are 2 VMs, and max_vms is 2.", "not tried for 4m00s more", "3 jobs without a runner", "12.3 <small>of 100",
-		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs</dt><dd>none</dd>",
+		"<dt>Wait for a slot</dt><dd>up to 10m</dd>", "<dt>Soft limit of VMs for each variant</dt><dd>none</dd>", "<dt>Soft limit of VMs</dt><dd>none</dd>",
 		`<h3>fast <span><b class="good">● active</b> for 2h 30m more, then cheap</span></h3>`, `<h3>cheap <span><span class="quiet">default</span></span></h3>`,
 		"<td>n4d-standard-4</td><td>Spot</td>", "<td>e2-standard-4</td><td>on demand</td>", "Gets no new job: variant fast is active",
 		"<tr><td>2</td>", "Of those with the same number, one is drawn",

@@ -23,7 +23,7 @@ type Fleet struct {
 	Starting bool `json:"starting,omitempty"`
 	DryRun   bool `json:"dry_run,omitempty"` // the jobs are real, the VMs and runners are not
 	MaxVMs   int  `json:"max_vms"`
-	// From SoftMaxVMs on, a new VM is only for a job that has waited for SoftMaxWait. 0: there is no soft limit.
+	// SoftMaxVMs and SoftMaxWait are for the variants that have none of their own: see there.
 	SoftMaxVMs  int           `json:"soft_max_vms,omitempty"`
 	SoftMaxWait time.Duration `json:"-"`
 	VMHours     float64       `json:"vm_hours_last_24h"` // of all VMs that are known
@@ -200,11 +200,14 @@ type Variant struct {
 	Name string `json:"name,omitempty"`
 	Sharing
 	// ChooseBy is cost or time if the candidates are chosen by that and not by their order in the configuration.
-	ChooseBy   string      `json:"choose_by,omitempty"`
-	MaxPrice   float64     `json:"max_price_usd_per_hour,omitempty"`
-	Similar    float64     `json:"similar,omitempty"` // the part by which others may be worse than the best one and are drawn too
-	Candidates []Candidate `json:"candidates"`        // in the order in which they are tried
-	VMHours    float64     `json:"vm_hours_last_24h"`
+	ChooseBy string  `json:"choose_by,omitempty"`
+	MaxPrice float64 `json:"max_price_usd_per_hour,omitempty"`
+	Similar  float64 `json:"similar,omitempty"` // the part by which others may be worse than the best one and are drawn too
+	// With SoftMaxVMs of this variant, a new one is only for a job that has waited for SoftMaxWait. 0: there is no soft limit.
+	SoftMaxVMs  int           `json:"soft_max_vms,omitempty"`
+	SoftMaxWait time.Duration `json:"-"`
+	Candidates  []Candidate   `json:"candidates"` // in the order in which they are tried
+	VMHours     float64       `json:"vm_hours_last_24h"`
 }
 
 // Sharing is how the jobs of a VM share it.
@@ -409,7 +412,7 @@ func (f Fleet) Reason() string {
 		case len(f.VMs)+unknown >= f.MaxVMs:
 			why = fmt.Sprintf("the limit of %d VMs is reached", f.MaxVMs)
 		case soft > 0:
-			why = fmt.Sprintf("soft limit of %d VMs, a new one after %s", f.SoftMaxVMs, short(f.SoftMaxWait))
+			why = fmt.Sprintf("soft limit of %d VMs, a new one after %s", p.Now().SoftMaxVMs, short(p.Now().SoftMaxWait))
 		case forSlot > 0:
 			why = "for a slot of the others"
 		case !left:
@@ -492,7 +495,7 @@ func (f Fleet) Obstacles() []string {
 			say("%s: %d of them would not fill a new VM, so they wait for a slot of the others, %s.", p.Name, n, longest)
 		}
 		if n := soft[p.Name]; n > 0 {
-			say("%s: %d of them wait for a slot because soft_max_vms is %d. One that has waited for %s may get a new VM.", p.Name, n, f.SoftMaxVMs, f.SoftMaxWait)
+			say("%s: %d of them wait for a slot because soft_max_vms is %d. One that has waited for %s may get a new VM.", p.Name, n, p.Now().SoftMaxVMs, p.Now().SoftMaxWait)
 		}
 		alone, dear := 0, 0
 		candidates := p.Now().Candidates

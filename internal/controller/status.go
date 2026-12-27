@@ -118,7 +118,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Profiles)) {
-		f.Profiles = append(f.Profiles, c.profile(name, rules.Profiles[name], known, hours))
+		f.Profiles = append(f.Profiles, c.profile(name, rules, known, hours))
 	}
 	return f
 }
@@ -156,8 +156,8 @@ func changeable(file, now policy.Settings, wrong map[string]error) []status.Sett
 }
 
 // profile describes one. The lock must be held.
-func (c *Controller) profile(name string, rules policy.Profile, known policy.State, hours map[kind]float64) status.Profile {
-	choice, now := known.Choices[name], known.Now
+func (c *Controller) profile(name string, all policy.Settings, known policy.State, hours map[kind]float64) status.Profile {
+	rules, choice, now := all.Profiles[name], known.Choices[name], known.Now
 	p := status.Profile{
 		Name: name, IdleTimeout: rules.IdleTimeout, MaxAge: rules.MaxAge, WaitForSlot: rules.WaitForSlot, Active: rules.Active(choice, now), Default: rules.Default,
 	}
@@ -175,6 +175,7 @@ func (c *Controller) profile(name string, rules policy.Profile, known policy.Sta
 		v := status.Variant{Name: variant}
 		slots, _ := rules.SlotsOf(variant)
 		v.Sharing = sharing(slots, own.Limits)
+		v.SoftMaxVMs, v.SoftMaxWait = all.SoftOf(name, variant)
 		v.VMHours = hours[kind{name, variant}]
 		choose := rules.ChooseOf(variant)
 		v.ChooseBy, v.MaxPrice, v.Similar = choose.By, choose.MaxPrice, choose.Similar

@@ -13,9 +13,9 @@ func TestReason(t *testing.T) {
 	fleet := func(change func(f *status.Fleet)) status.Fleet {
 		kind := status.Candidate{Machine: status.Machine{Cloud: "google", Type: "slow-8"}}
 		f := status.Fleet{
-			Now: now, Active: true, MaxVMs: 8, MaxVMHours: 40, SoftMaxVMs: 2, SoftMaxWait: 15 * time.Minute,
+			Now: now, Active: true, MaxVMs: 8, MaxVMHours: 40,
 			Clouds:   []status.Cloud{{Name: "google", Answered: now}},
-			Profiles: []status.Profile{{Name: "fleet", Variants: []status.Variant{{Candidates: []status.Candidate{kind}}}}},
+			Profiles: []status.Profile{{Name: "fleet", Variants: []status.Variant{{SoftMaxVMs: 2, SoftMaxWait: 15 * time.Minute, Candidates: []status.Candidate{kind}}}}},
 			Queues:   []status.Queue{{Repository: "example/app", Profile: "fleet", Listening: true, Waiting: 2, Held: 1}, {Repository: "example/shop", Profile: "fleet", Listening: true}},
 		}
 		if change != nil {

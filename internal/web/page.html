@@ -27,7 +27,7 @@
   <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
-  <div><h2>VMs{{with .SoftMaxVMs}}, soft limit {{.}}{{end}}</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
+  <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
   <div><h2>VM hours in 24 hours</h2><p>{{hours .VMHours}} <small>of {{.MaxVMHours}}</small>{{with .HoursProblem}} <small class="bad" title="Incomplete, +{{hours $.AssumedHours}} assumed. {{.}}">▲</small>{{end}}</p><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-label="VM hours of the limit"></meter></div>
   {{if .Priced}}{{with .Costs.Sum}}<div class="one" title="An estimate, not the bill: {{template "estimate"}}"><h2>Cost in 24 hours, estimated</h2><p>{{money .USD}}{{with $.CostGap}} <small class="bad" title="Incomplete. {{.}}">▲</small>{{end}}{{if .USD}} <small>{{part .Unused}} unused</small>{{end}}</p></div>{{end}}{{end}}
   {{range .Profiles}}{{if .Default}}
@@ -224,6 +224,7 @@
   {{if not .Mixed}}<div><dt>Jobs per VM</dt><dd>{{.Slots}}</dd></div>
   <div><dt>Memory per job</dt><dd>{{size .JobMemory}}</dd></div>
   {{with .DockerMemory}}<div><dt>of which Docker's data</dt><dd>{{size .}}</dd></div>{{end}}{{end}}
+  <div title="With this many VMs of the variant or more, a new one is only for a job that has waited so long"><dt>Soft limit of VMs</dt><dd>{{if .SoftMaxVMs}}{{.SoftMaxVMs}}, longest wait {{brief .SoftMaxWait}}{{else}}none{{end}}</dd></div>
   <div><dt>VM hours in 24 hours</dt><dd>{{hours .VMHours}}</dd></div>
 </dl>
 <div class="wide"><table class="candidates{{if .ChooseBy}} priced{{end}}">

@@ -169,14 +169,16 @@ a profile, the third job waits for the slot of the short one. It costs waiting t
   the urgent ones a profile of their own.
 
 **A soft limit, if wanted.** A low `max_vms` saves most, because VMs behind a long queue are always full, but then the queue has no end. With
-`soft_max_vms`, a VM from that number on is only for a job that has waited for `soft_max_wait`; `max_vms` stays the hard limit. The queue is long
+`soft_max_vms`, a VM of a variant from that number on is only for a job that has waited for `soft_max_wait`; `max_vms` stays the hard limit. The queue is long
 then, so that VM is full at once and wastes hardly anything.
 
 - Every job that has waited long enough may get a VM, so a long queue can bring several at once. Adding one after the other saved hardly more in the simulator, and jobs waited
   longer.
-- The VMs of all profiles count, and those that go.
-- **A job waits only while its profile has a VM that will have room**, as with `wait_for_slot`. VMs of other profiles can never take it, so waiting for them would save
-  nothing: the same VM would come later. So the first VM of a profile comes at once, also above the soft limit.
+- **It counts for each variant by itself**: only the VMs of that variant, those included that go. The value below `limits` is for every variant; a variant, or a
+  profile without variants, can have its own. VMs of another profile can never take the job, so waiting for them would save nothing: the same VM would come later.
+  After a switch, the VMs of the variant before finish their jobs beside the new ones. The hard limits hold for all together. While it is not
+  known which variant was chosen, all VMs of the profile count, because all of them get jobs.
+- A job waits only while its profile has a VM that will have room, as with `wait_for_slot`.
 - `wait_for_slot` still holds: a job that has waited long enough but would not fill the new VM goes on waiting for a slot.
 - The wait counts from when GitHub assigns the job, or from when it was queued as soon as the REST API has said that. So the controller reports a capacity of 1000 instead of `max_vms` times the slots; otherwise the
   jobs that GitHub keeps back would begin to wait only when it is their turn.
@@ -362,7 +364,7 @@ provider:
     schedule_role: arn:aws:iam::123456789012:role/runner-fleet-end
 limits:                        # both are required
   max_vms: 8
-  soft_max_vms: 2              # optional; from here on a new VM is only for a job that has waited for soft_max_wait
+  soft_max_vms: 2              # optional, for each variant by itself; from here on a new VM is only for a job that has waited for soft_max_wait
   soft_max_wait: 15m
   max_vm_hours_per_day: 100    # in the last 24 hours; above it: no new VM, and a metric to alert on
 profiles:
@@ -383,6 +385,7 @@ profiles:
       fast:
         slots: 2
         job_memory: 6g
+        soft_max_vms: 4          # instead of the one below limits; soft_max_wait works in the same way
         vms:
           - { type: n4d-standard-4, zone: europe-west1-b, spot: true, disk_type: hyperdisk-balanced }
           - { type: n4d-standard-4, zone: europe-west1-b, spot: false, disk_type: hyperdisk-balanced }
@@ -452,8 +455,8 @@ deployed must exclude its `data`, or the tool undoes every switch.
 
 ### Settings that change while the fleet runs
 
-The settings that weigh cost against waiting can be changed on the status page: `soft_max_vms` and `soft_max_wait` of the
-fleet, `idle_timeout` and `wait_for_slot` of each profile ([manual](settings.md)). They are kept in the same store, below `setting.` and
+The settings that weigh cost against waiting can be changed on the status page: `soft_max_vms` and `soft_max_wait` for all variants and of
+each one, `idle_timeout` and `wait_for_slot` of each profile ([manual](settings.md)). They are kept in the same store, below `setting.` and
 their place in the configuration, such as `setting.profiles.fleet.idle_timeout: 2m`. No profile can have such a name, so stores of older versions stay valid, and an older version
 warns about these keys and leaves them alone.
 
@@ -494,6 +497,9 @@ that adds a field adds it to `all-fields.yaml` there, and changes nothing else i
 
 Before this was a rule, two changes broke it: repeating lost jobs came switched on (`max_retries: 3`), and `disk_gb` below 20 is
 refused since the image needs that much.
+
+Since then, by decision of the owner: `soft_max_vms` counts for each variant by itself, and no longer for all profiles together. With one profile without variants
+nothing changes. With several profiles, more VMs may start without a wait, up to the hard limits. To have about the same number as before, set a lower one.
 
 ## 6. Controller and VM without a connection
 

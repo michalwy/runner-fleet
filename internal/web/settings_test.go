@@ -22,7 +22,8 @@ func TestSettings(t *testing.T) {
 		f := fleet()
 		f.Settings = []status.Setting{
 			{Name: "limits.soft_max_vms", Value: "1", Configuration: "0"}, {Name: "limits.soft_max_wait", Value: "15m", Configuration: "15m"},
-			{Name: idle, Value: "2m", Configuration: "5m"}, {Name: wait, Value: "0s", Configuration: "0s"}, {Name: lost, Problem: "no such setting"},
+			{Name: idle, Value: "2m", Configuration: "5m"}, {Name: wait, Value: "0s", Configuration: "0s"}, {Name: "profiles.fleet.variants.cheap.soft_max_vms", Value: "default", Configuration: "default"},
+			{Name: lost, Problem: "no such setting"},
 		}
 		s := newServer(func() status.Fleet { return f })
 		if code, _ := get(t, s, "/settings"); code != 404 {
@@ -48,7 +49,7 @@ func TestSettings(t *testing.T) {
 		if path := os.Getenv("RUNNER_FLEET_TEST_FORM"); path != "" { // to look at it
 			_ = os.WriteFile(path, []byte(form), 0o600)
 		}
-		for _, want := range []string{"<h2>All profiles</h2>", "<h2>Profile fleet</h2>", `name="` + idle + `" value="2m"`, "The configuration says 5m", "As in the configuration: 0s", lost + ": no such setting", "max_vms is 2"} {
+		for _, want := range []string{"<h2>Each variant of all profiles</h2>", "<h2>Profile fleet, variant cheap</h2>", `value="default"`, "default: as for each variant of all profiles.", "<h2>Profile fleet</h2>", `name="` + idle + `" value="2m"`, "The configuration says 5m", "As in the configuration: 0s", lost + ": no such setting", "max_vms is 2"} {
 			if code != 200 || !strings.Contains(form, want) {
 				t.Errorf("the form (%d) lacks %q", code, want)
 			}
@@ -84,7 +85,7 @@ func TestSettings(t *testing.T) {
 		if code, _ := post("same-origin", wait, "10m", "limits.max_vms", "100"); code != 303 || !maps.Equal(got, map[string]string{wait: "10m"}) {
 			t.Errorf("%d, saved %v, want only what the form has", code, got)
 		}
-		if code, _ := post("same-origin", "do", "reset"); code != 303 || !maps.Equal(got, map[string]string{"limits.soft_max_vms": "", "limits.soft_max_wait": "", idle: "", wait: "", lost: ""}) {
+		if code, _ := post("same-origin", "do", "reset"); code != 303 || !maps.Equal(got, map[string]string{"limits.soft_max_vms": "", "limits.soft_max_wait": "", idle: "", wait: "", "profiles.fleet.variants.cheap.soft_max_vms": "", lost: ""}) {
 			t.Errorf("back to the configuration: %d, %v", code, got)
 		}
 		fails = errors.New("the store is on fire")
