@@ -1,7 +1,7 @@
 # A fleet at Verda
 
-**Never tried at the real Verda yet.** Everything here was tested against a pretended one that follows Verda's own libraries. Begin with
-`max_vms: 1`, and look at Verda's console while the first jobs run. What only a trial can show is [in the design](design.md#6b-verda).
+**New.** One short trial at the real Verda worked, with one VM at a time: [what it showed, and what not yet](design.md#6b-verda). Begin with
+`max_vms: 1`, and look at Verda's console while the first jobs run.
 
 Verda (formerly DataCrunch) works beside Google and AWS or instead of them. This page is about what is different there; the GitHub App, the
 controller and the rest are in [Setting up a fleet](setup.md). In all examples the fleet is called `example`.
@@ -50,7 +50,7 @@ It holds the packages of Docker and Sysbox, the agent and the image of the jobs.
 Google](setup.md#2-vm-image); the next VM uses it. Without it no VM is created.
 
 The controller waits up to 10 minutes for the first sign of a VM at Verda, instead of 5. What a VM did while it installed itself is in the bucket, at
-`example/mail/<VM>/install.log`, with the time of each step.
+`example/mail/<VM>/install.log`, with the time of each step. In the trial a VM was ready about a minute after its order.
 
 ## 4. Guard
 

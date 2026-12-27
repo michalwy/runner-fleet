@@ -669,8 +669,18 @@ id, so in the first two minutes a list without it is not believed: otherwise ano
 the controller runs that is seconds ago. If none ran, it is the time of its last sign, and a job that failed by itself in between is repeated once without need.
 The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but only for keys of an owner or administrator, so nothing depends on it.
 
-**What only a trial can show:** whether tags come back in the list as they were sent, whether the object storage takes the links and tells when nothing has changed (the agent works without that, too), how long the installation takes there (on GitHub's machine half a minute, without the download), whether the image has all other
-packages, and whether there is a metadata service at a public address.
+**What the first trial at the real Verda showed** (December 2026, one VM at a time):
+
+- A VM was ready 61 seconds after its order. 19 of them were the installation: 10 for the packages and 8 to load the image of the jobs. Four jobs at once worked.
+- Tags come back as they were sent, and the object storage takes the links.
+- A VM that was deleted behind the controller's back was noticed, and its job was repeated as soon as GitHub had given it up, more than 9 minutes later.
+- New API credentials worked without a restart.
+- A metadata service answered neither a job nor a container, and a job that is root in its container found neither the start script nor the log of the installation.
+- An order needs an SSH key (above).
+- **A download from the object storage can hang.** One did for about 100 seconds until the server closed it, and the next try was fast. So the VM gives a download up that stays below 5 MB/s for 5 seconds, and
+  goes on where it was. Each further try may be slower, so a slow network is not cut off again and again.
+
+**Not seen yet:** whether the object storage tells when nothing has changed (the agent works without that, too), the end of an idle VM, the guard while the controller is down, more than one VM, and a Spot VM that Verda itself takes back.
 
 ## 7. Security
 

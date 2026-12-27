@@ -7,7 +7,19 @@ set -euo pipefail
 cd "$(dirname "$0")"
 since() { echo "$SECONDS s: $1"; }
 
-curl -sSf --retry 5 --retry-all-errors --output job-image.tar.zst "$1" &
+# fetch <address> <file>: some downloads hang for minutes, and the next try is fast. So one below 5 MB/s is given up after some seconds. The next
+# try goes on where it was and may be slower, so that a slow network gets there too. The start script of the VM has the same function.
+fetch() {
+  local try from=- least=5000000
+  for try in 1 2 3 4 5 6 7 8; do
+    curl -sSf --connect-timeout 5 --speed-limit "$least" --speed-time 5 --continue-at "$from" --output "$2" "$1" && return
+    case $? in 22 | 33 | 36) from=0 ;; *) from=- ;; esac # after a refusal from the beginning
+    least=$((least / 4 + 1))
+    sleep "$try"
+  done
+  return 1
+}
+fetch "$1" job-image.tar.zst &
 download=$!
 
 # The VM has a public address, and the cloud has no firewall in front of it. Nobody has to reach the VM.
