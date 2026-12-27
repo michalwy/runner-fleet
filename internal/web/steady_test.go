@@ -53,7 +53,7 @@ func TestSteadyPage(t *testing.T) {
 		{"waits", f, []string{`<details id="why"><summary title="fleet: jobs waiting: 9, free slots: 0`, `">9 jobs wait, `, "<li>There are 8 VMs, and max_vms is 8.</li>"}},
 		{"silent", silent, []string{
 			`<a class="alarm" href="#reasons" title="Its VMs are not known, so 1 is counted for max_vms. The reason: no token">▲ No answer from aws for 3m00s</a>`,
-			"<li>aws does not answer: no token.", "▲ No new VMs: the VM hours are used up</a>", `title="Incomplete, +9.0 assumed. Google`,
+			"<li>aws does not answer: no token.", "▲ No new VMs: the VM hours are used up</a>", `title="To the top"><b class="bad">▲</b>`, `title="Incomplete, +9.0 assumed. Google`,
 		}},
 		{"started", started, []string{
 			"</i> Taking over</p>", "▲ no session</span>", "</i> GitHub is being asked for the jobs that ended before.", "Jobs that ended, per hour", " data-starting>",

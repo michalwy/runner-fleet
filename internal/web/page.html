@@ -14,17 +14,27 @@
   {{if .HasPast}}<p class="pages"><a href="./" aria-current="page">Now</a><a href="statistics">Statistics</a></p>{{end}}
   {{if .Active}}<p class="good">● Working</p>{{else if .Starting}}<p class="runs"><i class="works"></i> Taking over</p>{{else}}<p class="bad">▲ Decides nothing now</p>{{end}}
   <p class="quiet age">Updated {{.Ago .Now}} ago{{template "change"}}</p>
-  {{range .Clouds}}{{if .Problem}}<a class="alarm" href="#reasons" title="{{.Effect}} The reason: {{.Problem}}">▲ No answer from {{.Name}} for {{$.Ago .Since}}</a>{{end}}{{end}}
-  {{if .HoursUsed}}<a class="alarm" href="#reasons">▲ No new VMs: the VM hours are used up</a>{{end}}
+  {{template "alarms" .}}
   {{template "refresh" paces "5s" "10s" "30s" "1m"}}
 </header>
+{{/* The script shows it when the figures above are out of sight. It is over the page, so nothing moves. */}}
+<aside class="pinned" aria-label="The most important numbers"><div>
+  <a href="#" title="To the top">{{if .Wrong}}<b class="bad">▲</b>{{else if .Active}}<b class="good">●</b>{{else}}<i class="works"></i>{{end}} <b>{{.Name}}</b></a>
+  <a href="#section-jobs" title="Jobs of the fleet that wait for a runner"><span>Queue</span><b>{{.Waiting}}</b> {{template "oldest" .}}</a>
+  <a href="#section-jobs"><span>Running</span><b>{{.Running}}</b></a>
+  <a href="#section-vms"><span>VMs</span><b>{{len .VMs}}</b> <small>of {{.MaxVMs}}</small><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-hidden="true"></meter></a>
+  <a class="more" href="#section-charts" title="In 24 hours"><span>VM hours</span><b>{{hours .VMHours}}</b> <small>of {{.MaxVMHours}}</small><meter max="{{.MaxVMHours}}" value="{{.VMHours}}" aria-hidden="true"></meter></a>
+  {{if .Priced}}<a class="more" href="#section-costs" title="Of the fleet, estimated"><span>Cost in 24 h</span><b>{{money .Costs.Sum.USD}}</b></a>{{end}}
+  <p>{{template "alarms" .}}</p>
+  <p class="quiet age">{{.Ago .Now}} ago</p>
+</div></aside>
 {{template "clouds"}}
 <main>
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
 {{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.{{if .Priced}} The costs are those that the VMs would have.{{end}}</p>{{end}}
-<section class="figures">
-  <div><h2>Jobs waiting</h2><p>{{.Waiting}}</p></div>
+<section class="figures" id="figures">
+  <div class="one" title="Jobs of the fleet that wait for a runner. Those outside the fleet are not in it"><h2>Queue depth</h2><p>{{.Waiting}} {{template "oldest" .}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
   <div><h2>VMs</h2><p>{{len .VMs}} <small>of {{.MaxVMs}}</small></p><meter max="{{.MaxVMs}}" value="{{len .VMs}}" aria-label="VMs of the limit"></meter></div>
@@ -67,7 +77,7 @@
 </section>
 
 {{if or .Priced .OutsidePriced}}
-<section>
+<section id="section-costs">
   <div class="title"><h2>Estimated cost in 24 hours</h2>
     {{- $gap := .CostGap}}{{$outside := .OutsideGap}}
     <p class="quiet note" title="{{with $gap}}{{.}} {{end}}{{with $outside}}{{.}} {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}">{{if or $gap $outside}}<span class="bad">▲ {{$gap}}{{if and $gap $outside}} {{end}}{{$outside}}</span> {{end}}Not the bill: {{template "estimate"}}{{if .OutsidePriced}} {{template "list"}}{{end}}</p></div>
@@ -88,7 +98,7 @@
 <section>{{template "chart" .EndedChart}}</section>
 
 <div class="pair">
-<section>
+<section id="section-jobs">
   {{if .Elsewhere}}<div class="title"><h2>Jobs</h2>{{template "scope" .Period}}</div>{{else}}<h2>Jobs</h2>{{end}}
   {{with .Obstacles}}<details id="why"><summary title="{{range .}}{{.}}
 {{end}}">{{or $.Reason (index . 0)}}</summary>
@@ -100,7 +110,7 @@
   {{else if .EndedAsked}}{{template "asked"}}{{else}}<p class="quiet">None yet.</p>{{end}}
 </section>
 
-<section>
+<section id="section-vms">
   <h2>VMs</h2>
   <div class="scroll" id="vms" tabindex="0" role="region" aria-label="VMs">
   {{if .VMs}}
@@ -136,12 +146,13 @@
 </section>
 </div>
 
-<section>
+<section id="section-charts">
   <div class="title"><h2>Last {{.Period.Long}}</h2>{{template "periods" .Period}}</div>
   <div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div>
   <p class="quiet">Each point is the highest value within {{plain .Period.Step.String}}{{if .Priced}}, for the cost the average{{end}}, and times are in UTC.
     Of the time before the last start of the controller {{if .Prometheus}}the waits come from GitHub and the rest from Prometheus{{else}}only the waits are known, from GitHub{{end}}.
     {{if not .Begins.IsZero}}It goes back to {{day .Begins}}.{{end}}
+    Jobs outside the fleet are in none of them.
     <a href="history{{.Period.Query}}">All numbers</a></p>
 </section>
 
@@ -200,6 +211,9 @@
 
 {{/* How often the page is new. The script shows it and remembers the choice; without the script nothing here would work. */}}
 {{/* The script shows it while a new controller starts, and keeps what the one before said. */}}
+{{define "alarms"}}{{range .Clouds}}{{if .Problem}}<a class="alarm" href="#reasons" title="{{.Effect}} The reason: {{.Problem}}">▲ No answer from {{.Name}} for {{$.Ago .Since}}</a>{{end}}{{end}}
+  {{if .HoursUsed}}<a class="alarm" href="#reasons">▲ No new VMs: the VM hours are used up</a>{{end}}{{end}}
+{{define "oldest"}}<small>{{with .LongestSince}}{{if and $.Waiting (not .IsZero)}}oldest {{live . $.Now}}{{end}}{{end}}</small>{{end}}
 {{define "change"}}<span id="change" hidden>, a new controller takes over</span>{{end}}
 {{define "asked"}}<p class="quiet asked"><i class="works"></i> More jobs are being loaded from GitHub.</p>{{end}}
 {{define "refresh"}}<div class="refresh" id="refresh" hidden><button type="button" id="again" title="Load now" aria-label="Load now">↻</button><select id="pace" title="How often the page is new" aria-label="How often the page is new">

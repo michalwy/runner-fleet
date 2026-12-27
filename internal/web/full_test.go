@@ -193,7 +193,7 @@ runner_fleet_github_calls_left{repository="example/app"} 4321
 		}
 	}
 	figures := func(page string) string {
-		return page[strings.Index(page, `<section class="figures">`):strings.Index(page, "<h2>Repositories")]
+		return page[strings.Index(page, `<section class="figures" id="figures">`):strings.Index(page, "<h2>Repositories")]
 	}
 	if figures(all) != figures(without) {
 		t.Error("jobs elsewhere are in the figures of the fleet")
@@ -255,14 +255,26 @@ func TestFullPage(t *testing.T) {
 	for _, want := range []string{
 		"Deleting for 40s: no job for 5m.", "until the cloud confirms that it is gone", "Broken for 12s: the cloud takes it back.",
 		`<small title="example/shop-frontend">shop-frontend</small>`, "✗ failed</span><small>, VM lost, repeated",
+		`<h2>Queue depth</h2><p>9 <small>oldest 2m15s</small></p>`, "<h3>Queue depth: jobs that wait</h3>",
 		`<i class="waits"></i> waiting</span>`, "<td>15s ago</td>", "<td>58m20s ago</td>", "<td>10:59</td>", "<th>When (UTC)</th>", `<i class="works"></i> running</span>`, "Not in the list: 2 that wait and whose names GitHub has not said yet.", `<td class="n now-n">7</td>`,
 	} {
 		if !strings.Contains(untimed(page), want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if n := strings.Count(page, " data-exact "); n != 7+22 || !strings.Contains(page, `<td class="n"><time datetime="2026-12-01T11:59:45.000Z" data-exact title="since Tue 1 Dec, 11:59:45 UTC">15s</time></td><td class="n">–</td>`) {
-		t.Errorf("%d times of jobs count on, want those of the 7 that wait and the 22 that run", n)
+	if n := strings.Count(page, " data-exact "); n != 7+22+2 || !strings.Contains(page, `<td class="n"><time datetime="2026-12-01T11:59:45.000Z" data-exact title="since Tue 1 Dec, 11:59:45 UTC">15s</time></td><td class="n">–</td>`) {
+		t.Errorf("%d times of jobs count on, want those of the 7 that wait, the 22 that run and twice the oldest in the queue", n)
+	}
+	pinned := page[strings.Index(page, `<aside class="pinned"`):strings.Index(page, "</aside>")]
+	for _, want := range []string{"<span>Queue</span><b>9</b> <small>oldest 2m15s</small>", "<span>Running</span><b>22</b>", "<span>VMs</span><b>8</b> <small>of 8</small>", `<b class="good">●</b>`} {
+		if !strings.Contains(untimed(pinned), want) {
+			t.Errorf("the bar lacks %q", want)
+		}
+	}
+	for _, link := range regexp.MustCompile(`href="#([^"]+)"`).FindAllStringSubmatch(pinned, -1) {
+		if !strings.Contains(page, `id="`+link[1]+`"`) {
+			t.Errorf("the bar leads to %q, which is not on the page", link[1])
+		}
 	}
 	if strings.Contains(page, "Warnings and errors before") || strings.Count(page, "<td>create VM") != 2 {
 		t.Error("the page has more of the log than the last lines")
@@ -273,7 +285,7 @@ func TestFullPage(t *testing.T) {
 	if n := strings.Count(page, `<use href="#google"/>`); n != 8+5+93 || strings.Count(page, `<symbol id="google"`) != 1 {
 		t.Errorf("%d icons of the cloud, want one for each VM, each candidate and each job in the list that has or had a runner", n)
 	}
-	if n := strings.Count(page, "<figure>"); n != 6 || strings.Contains(page, "▲ Complete only") {
+	if n := strings.Count(page, "<figure>"); n != 7 || strings.Contains(page, "▲ Complete only") {
 		t.Errorf("%d charts, or a note about missing jobs", n)
 	}
 	if code, all := get(t, h, "/jobs"); code != 200 || strings.Count(all, "/actions/runs/") != len(f.Ended)+7+22 {

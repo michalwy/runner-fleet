@@ -44,6 +44,10 @@ The page is new every 5 seconds, and **nothing on it moves when something comes 
 one short line in the block of the jobs, with the most important reason for each profile. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing, a cloud
 does not answer, or the VM hours are used up.
 
+When the numbers at the top are out of sight, **a thin bar with the most important ones stays at the top of the window**: the queue with the time that the oldest job waits, the jobs that run, the VMs and the VM hours
+with their limits, and the cost. It lies over the page and moves nothing. The sign before the name is red as soon as something serious is in the first line of the page, and on a wide screen the bar says what. Each number
+leads to its block, and the name to the top. A narrow screen has only some of them.
+
 ## Jobs that wait or run
 
 They are at the top of the list of jobs, with the time that they have waited or run so far. When a job ends it moves down to the others.
@@ -83,7 +87,8 @@ those that the database lacks.
 
 ## The last 24 hours
 
-The charts show the VMs, the running and waiting jobs, the longest wait for a runner, the VM hours, and the two limits. A point covers
+The charts show the queue depth, the longest wait for a runner, the jobs that run, the VMs, the VM hours, and the two limits. The **queue depth** is how many jobs of the fleet wait for a runner, those
+that GitHub keeps back included and those [outside the fleet](elsewhere.md) not. At the top of the page it is there too, with the time that the oldest one waits already. A point covers
 10 minutes and is the highest value in them. The switch above the charts shows the last 6 hours or the last hour instead, with a point for
 every 2 minutes or every minute. The choice is in the address (`/?last=1h`), so it stays when the page is new and can be a bookmark. The VM hours
 are always the sum of the 24 hours before each point, because that is what the daily limit counts.
