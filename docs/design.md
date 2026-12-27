@@ -789,6 +789,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   which jobs ran on it (GitHub), and what it cost for an hour. Only the last one is lost in a restart when the VM is gone, so it is in the database, and a metric for each VM, which the controller reads back from
   Prometheus. A job pays for one slot, however many of the others are in use. The rest of the VM is unused, and the page shows how much that is, because it is what the settings can change.
   Hours without a known price are named and never counted as free. The counters for longer times are added up while the controller runs.
+  With a database there is also a forecast for today and this month: what was spent, and what each hour that is left usually costs. The rule is simple on purpose, so that one sentence explains it.
 - **The page gets its new content with a script** of its own, so an update of the controller does not leave the error page of a browser behind. It
   is the only script: it is within the page, the browser accepts no other, and it only talks to the controller. Without scripts the page works
   too. A new controller knows little at first, so it says that it is starting, for 2 minutes at most, and an open page keeps what the one before it said. The page also has a mark of

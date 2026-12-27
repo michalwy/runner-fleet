@@ -16,6 +16,9 @@ func TestMachines(t *testing.T) {
 	if sum, first, err := p.Spent(t.Context(), now.Add(-24*time.Hour), now); err != nil || sum != (history.VMs{}) || !first.IsZero() {
 		t.Errorf("without tables: %+v, %v, %v", sum, first, err)
 	}
+	if hours, err := p.Hourly(t.Context(), now.Add(-24*time.Hour), now); err != nil || len(hours) != 0 {
+		t.Errorf("without tables: %+v, %v", hours, err)
+	}
 	migrate(t, p)
 	if _, first, err := p.Spent(t.Context(), now.Add(-24*time.Hour), now); err != nil || !first.IsZero() {
 		t.Errorf("without VMs: %v, %v", first, err)
@@ -65,6 +68,17 @@ func TestMachines(t *testing.T) {
 	if spent, first, err := p.Spent(t.Context(), now.Add(-24*time.Hour), now); err != nil || spent != sum || !first.Equal(now.Add(-60*time.Hour)) {
 		t.Errorf("spent: %+v since %v, %v, want %+v", spent, first, err, sum)
 	}
+	hours, err := p.Hourly(t.Context(), now.Add(-24*time.Hour), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0.0
+	for i, h := range hours {
+		if total += h.Cost; !h.At.Equal(h.At.Truncate(time.Hour)) || h.Cost <= 0 || h.Cost > 1.0001 || i > 0 && !h.At.After(hours[i-1].At) {
+			t.Errorf("%+v", hours)
+		}
+	}
+	near(t, "each hour", total, sum.Cost)
 	if big.Type != "big-8" || big.Refused != 1 || big.Created != 0 || big.Unpriced != 0 || big.Hours != 0 {
 		t.Errorf("%+v", big)
 	}

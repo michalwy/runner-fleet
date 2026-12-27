@@ -23,9 +23,10 @@ type uses struct {
 	of     []history.VMs
 	since  time.Time // when the history began to know which VMs were taken or refused
 	month  history.VMs
-	first  time.Time // when the first VM of all was created; zero: there is none
-	at     time.Time // when it was read; zero: never
-	failed bool      // the last time, so it is older than it should be
+	first  time.Time      // when the first VM of all was created; zero: there is none
+	spent  []history.Hour // of the last weeks
+	at     time.Time      // when it was read; zero: never
+	failed bool           // the last time, so it is older than it should be
 }
 
 // uses asks the history again if the last answer is old. The page waits only a moment for it: with a slow database, or none, it shows what was known.
@@ -46,10 +47,14 @@ func (s *Server) uses(now time.Time) uses {
 			if err == nil {
 				spent, first, err = s.Past.Spent(ctx, month(now.UTC(), 0), now)
 			}
+			var hours []history.Hour
+			if err == nil {
+				hours, err = s.Past.Hourly(ctx, now.Truncate(time.Hour).Add(-forecastFrom), now)
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err == nil {
-				s.used = uses{of: of, since: since, month: spent, first: first, at: now}
+				s.used = uses{of: of, since: since, month: spent, first: first, spent: hours, at: now}
 			} else if !s.used.failed {
 				slog.New(s.log).Warn("what became of the VMs of the last 24 hours and the cost of this month cannot be read from the history; everything else goes on", "error", err)
 			}

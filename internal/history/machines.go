@@ -96,6 +96,37 @@ func (p *Postgres) Spent(ctx context.Context, from, to time.Time) (sum VMs, firs
 	return sum, first, err
 }
 
+// Hour is what the VMs cost in an hour.
+type Hour struct {
+	At   time.Time // when it began
+	Cost float64   // USD
+}
+
+const hourly = `SELECT hour, sum(price * extract(epoch FROM least(seen, @to, hour + interval '1 hour') - greatest(created, @from, hour)) / 3600)::double precision
+FROM vms, generate_series(date_trunc('hour', greatest(created, @from), 'UTC'), least(seen, @to), interval '1 hour') AS hour
+WHERE fleet = @fleet AND seen >= @from AND created < @to AND price > 0 /* existed */ GROUP BY 1 ORDER BY 1`
+
+// Hourly is part of Store.
+func (p *Postgres) Hourly(ctx context.Context, from, to time.Time) (all []Hour, err error) {
+	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		r := &reader{tx: tx}
+		r.tables(ctx)
+		r.all(ctx, hourly, p.args(Query{From: from, To: to}), func(scan func(...any) error) error {
+			var h Hour
+			err := scan(&h.At, &h.Cost)
+			if h.Cost > 0 {
+				all = append(all, h)
+			}
+			return err
+		})
+		return r.err
+	})
+	if e := (*pgconn.PgError)(nil); errors.As(err, &e) && e.Code == "42P01" {
+		return nil, nil // no table: nothing was ever saved
+	}
+	return all, err
+}
+
 func (r *reader) machines(ctx context.Context, args pgx.NamedArgs) (all []VMs, since time.Time) {
 	r.all(ctx, machines, args, func(scan func(...any) error) error {
 		var v VMs

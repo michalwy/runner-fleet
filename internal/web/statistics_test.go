@@ -22,6 +22,7 @@ import (
 
 // past is a pretended database. It answers every question with the same jobs.
 type past struct {
+	hours []history.Hour
 	asked history.Query
 	mixed bool // some jobs are elsewhere
 	err   error
@@ -135,6 +136,10 @@ func (p *past) Spent(_ context.Context, from, _ time.Time) (sum history.VMs, fir
 	}
 	p.from = from
 	return sum, p.first, nil
+}
+
+func (p *past) Hourly(context.Context, time.Time, time.Time) ([]history.Hour, error) {
+	return p.hours, p.err
 }
 
 func withPast(p *past) *web.Server {
