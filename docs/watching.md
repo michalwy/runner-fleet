@@ -203,6 +203,7 @@ How to have hardly any gap at all is in [setup](setup.md#update).
 | `runner_fleet_errors_total` | `kind` | Errors in the log, by message |
 | `runner_fleet_elsewhere_calls_total` | `repository`, `answer` | Only with [`elsewhere`](elsewhere.md#how-many-calls-it-takes): calls to GitHub about the jobs outside the fleet. The answer has `changed`, or is the `same` as before |
 | `runner_fleet_github_calls_left` | `repository` | Only with `elsewhere`: how many calls GitHub still allowed in this hour at the last of them. The fleet's own calls are in it too. Repositories with the same installation of the GitHub App share the number, so do not add them up. Missing if it is not known |
+| `runner_fleet_github_fleet_calls_left` | `owner` | Only with `elsewhere`: the same for the App of the fleet, by owner of its repositories, asked once a minute. GitHub does not count that question. With an [App of its own](elsewhere.md#other-repositories) for looking, the metric above is about that one. Missing if it is not known |
 
 With a [database](statistics.md) there are some more, about the last 28 days. The controller calculates them every hour, so nobody who reads the metrics waits for the database.
 

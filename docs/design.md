@@ -759,7 +759,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
     costs, limits or metrics of the fleet, and they have a table of their own. Only the page puts their costs below those of the fleet, with a sum of each and one of both.
   - **The fleet's calls come first:** it asks once a minute, with the mark (ETag) of the last answer, because GitHub does not count an answer that is still the same. It has a limit of
     calls, and stops while GitHub allows fewer than 2000 more in the hour.
-  - **How many calls it takes** is in the metrics, with those that GitHub still allows. The jobs themselves are not.
+  - **How many calls it takes** is in the metrics, with those that GitHub still allows, for the App that looks and for that of the fleet. The jobs themselves are not.
   - **Repositories that cannot use the fleet** can be looked at too. They are never given to the core, so nothing can start for them. A second GitHub App should ask, because the first one
     may administer each repository that it sees; and then its calls are its own. Its key is read only when it is needed, so the fleet works without it. The token for looking can only
     read, whichever App it is.

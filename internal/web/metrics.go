@@ -164,6 +164,10 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 	}
 	if f.Elsewhere != nil {
 		b.calls(f.Elsewhere.Calls)
+		b.metric("runner_fleet_github_fleet_calls_left", "gauge", "How many calls GitHub still allows the App of the fleet in this hour.")
+		for _, l := range f.Elsewhere.Left {
+			b.value(float64(l.Calls), "owner", l.Owner)
+		}
 	}
 	if s.Speed != nil {
 		b.speed(s.Speed())

@@ -498,6 +498,10 @@ func (g *GitHub) Handler() http.Handler {
 		}
 		return 200, map[string]any{"total_count": len(installed) + len(g.More), "repositories": list}
 	})
+	answer("GET /api/v3/rate_limit", func(*http.Request) (int, any) {
+		reset := time.Now().Truncate(time.Hour).Add(time.Hour).Unix()
+		return 200, map[string]any{"resources": map[string]any{"core": map[string]any{"limit": 5000, "remaining": g.Left, "reset": reset}}}
+	})
 	soon := func() time.Time { return time.Now().Add(time.Hour) }
 	answer("GET "+repo+"/installation", func(r *http.Request) (int, any) {
 		if !slices.Contains(installed, name(r)) {

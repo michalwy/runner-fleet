@@ -157,9 +157,10 @@ func TestElsewhere(t *testing.T) {
 	_, before := get(t, h, "/metrics")
 	f = elsewhere(f)
 	f.Elsewhere.Calls = []status.Calls{{Repository: "example/app", Changed: 7, Same: 50, Left: 4321, Until: now}, {Repository: "example/shop"}}
+	f.Elsewhere.Left = []status.Left{{Owner: "example", Calls: 4900, Until: now}}
 	calls := ""
 	_, metrics := get(t, h, "/metrics")
-	metrics = regexp.MustCompile(`(?m)^.*runner_fleet_(elsewhere_calls_total|github_calls_left).*\n`).ReplaceAllStringFunc(metrics, func(line string) string {
+	metrics = regexp.MustCompile(`(?m)^.*runner_fleet_(elsewhere_calls_total|github_calls_left|github_fleet_calls_left).*\n`).ReplaceAllStringFunc(metrics, func(line string) string {
 		if line[0] != '#' {
 			calls += line
 		}
@@ -173,6 +174,7 @@ runner_fleet_elsewhere_calls_total{repository="example/app",answer="same"} 50
 runner_fleet_elsewhere_calls_total{repository="example/shop",answer="changed"} 0
 runner_fleet_elsewhere_calls_total{repository="example/shop",answer="same"} 0
 runner_fleet_github_calls_left{repository="example/app"} 4321
+runner_fleet_github_fleet_calls_left{owner="example"} 4900
 `; calls != want {
 		t.Errorf("the metrics of the calls are\n%s", calls)
 	}

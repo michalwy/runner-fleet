@@ -75,10 +75,18 @@ type Elsewhere struct {
 	// Read says until when all workflow runs of a repository that ended were read.
 	Read  map[string]time.Time `json:"-"`
 	Calls []Calls              `json:"-"` // to GitHub, by repository
+	Left  []Left               `json:"-"` // of the fleet's own App; without those that are not known
 	// Public tells of each repository in which something ran if everybody can see it.
 	Public map[string]bool `json:"-"`
 	// Watched are the repositories that cannot use the fleet. Only looks at them has a meaning: nil if the configuration wants none.
 	Watched []string `json:"-"`
+}
+
+// Left is how many calls GitHub allows an installation of the fleet's own App until a time.
+type Left struct {
+	Owner string // of the repositories
+	Calls int
+	Until time.Time
 }
 
 // Calls are the questions about the workflow runs of a repository since the start.

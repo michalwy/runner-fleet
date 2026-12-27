@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/actions/scaleset"
 )
@@ -49,6 +50,26 @@ func (a *Account) Repositories(ctx context.Context) (names []string, calls int, 
 			return names, calls, nil
 		}
 	}
+}
+
+// Left returns how many calls GitHub allows for the installation of the App until a time. GitHub does not count this question.
+func (a *Account) Left(ctx context.Context) (calls int, until time.Time, err error) {
+	token, err := a.rest.installationToken(ctx)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	var reply struct {
+		Resources struct {
+			Core struct {
+				Remaining int   `json:"remaining"`
+				Reset     int64 `json:"reset"`
+			} `json:"core"`
+		} `json:"resources"`
+	}
+	if err := a.rest.send(ctx, http.MethodGet, "/rate_limit", token, nil, &reply); err != nil {
+		return 0, time.Time{}, fmt.Errorf("rate limit of %s: %w", a.rest.owner, err)
+	}
+	return reply.Resources.Core.Remaining, time.Unix(reply.Resources.Core.Reset, 0), nil
 }
 
 // Reader looks at one of its repositories (owner/name). It knows nothing yet.

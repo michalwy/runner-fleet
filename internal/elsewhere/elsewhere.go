@@ -40,8 +40,10 @@ const (
 	// rarely is how often a repository is looked at that cannot use the fleet and in which nothing has run for a day.
 	rarely   = 5 * time.Minute
 	callTime = time.Minute
-	maxPages = 20
-	maxTries = 5
+	// shortTime is for what is only nice to know.
+	shortTime = 10 * time.Second
+	maxPages  = 20
+	maxTries  = 5
 )
 
 // Other is the place of a job that no other place wants.
@@ -67,6 +69,7 @@ type Watcher struct {
 	Config       config.Elsewhere
 	Repositories []Repository                        // those of the fleet
 	Accounts     []Account                           // with those of Config.Repositories
+	Fleets       []Account                           // with the repositories of the fleet, as its own App sees them
 	Own          bool                                // the calls are not those of the fleet, because another App asks
 	Leads        func() bool                         // only one controller asks
 	Recall       func(context.Context) (Past, error) // nil: nobody remembers anything
@@ -156,6 +159,7 @@ func (w *Watcher) Status() *status.Elsewhere {
 	}
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
 	s.Calls, s.Watched, s.Public = slices.Clone(s.Calls), slices.Clone(s.Watched), maps.Clone(s.Public)
+	s.Left = slices.DeleteFunc(slices.Clone(s.Left), func(l status.Left) bool { return !time.Now().Before(l.Until) })
 	for i, c := range s.Calls {
 		if !time.Now().Before(c.Until) { // GitHub has begun to count anew
 			s.Calls[i].Left, s.Calls[i].Until = 0, time.Time{}
@@ -261,7 +265,7 @@ func (w *Watcher) round(ctx context.Context) {
 			r.read = now.Add(-margin)
 		}
 	}
-	w.publish(now, problem)
+	w.publish(now, problem, w.ask(ctx))
 }
 
 type job struct {
@@ -494,8 +498,8 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 	return nil
 }
 
-func (w *Watcher) publish(now time.Time, problem string) {
-	s := status.Elsewhere{Problem: problem, Read: map[string]time.Time{}, Public: map[string]bool{}}
+func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
+	s := status.Elsewhere{Problem: problem, Left: left, Read: map[string]time.Time{}, Public: map[string]bool{}}
 	if len(w.Accounts) > 0 {
 		s.Watched = []string{}
 	}
