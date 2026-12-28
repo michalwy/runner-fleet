@@ -262,7 +262,7 @@
   <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th><th>Repository</th><th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
   {{range .Rows}}
-  <tr{{if eq .Result "canceled"}} class="dim"{{end}}>{{when .Ended $.Now}}
+  <tr{{with line .Result}} class="{{.}}"{{end}}>{{when .Ended $.Now}}
     <td class="result">{{template "result" .}}</td>
     <td class="name" title="{{.Name}}">{{template "joblink" $.Link .}}</td>
     <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>

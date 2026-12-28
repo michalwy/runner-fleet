@@ -129,8 +129,9 @@ func TestRunsOfAJob(t *testing.T) {
 	}
 }
 
-// A cancelled job has a sign like the others, and its line is quiet. So has one that ended in a way without a word of its own.
-func TestCancelledJobs(t *testing.T) {
+// The line of a job has the colour of its state. A cancelled one has a sign like the others, and so has one that ended in a way without a word of
+// its own.
+func TestLinesOfJobs(t *testing.T) {
 	f := links()
 	f.Ended[0].Result, f.Ended[1].Result = "canceled", "skipped"
 	p := &past{}
@@ -140,6 +141,11 @@ func TestCancelledJobs(t *testing.T) {
 		_, page := get(t, h, path)
 		if strings.Count(page, `<tr class="dim">`) != 1 || !strings.Contains(page, `<i class="stopped"></i> cancelled`) || !strings.Contains(page, `<i class="stopped other"></i> skipped`) {
 			t.Errorf("%s: the cancelled job looks like the others", path)
+		}
+		for class, want := range map[string]int{"line-runs": 1, "line-failed": 1, "line-waits": strings.Count(page, "</i> waiting</span>")} {
+			if n := strings.Count(page, `<tr class="`+class+`">`); n != want || n == 0 {
+				t.Errorf("%s: %d lines are %s, want %d", path, n, class, want)
+			}
 		}
 	}
 }

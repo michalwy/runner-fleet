@@ -73,7 +73,8 @@ The jobs and the VMs come first on the page, right below the numbers, so both ar
 The button at the corner of the jobs shows **the state, the numbers, the jobs and the VMs as large as the window**, above the page: the same blocks, which stay new, with most of the room for the jobs. It is the view for a screen
 that somebody looks at all day. The button there, `Esc` or a click beside it goes back. In a window below 1,400 pixels the VMs and the numbers are below the jobs.
 
-Jobs that wait or run are at the top of their list, with the time that they have waited or run so far. When a job ends it moves down to the others.
+Jobs that wait or run are at the top of their list, with the time that they have waited or run so far. When a job ends it moves down to the others. In every list of jobs **the line has a light colour for the state**: blue if the job
+runs, which slowly gets stronger and weaker, amber if it waits, red if it failed, and grey text if it was cancelled. One that succeeded has none, because most do, and so the others stand out.
 
 GitHub's messages do not name every job, so the controller asks for the names: at most every few seconds, and only while something waits or a
 name is missing. A job is never in the list twice: if a runner has one and GitHub has not said which, the job that has waited longest is shown as "starting" until
@@ -87,7 +88,7 @@ as waiting.
 
 For the last 24 hours the page shows for each repository how many jobs ended with which result, how many were lost with their VM and
 repeated, and how long they waited and ran on average. A chart shows them per hour, and a list has the last ones. The list on the
-page ends after 100 jobs, and `/jobs` has all. The line of a cancelled job is grey in every list, so that the others stand out.
+page ends after 100 jobs, and `/jobs` has all.
 
 With a [database](statistics.md) **the name of a job leads to its page in the statistics**, with its numbers, how it does on each kind of machine and its last runs. The small icon before the name leads to this run at GitHub,
 in a new tab. It is the same in all lists and at the VMs. Without a database there is no such page, so the name itself leads to GitHub. In the first seconds of a job GitHub may not have said yet which workflow it belongs to, and

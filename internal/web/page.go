@@ -42,6 +42,7 @@ var functions = template.FuncMap{
 	"age":      age,
 	"left":     left,
 	"when":     when,
+	"line":     lineOf,
 	"live":     live,
 	"paces":    paces,
 	"purpose":  purposeOf,
@@ -521,6 +522,11 @@ const (
 	jobStarts = "starting" // probably, see status.Current
 	jobRuns   = "running"
 )
+
+// lineOf is the class that colours the line of a job. Those that succeeded are the most, so they have none and the others stand out.
+func lineOf(result string) string {
+	return map[string]string{jobWaits: "line-waits", jobStarts: "line-runs", jobRuns: "line-runs", "failed": "line-failed", "canceled": "dim"}[result]
+}
 
 // jobRows are lines of the list of jobs.
 type jobRows struct {

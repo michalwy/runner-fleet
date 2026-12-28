@@ -68,11 +68,13 @@ html { scroll-padding-top: 56px; }
 @media (prefers-reduced-motion: no-preference) {
   .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s linear infinite; }
   .waits { animation: breathe 1.5s ease-in-out infinite alternate; }
+  .line-runs { animation: glow 2s steps(20) infinite alternate; } /* few steps, because each one draws all these lines again */
   .working .mood { animation: breathe 1.5s ease-in-out infinite alternate; }
   .state.starting .mood { border-color: var(--fill) var(--track) var(--track); animation: turn 1.2s linear infinite; }
-  #lost:not([hidden]) ~ * :is(.waits, .works, .mood) { animation-play-state: paused; } /* nobody knows whether they still do */
+  #lost:not([hidden]) ~ * :is(.waits, .works, .mood, .line-runs) { animation-play-state: paused; } /* nobody knows whether they still do */
 }
 @keyframes turn { to { rotate: 1turn; } }
+@keyframes glow { from { --tint: light-dark(#257de008, #338ced10); } to { --tint: light-dark(#257de024, #338ced38); } }
 @keyframes breathe { to { opacity: .35; } }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px 24px; }
 .figures h2 { margin: 0; font-size: 13px; font-weight: normal; color: var(--quiet); }
@@ -104,9 +106,9 @@ meter::-moz-meter-bar { border-radius: 3px; background: var(--fill); }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 16px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 @media (hover: hover) { /* the script sets "under" when it has replaced the row below the pointer */
-  tbody tr:is(:hover, .under) > td { background: var(--under); }
-  tbody tr:is(:hover, .under) > td:first-child { box-shadow: -8px 0 var(--under); }
-  tbody tr:is(:hover, .under) > td:last-child { box-shadow: 8px 0 var(--under); }
+  tbody tr:is(:hover, .under) > td { background: linear-gradient(var(--under), var(--under)) var(--tint); }
+  tbody tr:is(:hover, .under) > td:first-child { box-shadow: -8px 0 var(--under), -8px 0 var(--tint); }
+  tbody tr:is(:hover, .under) > td:last-child { box-shadow: 8px 0 var(--under), 8px 0 var(--tint); }
 }
 th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .n { text-align: right; }
@@ -185,6 +187,14 @@ time { font-variant-numeric: tabular-nums; }
 .jobs th, .jobs td { padding: 4px 12px 4px 0; white-space: nowrap; }
 .jobs th:first-child { min-width: 100px; } /* so nothing moves when the times get longer */
 .jobs th.n { min-width: 72px; }
+@property --tint { syntax: "<color>"; inherits: true; initial-value: transparent; } /* so that it can change slowly */
+.line-runs { --tint: light-dark(#257de012, #338ced1f); }
+.line-waits { --tint: light-dark(#e695001c, #f0b24a1a); }
+.line-failed { --tint: light-dark(#d9302514, #ff6b601f); }
+tr[class^="line-"] > td { background: var(--tint); }
+tr[class^="line-"] > td:first-child { box-shadow: -8px 0 var(--tint); }
+tr[class^="line-"] > td:last-child { box-shadow: 8px 0 var(--tint); }
+.jobs td :is(a:not(.run), .runs) { color: light-dark(#1b64be, #57a4f3); } /* easy to read on these colours too */
 .jobs .dim { color: var(--quiet); } /* a cancelled job says little, so the others stand out */
 .jobs .dim a:not(.run, :hover, :focus-visible) { color: color-mix(in oklab, var(--fill) 45%, var(--quiet)); }
 .jobs .dim td:not(.name) :is(.cloud, .letter, .emoji, .picture) { opacity: .6; }
