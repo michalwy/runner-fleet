@@ -22,46 +22,65 @@
       document.getElementById("refresh").hidden = false;
     }
     document.body.classList.toggle("off", !pause());
-    for (const e of document.querySelectorAll("[data-zoom]")) {
-      e.hidden = false;
+    const zoom = document.getElementById("zoom");
+    if (zoom) {
+      zoom.hidden = false;
+      if (enlarged) {
+        enlarge(zoom);
+      }
     }
-    enlarge(history.state?.zoom);
   }
 
-  // A block in large above the page: the same block, so everything in it works and stays new. The entry of the history knows which one it is,
-  // so it is still there after new content, a new page or a way back.
-  function enlarge(id) {
-    const block = id && document.getElementById(id), button = block && document.querySelector(`[data-zoom="${id}"]`);
-    if (!button || document.querySelector(".zoomed")) {
-      return;
+  // The most important blocks in large, above the page. They are the same ones, so everything in them works and stays new. The entry of the
+  // history remembers it, so it is still so after a new page or a way back.
+  let enlarged = !!history.state?.zoom;
+  function enlarge(button) {
+    const view = document.createElement("dialog"), taken = [];
+    const take = (e, rest) => {
+      e.replaceWith(rest);
+      taken.push([rest, e]);
+      view.append(e);
+    };
+    view.id = "large";
+    view.setAttribute("aria-label", document.querySelector("h1").textContent);
+    take(document.getElementById("lost"), document.createComment("")); // what it says must not be behind the view
+    for (const e of document.querySelectorAll("[data-large]")) { // an empty one of the same size stays, so the page behind does not move
+      const rest = e.cloneNode(false);
+      rest.removeAttribute("id");
+      rest.style.height = `${e.getBoundingClientRect().height}px`;
+      take(e, rest);
     }
-    const large = document.createElement("dialog"), rest = block.cloneNode(false), { height } = block.getBoundingClientRect();
-    large.className = "zoomed";
-    large.setAttribute("aria-label", block.querySelector("h2").textContent);
-    rest.removeAttribute("id");
-    block.replaceWith(rest);
-    rest.style.height = `${height}px`;
-    const lost = document.getElementById("lost"), after = lost.nextSibling; // what it says must not be behind the block
-    large.append(lost, block);
-    document.body.append(large);
+    take(button, document.createComment(""));
+    view.querySelector("header").append(button);
     name(button, "Close");
     button.autofocus = true;
-    large.addEventListener("close", () => {
-      keep(null);
-      rest.replaceWith(block);
-      after.before(lost);
-      large.remove();
+    document.body.append(view);
+    view.addEventListener("close", () => {
+      keep(false);
+      for (const [rest, e] of taken.reverse()) {
+        rest.replaceWith(e);
+      }
+      view.remove();
       name(button, "Larger");
       button.autofocus = false;
       button.focus({ preventScroll: true });
+      pin();
     });
-    large.showModal();
+    view.showModal();
+    pin();
   }
   const name = (button, title) => {
     button.title = title;
     button.setAttribute("aria-label", title);
   };
-  const keep = (zoom) => history.replaceState(zoom && { zoom }, "");
+  const keep = (zoom) => {
+    enlarged = zoom;
+    history.replaceState(zoom ? { zoom } : null, "");
+  };
+  const beside = (view, { clientX: x, clientY: y }) => {
+    const { left, right, top, bottom } = view.getBoundingClientRect();
+    return x < left || x > right || y < top || y > bottom;
+  };
   let timer, typing, turn = 0, lost = false, held = false, ahead;
 
   // How far the controller's clock is ahead of the one here. Each answer was on its way for a while, so it says too little, and the
@@ -277,7 +296,7 @@
 
   function show(next) {
     const focused = document.activeElement?.getAttribute("href"), area = document.activeElement?.id;
-    const areas = [...document.querySelectorAll(".scroll")].map((e) => [e.id, e.scrollLeft, e.scrollTop]);
+    const areas = [...document.querySelectorAll(".scroll, #large")].map((e) => [e.id, e.scrollLeft, e.scrollTop]);
     const open = [...document.querySelectorAll("details[open]")].map((e) => e.id);
     const [x, y] = [scrollX, scrollY];
     const field = document.activeElement?.type === "search" ? document.activeElement : null; // somebody may be typing in it
@@ -320,12 +339,12 @@
     if (event.target.id === "again") {
       load();
     }
-    const zoom = event.target.closest?.("[data-zoom]"), large = document.querySelector(".zoomed");
-    if (large && (zoom || event.target === large)) { // beside the block is the dialog itself
-      large.close();
+    const zoom = event.target.closest?.("#zoom"), view = document.getElementById("large");
+    if (view && (zoom || (event.target === view && beside(view, event)))) {
+      view.close();
     } else if (zoom) {
-      keep(zoom.dataset.zoom);
-      enlarge(zoom.dataset.zoom);
+      keep(true);
+      enlarge(zoom);
     }
     const link = event.target.closest?.("nav a, th a");
     if (link && document.body.dataset.seen && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {

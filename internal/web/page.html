@@ -9,7 +9,7 @@
 <script>{{script}}</script>
 </head>
 <body class="full" data-seen="{{clock .Now}}" data-now="{{iso .Now}}" data-every="5" data-look="{{look}}"{{if .Starting}} data-starting{{end}}>
-<header>
+<header data-large>
   <h1>{{.Name}}</h1>
   {{if .HasPast}}<p class="pages"><a href="./" aria-current="page">Now</a><a href="statistics">Statistics</a></p>{{end}}
   {{if .Active}}<p class="good">● Working</p>{{else if .WaitsFor}}<p class="bad" title="Somebody else still has the session for {{.WaitsFor}}.">▲ Waits for GitHub to take over</p>{{else if .Starting}}<p class="runs"><i class="works"></i> Taking over</p>{{else}}<p class="bad">▲ Decides nothing now</p>{{end}}
@@ -34,7 +34,7 @@
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
 {{if .DryRun}}<p class="notice">Dry run: the jobs are real, the VMs and the runners are not. Nothing is created and nothing costs.{{if .Priced}} The costs are those that the VMs would have.{{end}}</p>{{end}}
-<section class="figures" id="figures">
+<section class="figures" data-large id="figures">
   <div class="one" title="Jobs of the fleet that wait for a runner. Those outside the fleet are not in it"><h2>Queue depth</h2><p>{{.Waiting}} {{template "oldest" .}}</p></div>
   <div><h2>Jobs running</h2><p>{{.Running}}</p></div>
   <div><h2>Jobs ended in 24 hours</h2><p>{{.Day.Ended}} <small>{{.Day.Of "failed"}} failed</small></p></div>
@@ -49,10 +49,10 @@
   {{end}}{{end}}
 </section>
 
-<div class="pair now">
+<div class="pair now" data-large>
 <section id="section-jobs">
-  <div class="title"><h2>Jobs</h2>{{if .Elsewhere}}{{template "scope" .Period}}{{end}}{{/* the script shows it */}}
-    <button type="button" class="other zoom" id="zoom-jobs" data-zoom="section-jobs" title="Larger" aria-label="Larger list of jobs" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path class="larger" d="M10 2h4v4M14 2 9.5 6.5M6 14H2v-4M2 14l4.5-4.5"/><path class="smaller" d="m3.5 3.5 9 9m0-9-9 9"/></svg></button></div>
+  <div class="title"><h2>Jobs</h2>{{if .Elsewhere}}{{template "scope" .Period}}{{end}}{{/* the script shows it, and takes what has data-large into the large view */}}
+    <button type="button" class="other" id="zoom" title="Larger" aria-label="Larger" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path class="larger" d="M10 2h4v4M14 2 9.5 6.5M6 14H2v-4M2 14l4.5-4.5"/><path class="smaller" d="m3.5 3.5 9 9m0-9-9 9"/></svg></button></div>
   {{with .Obstacles}}<details id="why"><summary title="{{range .}}{{.}}
 {{end}}">{{or $.Reason (index . 0)}}</summary>
     <ul id="reasons">{{range .}}<li>{{.}}</li>{{end}}</ul></details>
