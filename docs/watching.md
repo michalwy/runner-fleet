@@ -63,6 +63,9 @@ The page is new every 5 seconds, and **nothing on it moves when something comes 
 one short line in the block of the jobs, with the most important reason for each profile. A click opens the whole list, which stays open. What is serious is in the first line of the page: the controller decides nothing or waits for GitHub to take over, a cloud
 does not answer, or the VM hours are used up.
 
+**The title of the page says it in short**, so a look at the tab of the browser is enough: `►7 ○3` are 7 jobs that run and 3 that wait in the fleet, `idle` is neither. `▲` before it means that something serious is in the first
+line of the page, and `▲ No connection` that the numbers are old. The list of all jobs and the statistics have it too. A browser slows down a tab that nobody sees, so there it can be a minute old.
+
 When the numbers at the top are out of sight, **a thin bar with the most important ones stays at the top of the window**: the queue with the time that the oldest job waits, the jobs that run, the VMs and the VM hours
 with their limits, and the cost. It lies over the page and moves nothing. The sign before the name is red as soon as something serious is in the first line of the page, and on a wide screen the bar says what. Each number
 leads to its block, and the name to the top. The choice of how often the page is new moves into the bar too. A narrow screen has only some of them.
