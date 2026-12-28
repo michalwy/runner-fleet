@@ -71,6 +71,10 @@ func TestEarlierTables(t *testing.T) {
 				t.Errorf("%+v", r)
 			}
 			near(t, "cost", r.Now.Cost, 0.5)
+			used := map[bool]status.Usage{true: {CPU: 5400, CPUWait: 60, Memory: 3e9, Processes: 2.5e9, Files: 1e9, WithCache: 6e9, Written: 4e6}}[n >= 7]
+			if r.Last[0].Usage != used || r.Last[1].Usage != (status.Usage{}) || r.Now.WithUsage != map[bool]int{true: 1}[n >= 7] {
+				t.Errorf("what they used: %+v", r.Last)
+			}
 			one(t, p, 2)
 			vms, since, err := p.Machines(t.Context(), now.Add(-7*24*time.Hour), now)
 			if want := map[bool]int{true: 1}[n >= 5]; err != nil || len(vms) < 1 || vms[0].Variant != "cheap" && vms[len(vms)-1].Variant != "cheap" || since.IsZero() {

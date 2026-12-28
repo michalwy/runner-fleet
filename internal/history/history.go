@@ -120,6 +120,11 @@ type Numbers struct {
 	Elsewhere     int
 	ElsewhereCost float64
 	FleetWaited   float64 // Waited without them
+
+	// What the jobs used that succeeded and of which it is known: the middle value, and what one of twenty exceeds.
+	WithUsage          int
+	CPUs, HighCPUs     float64 // processors that a job kept busy on average
+	Memory, HighMemory float64 // bytes, as status.Usage.Memory
 }
 
 // Each is the cost of a job, or 0.

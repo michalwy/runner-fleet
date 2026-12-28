@@ -16,6 +16,7 @@ type Speed struct {
 	At       time.Time
 	Jobs     []JobSpeed
 	Machines []MachineSpeed
+	Usage    []JobUsage
 }
 
 // JobSpeed is about a job on a kind of machine.
@@ -88,6 +89,9 @@ GROUP BY 1, 2`, args, func(scan func(...any) error) error {
 			}
 			return err
 		})
+		r.tables(ctx) // only now: with it the questions above would be about the jobs elsewhere too
+		args["least"], args["most"] = speedRuns, speedJobs
+		found.Usage = usage(ctx, r, args)
 		return r.err
 	})
 	if err != nil {

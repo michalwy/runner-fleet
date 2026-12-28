@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/cloud"
@@ -30,6 +31,9 @@ type Docker struct {
 	Image   string
 	Runtime string // sysbox-runc, so that root in the job is nobody on the VM
 	Network string // of the runners; Prepare creates it
+
+	mu         sync.Mutex
+	containers map[string]*measured
 }
 
 func run(ctx context.Context, env []string, name string, args ...string) (string, error) {
@@ -104,6 +108,7 @@ func (d *Docker) Start(ctx context.Context, r cloud.Runner, limits cloud.JobLimi
 		// What is written there counts for the memory of the container. By default Docker lets nothing run from such a place.
 		args = append(args, "--tmpfs", "/var/lib/docker:exec,suid,dev,mode=710,size="+strconv.FormatInt(limits.DockerMemory, 10))
 	}
+	d.remember(r.Name, true)
 	_, err := run(ctx, []string{"ACTIONS_RUNNER_INPUT_JITCONFIG=" + r.Config}, "docker", append(args, d.Image)...)
 	return err
 }
@@ -114,6 +119,10 @@ func (d *Docker) Watch(ctx context.Context, name string, busy func()) error {
 	if state, err := run(ctx, nil, "docker", "inspect", "--format", "{{.State.Status}}", name); err != nil || state == "created" {
 		return errors.Join(err, errors.New("the container never started"))
 	}
+	d.remember(name, false) // it is there already, or an earlier agent started it
+	measuring, stop := context.WithCancel(ctx)
+	defer stop()
+	go d.measure(measuring, name)
 	for {
 		cmd := exec.CommandContext(ctx, "docker", "logs", "--follow", name)
 		out, err := cmd.StdoutPipe()
@@ -156,5 +165,10 @@ func (d *Docker) Interrupt(ctx context.Context, name string) error {
 // Remove deletes the container with its volumes, running or not. No error if there is none.
 func (d *Docker) Remove(ctx context.Context, name string) error {
 	_, err := run(ctx, nil, "docker", "rm", "--force", "--volumes", name)
+	if err == nil {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		delete(d.containers, name)
+	}
 	return err
 }

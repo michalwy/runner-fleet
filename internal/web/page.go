@@ -48,6 +48,9 @@ var functions = template.FuncMap{
 	"iso":      iso,
 	"usd":      func(v float64) string { return fmt.Sprintf("%.4f", v) },
 	"money":    money,
+	"used":     usageOf,
+	"amount":   amount,
+	"cpus":     processors,
 	"changed":  changed,
 	"part1":    func(v float64) string { return fmt.Sprintf("%.1f %%", 100*v) },
 	"part":     func(v float64) string { return fmt.Sprintf("%.0f %%", 100*v) },
@@ -523,10 +526,15 @@ type jobRows struct {
 	overview
 	Rows []status.Job // Ended is since when they wait or run, if they have not ended
 	More string       // what is missing
+	Used bool         // show what they used
 }
 
 // AllJobs lists the jobs that wait, run or have ended, in this order, and of each the newest first.
-func (o overview) AllJobs() jobRows { return o.jobs(math.MaxInt, math.MaxInt, math.MaxInt) }
+func (o overview) AllJobs() jobRows {
+	rows := o.jobs(math.MaxInt, math.MaxInt, math.MaxInt)
+	rows.Used = anyUsage(rows.Rows) // the list on the page about now has no room for it
+	return rows
+}
 
 // LastJobs is the same without the older ones.
 func (o overview) LastJobs() jobRows { return o.jobs(listed, waiting, running) }

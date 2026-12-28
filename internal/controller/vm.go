@@ -56,6 +56,9 @@ type vm struct {
 	preempted bool      // the cloud is taking it back
 	seen      time.Time // when the cloud last listed it as running
 	failures  []failure // jobs that failed on it
+	measures  bool      // its agent says what the jobs use
+	owes      string    // the last runner whose job has ended and whose use the agent has not said yet
+	owesSince time.Time
 	idleSince time.Time
 	runners   []*runner
 	used      bool // it had a runner that is not among them any more
@@ -374,6 +377,13 @@ func (c *Controller) take(v *vm, r *cloud.Report) {
 	}
 	if v.answered >= v.sentSeq {
 		v.unanswered = time.Time{}
+	}
+	v.measures = r.Measures
+	for name, u := range r.Usage {
+		c.used[name] = used{time.Now(), status.Usage(u)}
+		if name == v.owes {
+			v.owes = ""
+		}
 	}
 	jobless := false
 	for _, own := range slices.Clone(v.runners) {

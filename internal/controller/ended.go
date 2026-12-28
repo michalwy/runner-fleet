@@ -98,6 +98,12 @@ func (c *Controller) lookBackIn(ctx context.Context, repo *repository) {
 	c.log.Info("jobs that ended before the start", "repository", repo.Name, "jobs", len(jobs))
 }
 
+// used is what a job used, and when its VM last said so.
+type used struct {
+	at time.Time
+	status.Usage
+}
+
 // addEnded adds the jobs that ended to a status. The lock must be held.
 func (c *Controller) addEnded(f *status.Fleet) {
 	f.Ended = c.jobs.Last(f.Now)
@@ -106,6 +112,9 @@ func (c *Controller) addEnded(f *status.Fleet) {
 		j.Trigger = c.triggers.Of(j.URL)
 		if j.Cloud == "" {
 			j.Cloud = c.home(vmOf(j.Runner)) // the clouds may have answered later than GitHub
+		}
+		if u, known := c.used[j.Runner]; known {
+			j.Usage = u.Usage
 		}
 		_, lost := c.lostRunners[j.Runner]
 		lost = lost || j.Lost // the history knows it

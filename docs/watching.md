@@ -92,6 +92,23 @@ says only `PR`, with a link that searches for it by its branch.
 
 The column "Profile" says which profile a job belongs to, with the icon of the cloud where it runs or ran. A job outside the fleet has no profile, so the name of its place stands there.
 
+### What a job used
+
+`/jobs` and the lists in the [statistics](statistics.md) have two more columns as soon as it is known of one job. Point at a number to see the rest.
+
+| | Meaning |
+|---|---|
+| CPUs | How many processors the job kept busy on average: its processor time divided by its run time. The hint has the processor time, and for how long something in the job waited for a processor |
+| Memory | The most that the job needed at one moment, and that the kernel could not have taken back: its processes and the files in memory, such as [Docker's data](setup.md) there and `/dev/shm`. The hint has both, each at its highest, so together they can be more |
+| With copies of files on the disk | The most that the kernel counted for the job. It keeps files from the disk in memory as long as there is room, so this grows to the limit of a job without a need for it |
+| Written to the disk | What reached the disk of the VM. How much was there at once is not measured: that would mean to go through all files of the job again and again |
+
+- **It needs a VM image, or [at Verda](verda.md) a bundle, that was built on 28 December 2026 or later**, because the agent on the VM measures it. It is not known of jobs on older VMs, and then there is a dash and no zero. No setting and no permission is needed.
+- The agent reads the kernel's counters of the job's container every 2 seconds. Memory that was used for a shorter time can be missing. The job does not notice it, and goes on if it fails.
+- Everything in the container counts: the containers that the job starts, its Docker, and the start of the runner, which takes some seconds of processor time.
+- It is not known of a job whose VM was lost. If the agent was started again in the middle of a job, the highest memory of it is not known either.
+- It is for people only. No decision depends on it.
+
 The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for what it runs, for the repository, for the profile if there are several, and for a part of the job's name, in capital letters or not.
 A job has to fit all of them, and the page says how many do. They are in the address (`/jobs?state=failed&name=test`), so a link keeps them. The page is new every 30 seconds, or as often as you choose.
 
@@ -274,13 +291,18 @@ With a [database](statistics.md) there are some more, about the last 28 days. Th
 |---|---|---|
 | `runner_fleet_recent_job_run_seconds` | `repository`, `workflow`, `job`, `cloud`, `type` | The middle run time of a job on a kind of machine. Only runs that succeeded count, and the parts of a matrix are one job. Only jobs with 10 runs or more there, and at most the 200 with most runs |
 | `runner_fleet_recent_job_runs` | the same | How many runs that rests on |
+| `runner_fleet_recent_job_cpu_seconds` | `repository`, `workflow`, `job`, `quantile` | [What a job used](#what-a-job-used): its processor time. `quantile` is `0.5` for the middle value and `0.95` for what one of twenty runs exceeds. Only runs that succeeded and of which it is known count, on all machines together. Only jobs with 10 such runs or more, and at most the 200 with most runs. The same holds for the next four |
+| `runner_fleet_recent_job_cpu_wait_seconds` | the same | For how long something in the job waited for a processor |
+| `runner_fleet_recent_job_memory_bytes` | the same and `kind` | The highest use of memory. `kind` is `needed` (processes and files in memory together), `processes`, `files`, or `with_cache` (also with copies of files on the disk) |
+| `runner_fleet_recent_job_disk_written_bytes` | the same as the first | What it wrote to the disk of the VM |
+| `runner_fleet_recent_job_usage_runs` | `repository`, `workflow`, `job` | How many runs these numbers rest on |
 | `runner_fleet_machine_job_time` | `cloud`, `type` | `job_time` of the last VM of this kind, from [the configuration](cost.md) |
 | `runner_fleet_machine_job_time_measured` | `cloud`, `type` | The same as the jobs show it: each job is compared only with itself on the machine that has had most jobs. That one is right by definition. Missing if no job ran 10 times on both |
 | `runner_fleet_machine_job_time_runs` | `cloud`, `type` | How many runs that rests on |
 | `runner_fleet_machine_slots_used_ratio` | `cloud`, `type` | The part of the slots that had a job while jobs ran, from 0 to 1 |
 | `runner_fleet_speed_measured_timestamp_seconds` | | When all of these were calculated. While the database does not answer they stay as they were |
 
-Prometheus has a label `job` of its own, the name of the scrape job. So the one of `runner_fleet_recent_job_run_seconds` and `runner_fleet_recent_job_runs` is called `exported_job` there,
+Prometheus has a label `job` of its own, the name of the scrape job. So the one of all metrics that begin with `runner_fleet_recent_job` is called `exported_job` there,
 unless the scrape configuration has `honor_labels: true`.
 
 `job_time` is meant for a VM with a job in each slot. On a VM that is half empty jobs are faster, so compare two machines only if their `runner_fleet_machine_slots_used_ratio` is similar. This

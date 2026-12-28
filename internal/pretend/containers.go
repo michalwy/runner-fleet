@@ -20,6 +20,8 @@ const (
 type Containers struct {
 	// Bad says whether a container ends before its runner has connected.
 	Bad func() bool
+	// Used is what each job uses, if that is known.
+	Used cloud.Usage
 
 	github *GitHub
 	vm     context.Context // ends with the VM
@@ -104,6 +106,16 @@ func (c *Containers) Watch(ctx context.Context, name string, busy func()) error 
 			return ctx.Err()
 		}
 	}
+}
+
+// Usage is always the same, once there is a job.
+func (c *Containers) Usage(name string) cloud.Usage {
+	c.Lock()
+	defer c.Unlock()
+	if n := c.all[name]; n != nil && n.busy {
+		return c.Used
+	}
+	return cloud.Usage{}
 }
 
 // Interrupt stops a runner politely.

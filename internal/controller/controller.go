@@ -165,6 +165,7 @@ type Controller struct {
 	history     status.History
 	shares      []status.Share // the VMs of each variant, as somebody else remembers them
 	jobs        status.Jobs
+	used        map[string]used // by jobs, by the name of their runner
 	triggers    status.Triggers
 	waits       map[string]wait      // of jobs that got a runner, by its name
 	begun       map[string]*begun    // runners whose job waited nobody knows how long yet
@@ -228,7 +229,7 @@ func New(s Settings, clouds map[string]cloud.Provider, log *slog.Logger) *Contro
 		prices: map[cloud.Kind]price{}, past: map[cloud.Kind][]status.PriceChange{}, priceless: map[string]*priceless{},
 		lostVMs: map[string]time.Time{}, lostRunners: map[string]time.Time{}, taken: map[string]time.Time{}, repeated: map[string]time.Time{}, lostRuns: map[runID]*lostRun{},
 		givenUp: map[string]time.Time{}, waits: map[string]wait{}, begun: map[string]*begun{},
-		paid: map[string]paid{}, spent: map[string]float64{}, made: time.Now(),
+		used: map[string]used{}, paid: map[string]paid{}, spent: map[string]float64{}, made: time.Now(),
 	}
 	for name := range clouds {
 		n.reach[name] = &reach{unsure: make(chan struct{}, 1), back: make(chan struct{}, 1)}
@@ -618,6 +619,9 @@ func (c *Controller) hear(q *queue, u github.Update) {
 		if v, r := c.runner(f.Runner); r != nil {
 			v.drop(r)
 			v.idleSince = later(v.idleSince, time.Now())
+			if _, known := c.used[f.Runner]; !known && v.measures {
+				v.owes, v.owesSince = f.Runner, now
+			}
 		}
 		if f.Result == "failed" {
 			c.failed(q, f)

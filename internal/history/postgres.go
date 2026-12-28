@@ -86,13 +86,17 @@ func orNull[T comparable](v T) any {
 }
 
 const (
-	saveJob = `INSERT INTO jobs (fleet, runner, vm, repository, workflow, name, job, url, profile, cloud, result, ended, waited, ran, lost, repeated, given_up, event, branch, pull_request)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+	saveJob = `INSERT INTO jobs (fleet, runner, vm, repository, workflow, name, job, url, profile, cloud, result, ended, waited, ran, lost, repeated, given_up, event, branch, pull_request,
+    cpu, cpu_wait, memory, memory_processes, memory_files, memory_with_cache, disk_written)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 ON CONFLICT (fleet, runner) DO UPDATE SET
     workflow = coalesce(excluded.workflow, jobs.workflow), cloud = coalesce(excluded.cloud, jobs.cloud), result = excluded.result, ended = excluded.ended,
     waited = coalesce(excluded.waited, jobs.waited), ran = coalesce(excluded.ran, jobs.ran),
     lost = excluded.lost OR jobs.lost, repeated = excluded.repeated OR jobs.repeated, given_up = excluded.given_up OR jobs.given_up,
-    event = coalesce(excluded.event, jobs.event), branch = coalesce(excluded.branch, jobs.branch), pull_request = coalesce(excluded.pull_request, jobs.pull_request)`
+    event = coalesce(excluded.event, jobs.event), branch = coalesce(excluded.branch, jobs.branch), pull_request = coalesce(excluded.pull_request, jobs.pull_request),
+    cpu = coalesce(excluded.cpu, jobs.cpu), cpu_wait = coalesce(excluded.cpu_wait, jobs.cpu_wait), memory = coalesce(excluded.memory, jobs.memory),
+    memory_processes = coalesce(excluded.memory_processes, jobs.memory_processes), memory_files = coalesce(excluded.memory_files, jobs.memory_files),
+    memory_with_cache = coalesce(excluded.memory_with_cache, jobs.memory_with_cache), disk_written = coalesce(excluded.disk_written, jobs.disk_written)`
 	saveVM = `INSERT INTO vms (fleet, name, profile, variant, cloud, type, zone, spot, slots, price, job_time, created, seen)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (fleet, name) DO UPDATE SET
@@ -107,8 +111,9 @@ func (p *Postgres) Save(ctx context.Context, jobs []status.Job, vms []VM) error 
 		all.Queue(saveVM, p.fleet, v.Name, v.Profile, orNull(v.Variant), v.Cloud, v.Type, v.Zone, v.Spot, v.Slots, orNull(v.Price), orNull(v.JobTime), v.Created, v.Seen)
 	}
 	for _, j := range jobs {
-		all.Queue(saveJob, p.fleet, j.Runner, vmOf(j.Runner), j.Repository, orNull(j.Workflow), j.Name, JobOf(j.Name), j.URL, j.Profile, orNull(j.Cloud), j.Result,
-			j.Ended, orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), j.Lost, j.Repeated, j.GivenUp, orNull(j.Trigger.Event), orNull(j.Trigger.Branch), orNull(j.Trigger.PR))
+		all.Queue(saveJob, append([]any{p.fleet, j.Runner, vmOf(j.Runner), j.Repository, orNull(j.Workflow), j.Name, JobOf(j.Name), j.URL, j.Profile, orNull(j.Cloud), j.Result,
+			j.Ended, orNull(j.Waited.Seconds()), orNull(j.Ran.Seconds()), j.Lost, j.Repeated, j.GivenUp, orNull(j.Trigger.Event), orNull(j.Trigger.Branch), orNull(j.Trigger.PR)},
+			usageValues(j.Usage)...)...)
 	}
 	if all.Len() == 0 {
 		return nil
@@ -269,7 +274,7 @@ func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 const (
 	chosen = `WITH every AS (
     SELECT ''::text AS place, j.repository, coalesce(j.workflow, '') AS workflow, j.job, j.name, j.runner, j.url, j.result, j.ended, j.waited, j.ran, j.lost, j.repeated, j.given_up, j.profile,
-        coalesce(v.cloud, j.cloud, '') AS cloud, coalesce(v.type, '') AS machine, v.price * j.ran / 3600 / v.slots AS cost, false AS free
+        coalesce(v.cloud, j.cloud, '') AS cloud, coalesce(v.type, '') AS machine, v.price * j.ran / 3600 / v.slots AS cost, false AS free, /* used */
     FROM jobs j LEFT JOIN vms v ON v.fleet = j.fleet AND v.name = j.vm
     WHERE j.fleet = @fleet AND j.ended >= @from AND j.ended < @to
     /* elsewhere */
@@ -279,7 +284,7 @@ const (
         AND (@job = '' OR (repository, workflow, job) = (@job_repository, @job_workflow, @job))
 )
 `
-	others = `UNION ALL SELECT place, repository, coalesce(workflow, ''), job, name, runner, url, result, ended, waited, ran, false, false, false, '', '', machine, /* cost */, coalesce(/* free */, false)
+	others = `UNION ALL SELECT place, repository, coalesce(workflow, ''), job, name, runner, url, result, ended, waited, ran, false, false, false, '', '', machine, /* cost */, coalesce(/* free */, false), NULL, NULL, NULL, NULL, NULL, NULL, NULL
     FROM elsewhere WHERE fleet = @fleet AND ended >= @from AND ended < @to`
 )
 
@@ -288,10 +293,16 @@ const numbers = `count(*), count(*) FILTER (WHERE result = 'succeeded'), count(*
     coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
     coalesce(percentile_cont(0.9) WITHIN GROUP (ORDER BY ran) FILTER (WHERE result = 'succeeded'), 0),
     coalesce(sum(cost), 0), count(cost), count(*) FILTER (WHERE free), count(*) FILTER (WHERE place <> ''), coalesce(sum(cost) FILTER (WHERE place <> ''), 0),
-    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited) FILTER (WHERE place = ''), 0)`
+    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY waited) FILTER (WHERE place = ''), 0),
+    count(*) FILTER (WHERE result = 'succeeded' AND cpu IS NOT NULL),
+    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY cpu / nullif(ran, 0)) FILTER (WHERE result = 'succeeded'), 0),
+    coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY cpu / nullif(ran, 0)) FILTER (WHERE result = 'succeeded'), 0),
+    coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY memory) FILTER (WHERE result = 'succeeded'), 0),
+    coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY memory) FILTER (WHERE result = 'succeeded'), 0)`
 
 func (n *Numbers) fields() []any {
-	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced, &n.Free, &n.Elsewhere, &n.ElsewhereCost, &n.FleetWaited}
+	return []any{&n.Jobs, &n.Succeeded, &n.Failed, &n.Lost, &n.Waited, &n.LongWait, &n.Ran, &n.LongRun, &n.Cost, &n.Priced, &n.Free, &n.Elsewhere, &n.ElsewhereCost, &n.FleetWaited,
+		&n.WithUsage, &n.CPUs, &n.HighCPUs, &n.Memory, &n.HighMemory}
 }
 
 func (g *Group) key() []any {
@@ -314,14 +325,18 @@ type reader struct {
 	trigger bool
 	gone    bool // it is known which VMs were taken and refused
 	prices  bool // the table spot_prices is there
+	usage   bool // jobs has the columns of what they used
 }
 
 // tables looks at what is there, because a new version may read before the first controller has brought the tables to what it needs.
 func (r *reader) tables(ctx context.Context) {
 	r.all(ctx, `SELECT to_regclass('elsewhere') IS NOT NULL, EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'free' AND NOT attisdropped),
     EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('elsewhere') AND attname = 'event' AND NOT attisdropped),
-    to_regclass('refused') IS NOT NULL, to_regclass('spot_prices') IS NOT NULL`, nil,
-		func(scan func(...any) error) error { return scan(&r.others, &r.free, &r.trigger, &r.gone, &r.prices) })
+    to_regclass('refused') IS NOT NULL, to_regclass('spot_prices') IS NOT NULL,
+    EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('jobs') AND attname = 'disk_written' AND NOT attisdropped)`, nil,
+		func(scan func(...any) error) error {
+			return scan(&r.others, &r.free, &r.trigger, &r.gone, &r.prices, &r.usage)
+		})
 }
 
 func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row func(scan func(...any) error) error) {
@@ -344,7 +359,11 @@ func (r *reader) all(ctx context.Context, sql string, args pgx.NamedArgs, row fu
 	if r.trigger {
 		trigger = "coalesce(event, ''), coalesce(branch, ''), coalesce(pull_request, 0)"
 	}
-	sql = strings.NewReplacer("/* cost */", cost, "/* free */", free, "/* trigger */", trigger, "/* taken */", taken).Replace(sql)
+	used, usage := "NULL::double precision AS cpu, NULL::double precision AS cpu_wait, NULL::bigint AS memory, NULL::bigint AS memory_processes, NULL::bigint AS memory_files, NULL::bigint AS memory_with_cache, NULL::bigint AS disk_written", noUsage
+	if r.usage {
+		used, usage = "j.cpu, j.cpu_wait, j.memory, j.memory_processes, j.memory_files, j.memory_with_cache, j.disk_written", usageColumns
+	}
+	sql = strings.NewReplacer("/* used */", used, "/* usage */", usage, "/* cost */", cost, "/* free */", free, "/* trigger */", trigger, "/* taken */", taken).Replace(sql)
 	rows, err := r.tx.Query(ctx, sql, args)
 	if err != nil {
 		r.err = err
@@ -502,12 +521,12 @@ func (f *Report) trends(ctx context.Context, r *reader, q Query, args pgx.NamedA
 const listed = 50
 
 func jobs(ctx context.Context, r *reader, args pgx.NamedArgs, order string) (all []Job) {
-	r.all(ctx, chosen+`SELECT repository, workflow, name, runner, url, result, ended, coalesce(waited, 0), coalesce(ran, 0), lost, repeated, given_up, profile, place, cloud, machine, coalesce(cost, 0), free
+	r.all(ctx, chosen+`SELECT repository, workflow, name, runner, url, result, ended, coalesce(waited, 0), coalesce(ran, 0), lost, repeated, given_up, profile, place, cloud, machine, coalesce(cost, 0), free, `+usageColumns+`
 FROM chosen ORDER BY `+order+fmt.Sprintf(", runner LIMIT %d", listed), args, func(scan func(...any) error) error {
 		var j Job
 		var waited, ran float64
-		err := scan(&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Place, &j.Cloud,
-			&j.Machine, &j.Cost, &j.Free)
+		err := scan(append([]any{&j.Repository, &j.Workflow, &j.Name, &j.Runner, &j.URL, &j.Result, &j.Ended, &waited, &ran, &j.Lost, &j.Repeated, &j.GivenUp, &j.Profile, &j.Place, &j.Cloud,
+			&j.Machine, &j.Cost, &j.Free}, usageFields(&j.Usage)...)...)
 		j.Waited, j.Ran = time.Duration(waited*float64(time.Second)), time.Duration(ran*float64(time.Second))
 		all = append(all, j)
 		return err

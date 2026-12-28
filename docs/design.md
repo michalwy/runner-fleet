@@ -559,6 +559,12 @@ What the trial showed, and what follows from it:
 - It starts every runner that is new in the orders, once, and removes every runner that is not in them any more. A container stays
   until then, also when its job is done. So an agent that restarts finds everything it needs in Docker.
 - It learns from the output of the runner (`Running job:`) that a job has started.
+- **It measures what each job uses** ([manual](watching.md#what-a-job-used)), for people only. Each job has a container, so the kernel counts for it, but the counters vanish with the container, and
+  of the memory of the processes the kernel keeps no highest value. So the agent reads them every 2 seconds from files in memory, which costs next to nothing. Whatever fails there means only that the use is not
+  known. The report has the use of the last 50 jobs, also when their runners are gone from the orders, because the controller may read it late. Before it deletes a VM, the controller looks once
+  more if the use of its last job is still missing, at most 10 seconds after the end of the job, and only if the agent measures at all.
+  - The page cache is apart, because the kernel fills all free memory with it. What a job needs is its processes and the files in memory, at the same moment.
+  - The most that a job had on the disk is not measured. It would mean to go through all its files, and the disk of the VM as a whole does not tell which job it was. What the job wrote is known, and is at least about as much.
 - Three runners in a row that end without a job make the VM *broken*: it gets no new runner, and goes when its jobs are done.
 - For its 30 minutes without a sign (section 4) every change of the orders counts as a sign. The controller sends the same orders
   again when there was nothing to say for 10 minutes.
