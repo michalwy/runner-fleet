@@ -254,6 +254,8 @@ func (c *Controller) next(v *vm, now time.Time) (do func(context.Context) error,
 	if v.phase == policy.Deleting && leads {
 		look := v.doubt(now)
 		switch {
+		case !v.guarded && c.unclear(v):
+			return nil, 5 * time.Second
 		case !v.guarded && !look.IsZero():
 			if wait := look.Sub(now); wait > 0 {
 				return nil, wait

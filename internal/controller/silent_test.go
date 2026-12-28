@@ -131,3 +131,37 @@ func TestKeyMissingLater(t *testing.T) {
 		f.succeeded(f.check(34, time.Hour))
 	})
 }
+
+// TestTakenWhileSilent: a cloud takes a VM back while the controller cannot reach it, and answers again only after GitHub has called the job failed
+// and the VM looks idle for long. The job is repeated all the same.
+func TestTakenWhileSilent(t *testing.T) {
+	for _, in := range []string{"google", "aws", "verda"} {
+		t.Run(in, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFleet(t, nil)
+				switch in {
+				case "aws":
+					f.useAWS()
+					f.world.Google.Full = func(string, string, bool) bool { return true }
+				case "verda":
+					f.useVerda()
+				}
+				f.start()
+				j := f.world.GitHub.Queue("test", "fleet", 30*time.Minute)
+				time.Sleep(10 * time.Minute)
+				f.takeKey(in, true)
+				for _, m := range f.machines() {
+					if m.Cloud == in && m.Gone.IsZero() {
+						m.Vanish()
+					}
+				}
+				time.Sleep(20 * time.Minute)
+				f.takeKey(in, false)
+				f.succeeded(f.check(1, 3*time.Hour))
+				if j.Attempts != 2 {
+					t.Errorf("%d attempts", j.Attempts)
+				}
+			})
+		})
+	}
+}
