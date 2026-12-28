@@ -94,7 +94,8 @@ The column "Profile" says which profile a job belongs to, with the icon of the c
 
 ### What a job used
 
-`/jobs` and the lists in the [statistics](statistics.md) have two more columns as soon as it is known of one job. Point at a number to see the rest.
+The list of jobs on "Now", `/jobs` and the lists in the [statistics](statistics.md) have two more columns as soon as it is known of one job. Point at a number to see the rest. A list beside
+another block leaves them out in a window from 1,100 to 1,600 pixels, and the one on "Now" also from 1,900 to 2,100.
 
 | | Meaning |
 |---|---|

@@ -530,11 +530,7 @@ type jobRows struct {
 }
 
 // AllJobs lists the jobs that wait, run or have ended, in this order, and of each the newest first.
-func (o overview) AllJobs() jobRows {
-	rows := o.jobs(math.MaxInt, math.MaxInt, math.MaxInt)
-	rows.Used = anyUsage(rows.Rows) // the list on the page about now has no room for it
-	return rows
-}
+func (o overview) AllJobs() jobRows { return o.jobs(math.MaxInt, math.MaxInt, math.MaxInt) }
 
 // LastJobs is the same without the older ones.
 func (o overview) LastJobs() jobRows { return o.jobs(listed, waiting, running) }
@@ -576,6 +572,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 			rows.Rows = append(rows.Rows, one)
 		}
 	}
+	rows.Used = anyUsage(ended) // of all, so that the columns stay while the last few jobs change
 	rows.Rows = append(rows.Rows, ended[:min(len(ended), max(0, most-len(rows.Rows)))]...)
 	var more []string
 	for _, m := range []struct {
