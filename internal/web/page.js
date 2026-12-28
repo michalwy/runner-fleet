@@ -224,6 +224,7 @@
     return values[n] && `${steps.split("|")[n]}\n${name}: ${values[n]}`;
   }
 
+  const silent = "▲ No connection · ";
   async function load() {
     clearTimeout(timer);
     const mine = ++turn;
@@ -244,6 +245,7 @@
     held = !!next && "starting" in next.body.dataset && !("starting" in document.body.dataset);
     if (held) {
       document.getElementById("lost").hidden = true;
+      document.title = document.title.replace(silent, "");
       document.getElementById("change")?.removeAttribute("hidden");
     } else if (next && next.body.dataset.look !== document.body.dataset.look) {
       location.reload(); // another version, with a style and a script of its own
@@ -258,6 +260,7 @@
         seen.title = document.body.dataset.seen;
         note.querySelector("span").replaceChildren(seen, " ago");
         note.hidden = false;
+        document.title = silent + document.title; // the numbers in it are old
         tell();
       }
     }

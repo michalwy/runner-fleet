@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <noscript><meta http-equiv="refresh" content="10"></noscript>
-<title>{{.Name}} · runner-fleet</title>
+<title>{{template "short" .}}{{.Name}} · runner-fleet</title>
 <link rel="stylesheet" href="style.css">
 <script>{{script}}</script>
 </head>
@@ -247,6 +247,8 @@
 {{/* The script shows it while a new controller starts, and keeps what the one before said. */}}
 {{define "alarms"}}{{range .Clouds}}{{if .Problem}}<a class="alarm" href="#reasons" title="{{.Effect}} The reason: {{.Problem}}">▲ No answer from {{.Name}} for {{$.Ago .Since}}</a>{{end}}{{end}}
   {{if .HoursUsed}}<a class="alarm" href="#reasons">▲ No new VMs: the VM hours are used up</a>{{end}}{{end}}
+{{/* The state in the title of each page that renews itself, to be seen without going to its tab. The signs have no picture that a system could draw instead. */}}
+{{define "short"}}{{if .Wrong}}▲ {{end}}{{if .Active}}{{if or .Running .Waiting}}►{{.Running}} ○{{.Waiting}}{{else}}idle{{end}} · {{end}}{{end}}
 {{define "oldest"}}<small>{{with .LongestSince}}{{if and $.Waiting (not .IsZero)}}oldest {{live . $.Now}}{{end}}{{end}}</small>{{end}}
 {{define "change"}}<span id="change" hidden>, a new controller takes over</span>{{end}}
 {{define "asked"}}<p class="quiet asked"><i class="works"></i> More jobs are being loaded from GitHub.</p>{{end}}
