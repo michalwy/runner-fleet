@@ -126,7 +126,7 @@
   <thead><tr><th>When (UTC)</th><th>State</th><th>Machine</th><th>{{if .One}}Name{{else}}Job{{end}}</th>{{if not .One}}<th>Repository</th>{{end}}<th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th></tr></thead>
   <tbody>
   {{range .Jobs}}
-  <tr>{{when .Ended $.At}}
+  <tr{{with line .Result}} class="{{.}}"{{end}}>{{when .Ended $.At}}
     <td>{{template "result" .}}</td><td>{{template "machine" .}}</td>
     <td class="name" title="{{.Name}}">{{template "joblink" $.Link .}}</td>
     {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{if eq .Result "waiting" "starting"}}{{live .Ended $.At}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.At}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{template "jobcost" .}}</tr>

@@ -73,7 +73,8 @@ The jobs and the VMs come first on the page, right below the numbers, so both ar
 The button at the corner of the jobs shows **the state, the numbers, the jobs and the VMs as large as the window**, above the page: the same blocks, which stay new, with most of the room for the jobs. It is the view for a screen
 that somebody looks at all day. The button there, `Esc` or a click beside it goes back. In a window below 1,400 pixels the VMs and the numbers are below the jobs.
 
-Jobs that wait or run are at the top of their list, with the time that they have waited or run so far. When a job ends it moves down to the others.
+Jobs that wait or run are at the top of their list, with the time that they have waited or run so far. When a job ends it moves down to the others. In every list of jobs **the line has a light colour for the state**: blue if the job
+runs, which slowly gets stronger and weaker, amber if it waits, red if it failed, and grey text if it was cancelled. One that succeeded has none, because most do, and so the others stand out.
 
 GitHub's messages do not name every job, so the controller asks for the names: at most every few seconds, and only while something waits or a
 name is missing. A job is never in the list twice: if a runner has one and GitHub has not said which, the job that has waited longest is shown as "starting" until

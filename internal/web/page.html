@@ -262,7 +262,7 @@
   <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th><th>Repository</th><th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
   {{range .Rows}}
-  <tr>{{when .Ended $.Now}}
+  <tr{{with line .Result}} class="{{.}}"{{end}}>{{when .Ended $.Now}}
     <td class="result">{{template "result" .}}</td>
     <td class="name" title="{{.Name}}">{{template "joblink" $.Link .}}</td>
     <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
@@ -281,7 +281,7 @@
   {{- else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{template "jobname" .}}</a>{{else}}{{template "jobname" .}}{{end}}{{end}}
 {{define "jobname"}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}
 {{define "unnamed"}}<span class="quiet" title="GitHub has not said yet which job it is.">name follows</span>{{end}}
-{{define "result"}}<span{{if .Lost}} title="The VM was taken away{{if .Repeated}}. The job is repeated{{else if .GivenUp}}. Given up: it was lost too often{{end}}"{{end}}>{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}
+{{define "result"}}<span{{if .Lost}} title="The VM was taken away{{if .Repeated}}. The job is repeated{{else if .GivenUp}}. Given up: it was lost too often{{end}}"{{end}}>{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}<i class="stopped"></i> cancelled{{else}}<i class="stopped other"></i> {{.Result}}{{end}}
       {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}</span>{{end}}
 {{define "log"}}
 <table class="log">
