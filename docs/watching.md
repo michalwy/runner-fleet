@@ -87,7 +87,7 @@ as waiting.
 
 For the last 24 hours the page shows for each repository how many jobs ended with which result, how many were lost with their VM and
 repeated, and how long they waited and ran on average. A chart shows them per hour, and a list has the last ones. The list on the
-page ends after 100 jobs, and `/jobs` has all.
+page ends after 100 jobs, and `/jobs` has all. The line of a cancelled job is grey in every list, so that the others stand out.
 
 With a [database](statistics.md) **the name of a job leads to its page in the statistics**, with its numbers, how it does on each kind of machine and its last runs. The small icon before the name leads to this run at GitHub,
 in a new tab. It is the same in all lists and at the VMs. Without a database there is no such page, so the name itself leads to GitHub. In the first seconds of a job GitHub may not have said yet which workflow it belongs to, and

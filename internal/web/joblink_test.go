@@ -128,3 +128,18 @@ func TestRunsOfAJob(t *testing.T) {
 		t.Error("an empty list")
 	}
 }
+
+// A cancelled job has a sign like the others, and its line is quiet. So has one that ended in a way without a word of its own.
+func TestCancelledJobs(t *testing.T) {
+	f := links()
+	f.Ended[0].Result, f.Ended[1].Result = "canceled", "skipped"
+	p := &past{}
+	h := web.New(func() status.Fleet { return f }, status.NewLog(nil), "test")
+	h.Past = p
+	for _, path := range []string{"/", "/jobs"} {
+		_, page := get(t, h, path)
+		if strings.Count(page, `<tr class="dim">`) != 1 || !strings.Contains(page, `<i class="stopped"></i> cancelled`) || !strings.Contains(page, `<i class="stopped other"></i> skipped`) {
+			t.Errorf("%s: the cancelled job looks like the others", path)
+		}
+	}
+}

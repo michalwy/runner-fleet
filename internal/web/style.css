@@ -63,6 +63,8 @@ html { scroll-padding-top: 56px; }
 .runs { color: var(--fill); }
 .waits, .works { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 50%; vertical-align: -1px; }
 .works { background: currentColor; }
+.stopped { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 50%; background: linear-gradient(45deg, transparent calc(50% - .8px), currentColor calc(50% - .7px) calc(50% + .7px), transparent calc(50% + .8px)); vertical-align: -1px; }
+.stopped.other { rotate: 45deg; } /* a line across it: it ended in some other way */
 @media (prefers-reduced-motion: no-preference) {
   .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s linear infinite; }
   .waits { animation: breathe 1.5s ease-in-out infinite alternate; }
@@ -183,6 +185,9 @@ time { font-variant-numeric: tabular-nums; }
 .jobs th, .jobs td { padding: 4px 12px 4px 0; white-space: nowrap; }
 .jobs th:first-child { min-width: 100px; } /* so nothing moves when the times get longer */
 .jobs th.n { min-width: 72px; }
+.jobs .dim { color: var(--quiet); } /* a cancelled job says little, so the others stand out */
+.jobs .dim a:not(.run, :hover, :focus-visible) { color: color-mix(in oklab, var(--fill) 45%, var(--quiet)); }
+.jobs .dim td:not(.name) :is(.cloud, .letter, .emoji, .picture) { opacity: .6; }
 .jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
 .jobs .profile > span { display: inline-block; min-width: 22px; } /* the names stand below each other, with a cloud or without */
 .jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
