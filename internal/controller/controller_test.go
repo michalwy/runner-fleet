@@ -47,6 +47,7 @@ type fleet struct {
 	ends     []error     // of all controllers
 	noBoot   func() bool // the agent of a new VM never starts
 	badStart func() bool // a container ends at once
+	uses     cloud.Usage // by each job
 }
 
 func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet {
@@ -85,7 +86,7 @@ func newFleet(t *testing.T, trouble func(*http.Request) pretend.Trouble) *fleet 
 			return
 		}
 		containers := pretend.NewContainers(vm, f.world.GitHub)
-		containers.Bad = f.badStart
+		containers.Bad, containers.Used = f.badStart, f.uses
 		agent.New(mailbox, containers, shutdown, f.log).Run(vm)
 	}
 	f.world.Google.Boot = func(vm context.Context, m *pretend.Machine) {

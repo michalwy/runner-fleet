@@ -138,6 +138,10 @@ func (v *vm) doubt(now time.Time) time.Time {
 			return look
 		}
 	}
+	// What its last job used would be lost with it. One look is enough, whatever comes of it.
+	if look := v.owesSince.Add(reportTime); v.owes != "" && v.heard.Before(look) && now.Sub(v.owesSince) < 2*reportTime {
+		return look
+	}
 	return time.Time{}
 }
 
@@ -279,6 +283,7 @@ func (c *Controller) repeatLost(ctx context.Context) {
 			}
 		}
 	}
+	maps.DeleteFunc(c.used, func(_ string, u used) bool { return now.Sub(u.at) > status.Remembered })
 	var due []runID
 	for id, l := range c.lostRuns {
 		if now.Sub(l.since) > repeatFor {

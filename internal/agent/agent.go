@@ -22,6 +22,8 @@ const (
 	reportEvery = time.Second
 	// goodbye is how long before the end of the VM the jobs are stopped. Until then they may still finish.
 	goodbye = 30 * time.Second
+	// usagesKept is of how many jobs that ended the report has the use. The controller may read it late, for example during an update.
+	usagesKept = 50
 )
 
 // Mailbox is how the agent hears from the controller and answers. It never opens a connection to it.
@@ -45,6 +47,8 @@ type Runtime interface {
 	// Interrupt lets a runner say goodbye to GitHub.
 	Interrupt(ctx context.Context, name string) error
 	Remove(ctx context.Context, name string) error
+	// Usage returns what a runner has used until now or until its end, also after that, but not after Remove. Zero if nothing is known.
+	Usage(name string) cloud.Usage
 }
 
 // Agent is the program on the VM.
@@ -58,6 +62,7 @@ type Agent struct {
 	report   cloud.Report
 	heard    time.Time                // of the controller
 	failures int                      // runners in a row that ended without a job
+	measured []string                 // the runners in report.Usage, the oldest first
 	starting map[string]chan struct{} // closed when the start is over, successful or not
 	changed  chan struct{}
 	watchers sync.WaitGroup
@@ -68,7 +73,7 @@ func New(m Mailbox, r Runtime, shutdown func(), log *slog.Logger) *Agent {
 	return &Agent{
 		mailbox: m, runtime: r, shutdown: shutdown, log: log, changed: make(chan struct{}, 1),
 		starting: map[string]chan struct{}{},
-		report:   cloud.Report{Runners: map[string]cloud.Status{}},
+		report:   cloud.Report{Measures: true, Runners: map[string]cloud.Status{}, Usage: map[string]cloud.Usage{}},
 	}
 }
 
@@ -147,7 +152,7 @@ func (a *Agent) write(ctx context.Context) {
 		_ = Retry(ctx, a.log, "report", func() error {
 			a.mu.Lock()
 			r := a.report
-			r.Runners = maps.Clone(r.Runners)
+			r.Runners, r.Usage = maps.Clone(r.Runners), maps.Clone(r.Usage)
 			a.mu.Unlock()
 			return a.mailbox.Report(ctx, r)
 		})
@@ -168,6 +173,8 @@ func (a *Agent) follow(ctx context.Context, o cloud.Orders) {
 	a.report.Seq, a.heard = o.Seq, time.Now()
 	for name := range a.report.Runners {
 		if !slices.ContainsFunc(o.Runners, func(r cloud.Runner) bool { return r.Name == name }) {
+			// GitHub may have told the controller that the job is done before its runner has ended.
+			a.measure(name)
 			started := a.starting[name]
 			delete(a.report.Runners, name)
 			delete(a.starting, name)
@@ -226,6 +233,21 @@ func (a *Agent) busy(name string) {
 	}
 }
 
+// measure puts what a runner with a job has used into the report. The lock must be held, and the runner must still be in the report.
+func (a *Agent) measure(name string) {
+	used := a.runtime.Usage(name)
+	if a.report.Runners[name] != cloud.Busy || used == (cloud.Usage{}) {
+		return
+	}
+	a.log.Info("what the job used", "runner", name, "usage", used)
+	a.report.Usage[name] = used
+	a.measured = append(a.measured, name)
+	if len(a.measured) > usagesKept {
+		delete(a.report.Usage, a.measured[0])
+		a.measured = a.measured[1:]
+	}
+}
+
 func (a *Agent) ended(ctx context.Context, name string, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -234,6 +256,7 @@ func (a *Agent) ended(ctx context.Context, name string, err error) {
 		return // the agent ends, or the runner was stopped by an order
 	}
 	a.log.Info("runner ended", "runner", name, "was", was, "error", err)
+	a.measure(name)
 	a.report.Runners[name] = cloud.Done
 	switch {
 	case was == cloud.Busy:

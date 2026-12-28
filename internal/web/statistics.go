@@ -376,6 +376,8 @@ var columns = map[string]func(a, b history.Group) int{
 	"ran":        func(a, b history.Group) int { return cmp.Compare(a.Ran, b.Ran) },
 	"long":       func(a, b history.Group) int { return cmp.Compare(a.LongRun, b.LongRun) },
 	"change":     func(a, b history.Group) int { return cmp.Compare(cmp.Or(a.Change, 1), cmp.Or(b.Change, 1)) },
+	"cpus":       func(a, b history.Group) int { return cmp.Compare(a.CPUs, b.CPUs) },
+	"memory":     func(a, b history.Group) int { return cmp.Compare(a.HighMemory, b.HighMemory) },
 	"each":       func(a, b history.Group) int { return cmp.Compare(a.Each(), b.Each()) },
 	"cost":       func(a, b history.Group) int { return cmp.Compare(a.Cost, b.Cost) },
 }
@@ -430,6 +432,10 @@ func (p statistics) Columns() []column {
 		{Name: "ran", Title: "Ran", Help: "The middle value of the jobs that succeeded"},
 		{Name: "long", Title: "Slowest 10 %", Help: "One of ten jobs that succeeded ran longer than this"},
 		{Name: "change", Title: "Change", Help: "Of the run time, against " + p.Era().Against() + ". Each job is compared only on the same kind of machine"},
+	}
+	if p.Now.WithUsage > 0 && history.By(p.View.By) == history.ByJob {
+		all = append(all, column{Name: "cpus", Title: "CPUs", Help: "How many processors a run that succeeded kept busy on average: the middle value"},
+			column{Name: "memory", Title: "Memory", Help: "One of twenty runs that succeeded needed more than this, without copies of files on the disk"})
 	}
 	if p.Now.Priced > 0 {
 		all = append(all, column{Name: "each", Title: "Cost each", Help: "Estimated, of a job on average: its part of the VM, for the time that it ran"},
@@ -765,11 +771,12 @@ type pastRows struct {
 	At   time.Time
 	Jobs []history.Job
 	One  bool // all of them are the same job
+	Used bool // show what they used
 }
 
 // Rows makes a list.
 func (p statistics) Rows(jobs []history.Job) pastRows {
-	return pastRows{p.overview, p.Fleet.Now, jobs, p.Job().Name != ""}
+	return pastRows{p.overview, p.Fleet.Now, jobs, p.Job().Name != "", anyUsage(jobs)}
 }
 
 // Gap says what is missing for the time that the page is about, or nothing.

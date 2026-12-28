@@ -42,7 +42,28 @@ type Job struct {
 	Free   bool // it cost nothing, whatever the price
 	Unsure bool // an earlier version did not look whether it was free
 
+	Usage Usage // only of a job of the fleet
+
 	Machine string // the kind of VM, or elsewhere the label that it asked for; only the history knows that of the fleet
+}
+
+// Usage is what a job used, with its Docker and the start of its runner: cloud.Usage. What is not known is 0.
+type Usage struct {
+	CPU       float64 // seconds of all processors together
+	CPUWait   float64 // seconds in which something in the job waited for a processor
+	Memory    int64   // the most that the kernel could not take back, in bytes: processes and files in memory at the same moment
+	Processes int64
+	Files     int64 // in memory; 0 is known if Processes is
+	WithCache int64 // with copies of files on the disk
+	Written   int64 // bytes to the disk
+}
+
+// CPUs is how many processors the job kept busy on average, or 0.
+func (j Job) CPUs() float64 {
+	if j.Ran <= 0 {
+		return 0
+	}
+	return j.Usage.CPU / j.Ran.Seconds()
 }
 
 // GitHubPlace is the place of the runners that GitHub hosts.

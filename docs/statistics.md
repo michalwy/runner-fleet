@@ -45,6 +45,7 @@ A dry run writes nothing.
 | Ran, waited | The middle value: half of the jobs took longer. A single extreme one does not change it. Only jobs that succeeded count for the run time |
 | Slowest 10 % | One of ten jobs took longer than this |
 | Change | Of the run time, against as much time before, or the calendar's one before. Each job is compared only with itself on the same kind of machine, so a cheaper or a faster machine does not count as a change of the job. Less than 5 % is shown as ±0 |
+| CPUs, memory | [What a job used](watching.md#what-a-job-used), only if it is known. In the table by job: the middle value of the processors that a run kept busy, and the memory that one of twenty runs exceeds. Only runs that succeeded count |
 | VM lost | The VM was taken away while the job ran. This is also a result to choose |
 | Cost | An estimate, not the bill: [how](watching.md#what-it-costs) |
 | Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |
@@ -60,7 +61,7 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 
 | Table | Of each |
 |---|---|
-| `jobs` | Job that ended: repository, workflow, name, link, result, when it ended, how long it waited and ran, whether its VM was lost and whether it was repeated |
+| `jobs` | Job that ended: repository, workflow, name, link, result, when it ended, how long it waited and ran, whether its VM was lost, whether it was repeated, and [what it used](watching.md#what-a-job-used) |
 | `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there, and when the cloud took it back |
 | `refused` | VM that was wanted, but the cloud had no capacity: profile, variant, cloud, machine, zone and when |
 | `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |

@@ -28,6 +28,7 @@ type past struct {
 	err   error
 	empty bool
 	first time.Time // the first VM
+	used  bool      // it is known what jobs used
 	from  time.Time // of the last question about the money
 }
 
@@ -57,12 +58,19 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 		n := 400 - 90*i
 		g := history.Group{JobID: id, Change: []float64{1.31, 0.88, 1.01, 0, 1.06}[i], Numbers: history.Numbers{Jobs: n, Succeeded: n - 5*i, Failed: 5 * i, Lost: i % 3,
 			Waited: 40 + 3*float64(i), Ran: 100 + 90*float64(i), LongRun: 190 + 140*float64(i), Cost: 1 + float64((i*3)%5), Priced: n}}
+		if i != 2 && p.used {
+			r.Now.WithUsage, g.WithUsage, g.CPUs, g.HighCPUs, g.Memory, g.HighMemory = 700, n-5*i, 0.8+0.7*float64(i), 3.1, float64(900<<20*(i+1)), float64(1300<<20*(i+1))
+			r.Now.CPUs, r.Now.HighCPUs, r.Now.Memory, r.Now.HighMemory = 1.5, 3.4, 2.2*(1<<30), 5.1*(1<<30)
+		}
 		for j := range 30 {
 			g.Trend = append(g.Trend, g.Ran*(1+0.3*math.Sin(float64(i+j)/4)))
 		}
 		r.Groups = append(r.Groups, g)
 		r.Last = append(r.Last, history.Job{Machine: "n4d-standard-8", Cost: 0.013, Repository: id.Repository, Workflow: "CI", Name: name, Cloud: "google",
 			Result: []string{"succeeded", "failed"}[i%2], Ended: now.Add(-time.Duration(i*i*20+2) * time.Minute), Waited: 40 * time.Second, Ran: 200 * time.Second, URL: fmt.Sprintf("https://github.com/example/app/actions/runs/%d", i)})
+	}
+	if p.used {
+		r.Last[0].Usage = job
 	}
 	for i, m := range r.MachineTypes {
 		r.Machines = append(r.Machines, history.Group{Machine: m, Cloud: []string{"verda", "google", "aws", "google"}[i], JobTime: 1 + 0.1*float64(i), Measured: 1 + 0.15*float64(i), Change: 1,

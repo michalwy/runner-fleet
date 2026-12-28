@@ -258,7 +258,7 @@
 {{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th><th>Repository</th><th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
+  <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th><th>Repository</th><th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
   {{range .Rows}}
   <tr>{{when .Ended $.Now}}
@@ -266,11 +266,13 @@
     <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}</a>{{else}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}</td>
     <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
     <td class="repository" title="{{.Repository}}">{{$.Short .Repository}}</td><td class="profile" title="{{or .Place .Profile}}"><span>{{template "where" .}}</span>{{if .Place}}<small>{{.Place}}</small>{{else}}{{.Profile}}{{end}}</td>
-    <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
+    <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}
   </tbody>
 </table></div>
 {{end}}
+{{define "usedhead"}}<th class="n used" title="How many processors the job kept busy on average">CPUs</th><th class="n used" title="The most memory that it needed: processes and files in memory, without copies of files on the disk">Memory</th>{{end}}
+{{define "used"}}{{with used .}}<td class="n used" title="{{.CPUHelp}}">{{.CPU}}</td><td class="n used" title="{{.MemoryHelp}}">{{.Memory}}</td>{{end}}{{end}}
 {{define "jobcost"}}<td class="n"{{if .Free}} title="{{if eq .Place "GitHub"}}Free: a standard runner of GitHub in a public repository{{else}}Free: its price is 0{{end}}"{{end}}>{{money .Cost}}</td>{{end}}
 {{define "unnamed"}}<span class="quiet" title="GitHub has not said yet which job it is.">name follows</span>{{end}}
 {{define "result"}}<span{{if .Lost}} title="The VM was taken away{{if .Repeated}}. The job is repeated{{else if .GivenUp}}. Given up: it was lost too often{{end}}"{{end}}>{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}cancelled{{else}}{{.Result}}{{end}}

@@ -158,6 +158,24 @@ type Report struct {
 	IdleSince time.Time         `json:"idle_since"`
 	Broken    string            `json:"broken,omitempty"`    // why it can run no more jobs
 	Preempted bool              `json:"preempted,omitempty"` // the cloud takes the VM back
+	// Measures means that this agent looks at what the jobs use. Those in older VM images do not.
+	Measures bool `json:"measures,omitempty"`
+	// Usage is what the last runners with a job used, by name. They stay here for a while after the orders have dropped them.
+	Usage map[string]Usage `json:"usage,omitempty"`
+}
+
+// Usage is what the container of a job used from its start to its end, with the Docker in it and the start of the runner. What is not known is 0.
+type Usage struct {
+	CPU     float64 `json:"cpu,omitempty"`      // seconds of all processors together
+	CPUWait float64 `json:"cpu_wait,omitempty"` // seconds in which something in it waited for a processor
+
+	// The highest values, in bytes. The first three are looked at every 2 seconds, so a shorter peak may be missing.
+	Memory    int64 `json:"memory,omitempty"`     // that the kernel could not take back: processes and files in memory at the same moment
+	Processes int64 `json:"processes,omitempty"`  // without files
+	Files     int64 `json:"files,omitempty"`      // in memory, such as Docker's data there and /dev/shm. 0 is known if Processes is
+	WithCache int64 `json:"with_cache,omitempty"` // with copies of files on the disk, for which the kernel takes whatever is free
+
+	Written int64 `json:"written,omitempty"` // bytes that reached the disk of the VM. It says nothing about how much was there at once
 }
 
 // Status is what a runner does.

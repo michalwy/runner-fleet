@@ -207,6 +207,7 @@ func (b *exposition) speed(s *history.Speed) {
 	for _, j := range s.Jobs {
 		b.value(float64(j.Runs), "repository", j.Repository, "workflow", j.Workflow, "job", j.Name, "cloud", j.Cloud, "type", j.Machine)
 	}
+	b.usage(s.Usage)
 	machines := func(name, help string, of func(history.MachineSpeed) float64, unknown bool) {
 		b.metric(name, "gauge", help)
 		for _, m := range s.Machines {
