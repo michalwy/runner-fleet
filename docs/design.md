@@ -298,6 +298,7 @@ The policy stays a pure function: the choice is one more input, and with the tim
    notice, or if that happens within about 35 seconds after the failure. GitHub's news can be faster than the report, so an idle
    VM on which a job has failed is not deleted before a report that is younger than the failure.
    A job that failed on a VM that stayed is a real failure and is **never** repeated.
+   While the cloud does not say which VMs exist, a VM where a job has just failed is not deleted: it may have been taken back meanwhile.
 4. The controller waits for the workflow run to finish, because GitHub refuses to repeat a job of a run that is still going. It asks
    once a minute, and sooner when a job of the run ends. A run that a person cancelled is left alone. The jobs of a run have the names
    of their runners, so the controller finds the lost ones and asks for **these jobs** to be run again.

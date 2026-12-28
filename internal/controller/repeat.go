@@ -145,6 +145,12 @@ func (v *vm) doubt(now time.Time) time.Time {
 	return time.Time{}
 }
 
+// unclear says whether a job failed on a VM and its cloud does not say at the moment if the VM still exists. If it was taken back meanwhile, the
+// job was lost, and nobody would look any more once the controller itself deletes the VM. The lock must be held.
+func (c *Controller) unclear(v *vm) bool {
+	return c.reach[v.machine.Cloud].failed != "" && slices.ContainsFunc(v.failures, func(f failure) bool { return !f.at.Before(v.seen.Add(-notice)) })
+}
+
 // recover finds the jobs that were lost in one cloud while no controller ran, or that an earlier one had not repeated yet. It does so again when a
 // job failed on a VM that the controller does not know.
 func (c *Controller) recover(ctx context.Context, in string) {
