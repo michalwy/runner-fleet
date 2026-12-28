@@ -33,7 +33,8 @@
 {{if .Job.Name}}<p class="crumb"><a href="{{.AllJobs}}">All jobs</a></p>
 <h2 class="subject">{{.Job.Name}} <small>{{.Short .Job.Repository}}{{with .Job.Workflow}}, {{.}}{{end}}</small></h2>{{end}}
 {{if .Failed}}<p class="notice"><b class="bad">▲ The database does not answer.</b> Only the statistics need it. Jobs and VMs go on, and what ends now is added later. The controller tries again by itself, and the reason is in its log.</p>
-{{else if not .Report.Now.Jobs}}<section><p class="quiet">{{if .Since.IsZero}}No job has ended yet since the history is kept.{{else}}No job fits.{{end}}</p></section>
+{{else if not .Report.Now.Jobs}}<section><p class="quiet">{{if .Since.IsZero}}No job has ended yet since the history is kept.{{else if .Job.Name}}This job has not ended in this time.{{else}}No job fits.{{end}}</p>
+  {{if .Going}}{{template "past" .Runs}}{{end}}</section>
 {{else}}
 {{$now := .Report.Now}}{{$before := .Report.Before}}
 <section class="figures">
@@ -68,7 +69,7 @@
 </section>
 <div class="pair">
 <section><h2>Slowest</h2><div class="scroll" id="slowest" tabindex="0" role="region" aria-label="Slowest jobs">{{template "past" (.Rows .Slowest)}}</div></section>
-<section><h2>Last</h2><div class="scroll" id="last" tabindex="0" role="region" aria-label="Last jobs">{{template "past" (.Rows .Last)}}</div></section>
+<section><h2>Last</h2><div class="scroll" id="last" tabindex="0" role="region" aria-label="Last jobs">{{template "past" .Runs}}</div></section>
 </div>
 {{else}}
 <section>
@@ -127,8 +128,8 @@
   {{range .Jobs}}
   <tr>{{when .Ended $.At}}
     <td>{{template "result" .}}</td><td>{{template "machine" .}}</td>
-    <td class="name" title="{{.Name}}">{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{or .Name "no name"}}</a>{{else}}{{or .Name "no name"}}{{end}}</td>
-    {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{duration .Waited}}</td><td class="n">{{duration .Ran}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{template "jobcost" .}}</tr>
+    <td class="name" title="{{.Name}}">{{template "joblink" $.Link .}}</td>
+    {{if not $.One}}<td title="{{.Repository}}">{{$.Short .Repository}}</td>{{end}}<td class="n">{{if eq .Result "waiting" "starting"}}{{live .Ended $.At}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.At}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{template "jobcost" .}}</tr>
   {{end}}
   </tbody>
 </table></div>

@@ -22,7 +22,46 @@
       document.getElementById("refresh").hidden = false;
     }
     document.body.classList.toggle("off", !pause());
+    for (const e of document.querySelectorAll("[data-zoom]")) {
+      e.hidden = false;
+    }
+    enlarge(history.state?.zoom);
   }
+
+  // A block in large above the page: the same block, so everything in it works and stays new. The entry of the history knows which one it is,
+  // so it is still there after new content, a new page or a way back.
+  function enlarge(id) {
+    const block = id && document.getElementById(id), button = block && document.querySelector(`[data-zoom="${id}"]`);
+    if (!button || document.querySelector(".zoomed")) {
+      return;
+    }
+    const large = document.createElement("dialog"), rest = block.cloneNode(false), { height } = block.getBoundingClientRect();
+    large.className = "zoomed";
+    large.setAttribute("aria-label", block.querySelector("h2").textContent);
+    rest.removeAttribute("id");
+    block.replaceWith(rest);
+    rest.style.height = `${height}px`;
+    const lost = document.getElementById("lost"), after = lost.nextSibling; // what it says must not be behind the block
+    large.append(lost, block);
+    document.body.append(large);
+    name(button, "Close");
+    button.autofocus = true;
+    large.addEventListener("close", () => {
+      keep(null);
+      rest.replaceWith(block);
+      after.before(lost);
+      large.remove();
+      name(button, "Larger");
+      button.autofocus = false;
+      button.focus({ preventScroll: true });
+    });
+    large.showModal();
+  }
+  const name = (button, title) => {
+    button.title = title;
+    button.setAttribute("aria-label", title);
+  };
+  const keep = (zoom) => history.replaceState(zoom && { zoom }, "");
   let timer, typing, turn = 0, lost = false, held = false, ahead;
 
   // How far the controller's clock is ahead of the one here. Each answer was on its way for a while, so it says too little, and the
@@ -281,10 +320,17 @@
     if (event.target.id === "again") {
       load();
     }
+    const zoom = event.target.closest?.("[data-zoom]"), large = document.querySelector(".zoomed");
+    if (large && (zoom || event.target === large)) { // beside the block is the dialog itself
+      large.close();
+    } else if (zoom) {
+      keep(zoom.dataset.zoom);
+      enlarge(zoom.dataset.zoom);
+    }
     const link = event.target.closest?.("nav a, th a");
     if (link && document.body.dataset.seen && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
-      history.replaceState(null, "", link.href);
+      history.replaceState(history.state, "", link.href);
       load();
     }
   });

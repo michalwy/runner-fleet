@@ -38,7 +38,7 @@ A dry run writes nothing.
 - **This month and last month** are those of UTC, as on the bills of the clouds, and a week begins on Monday. One that is not over is compared with the same part of the one before: on the
   10th of March at noon with the 1st of February until the 10th at noon. The help of each button has the days.
 - **By job, repository or machine:** a table of all of them. A click on the title of a column sorts by it, a second one turns the order round. A click on a name leads to its own numbers.
-- **A job** has the same numbers, how it does on each kind of machine, and its slowest and last runs with links to GitHub. The parts of a matrix, like `test (1/4)`, count as one job.
+- **A job** has the same numbers, how it does on each kind of machine, and its slowest and last runs with links to GitHub. Those that wait or run now are at the top of the last ones. Every list of jobs leads there by the name of the job. The parts of a matrix, like `test (1/4)`, count as one job.
 
 | Number | Meaning |
 |---|---|

@@ -191,7 +191,7 @@ func (c *Controller) addCurrent(f *status.Fleet) {
 				continue
 			}
 			n++
-			waiting = append(waiting, status.Current{Name: j.Name, Repository: q.repo.Name, Profile: q.profile, URL: url, Queued: j.Queued})
+			waiting = append(waiting, status.Current{Name: j.Name, Workflow: j.Workflow, Repository: q.repo.Name, Profile: q.profile, URL: url, Queued: j.Queued})
 		}
 		known := len(hidden)
 		left, started := c.guess(f, q, waiting[first:], hidden)
@@ -255,12 +255,12 @@ func (c *Controller) guess(f *status.Fleet, q *queue, waiting []status.Current, 
 		for _, v := range f.VMs {
 			for i := range v.Runners {
 				if v.Runners[i].Name == r.Name {
-					v.Runners[i].Job, v.Runners[i].URL = job.Name, job.URL
+					v.Runners[i].Job, v.Runners[i].Workflow, v.Runners[i].URL = job.Name, job.Workflow, job.URL
 				}
 			}
 		}
 		started := c.runs(r)
-		started.Name, started.URL, started.Queued = job.Name, job.URL, job.Queued
+		started.Name, started.Workflow, started.URL, started.Queued = job.Name, job.Workflow, job.URL, job.Queued
 		started.Waited = max(started.Waited, started.Started.Sub(job.Queued))
 		hidden[r.Name] = true
 		return nil, []status.Current{started}
@@ -274,11 +274,16 @@ func (c *Controller) guess(f *status.Fleet, q *queue, waiting []status.Current, 
 	return waiting, nil
 }
 
+// workflowOf returns the name of the workflow of a runner's job, as soon as GitHub was asked for it. Its messages do not say it. The lock must be held.
+func (c *Controller) workflowOf(r *runner) string {
+	return cmp.Or(r.live.Workflow, c.waits[r.Name].workflow)
+}
+
 // runs describes the job of a busy runner.
 func (c *Controller) runs(r *runner) status.Current {
 	repo := r.queue.repo
 	job := status.Current{
-		Name: r.known().Name, Repository: repo.Name, Profile: r.queue.profile, Runner: r.Name, URL: c.runURL(repo.Name, r.known().Run), Started: r.since,
+		Name: r.known().Name, Workflow: c.workflowOf(r), Repository: repo.Name, Profile: r.queue.profile, Runner: r.Name, URL: c.runURL(repo.Name, r.known().Run), Started: r.since,
 		Cloud: c.home(vmOf(r.Name)),
 	}
 	if !r.live.Started.IsZero() {

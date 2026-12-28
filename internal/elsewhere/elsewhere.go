@@ -472,10 +472,10 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 		url, trigger := w.url(r, run.ID), run.trigger
 		switch j.Status {
 		case "queued":
-			run.current = append(run.current, status.Current{Name: j.Name, Repository: r.Name, URL: url, Trigger: trigger, Queued: j.Created, Place: place, Machine: machine})
+			run.current = append(run.current, status.Current{Name: j.Name, Workflow: j.Workflow, Repository: r.Name, URL: url, Trigger: trigger, Queued: j.Created, Place: place, Machine: machine})
 		case "in_progress":
 			run.current = append(run.current, status.Current{
-				Name: j.Name, Repository: r.Name, URL: url, Trigger: trigger, Queued: j.Created, Started: j.Started, Waited: j.Waited(), Runner: j.Runner, Place: place, Machine: machine,
+				Name: j.Name, Workflow: j.Workflow, Repository: r.Name, URL: url, Trigger: trigger, Queued: j.Created, Started: j.Started, Waited: j.Waited(), Runner: j.Runner, Place: place, Machine: machine,
 				Cost: cost(now.Sub(j.Started)), Free: free,
 			})
 		case "completed":

@@ -15,8 +15,9 @@ import (
 type Live struct {
 	ID int64
 	Job
-	Labels []string // in runs-on
-	Queued time.Time
+	Workflow string   // its name
+	Labels   []string // in runs-on
+	Queued   time.Time
 
 	Trigger status.Trigger
 	Runner  string    // that has it; empty while it waits
@@ -52,13 +53,14 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 		for page := 1; ; page++ {
 			var reply struct {
 				Jobs []struct {
-					ID      int64     `json:"id"`
-					Name    string    `json:"name"`
-					Status  string    `json:"status"`
-					Labels  []string  `json:"labels"`
-					Created time.Time `json:"created_at"`
-					Started time.Time `json:"started_at"`
-					Runner  string    `json:"runner_name"`
+					ID       int64     `json:"id"`
+					Name     string    `json:"name"`
+					Workflow string    `json:"workflow_name"`
+					Status   string    `json:"status"`
+					Labels   []string  `json:"labels"`
+					Created  time.Time `json:"created_at"`
+					Started  time.Time `json:"started_at"`
+					Runner   string    `json:"runner_name"`
 				} `json:"jobs"`
 			}
 			path := fmt.Sprintf("/actions/runs/%d/jobs?per_page=%d&page=%d", run, pageSize, page)
@@ -66,7 +68,7 @@ func (r *Repository) Live(ctx context.Context) ([]Live, error) {
 				return nil, fmt.Errorf("jobs of run %d of %s: %w", run, r.name, err)
 			}
 			for _, j := range reply.Jobs {
-				one := Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Labels: j.Labels, Queued: j.Created, Trigger: runs[run].Trigger()}
+				one := Live{ID: j.ID, Job: Job{Name: j.Name, Run: run}, Workflow: j.Workflow, Labels: j.Labels, Queued: j.Created, Trigger: runs[run].Trigger()}
 				switch j.Status {
 				case "in_progress":
 					one.Runner, one.Started = j.Runner, j.Started

@@ -83,8 +83,12 @@ as waiting.
 ## Jobs that ended
 
 For the last 24 hours the page shows for each repository how many jobs ended with which result, how many were lost with their VM and
-repeated, and how long they waited and ran on average. A chart shows them per hour, and a list links the last ones to their runs at GitHub. The list on the
-page ends after 100 jobs, and `/jobs` has all.
+repeated, and how long they waited and ran on average. A chart shows them per hour, and a list has the last ones. The list on the
+page ends after 100 jobs, and `/jobs` has all. The button at the corner of the list shows it **as large as the window**, above the page: the same list, which stays new. The button there, `Esc` or a click beside it goes back.
+
+With a [database](statistics.md) **the name of a job leads to its page in the statistics**, with its numbers, how it does on each kind of machine and its last runs. The small icon before the name leads to this run at GitHub,
+in a new tab. It is the same in all lists and at the VMs. Without a database there is no such page, so the name itself leads to GitHub. In the first seconds of a job GitHub may not have said yet which workflow it belongs to, and
+then its name leads nowhere.
 
 The column "For" says **what a job runs for**: the branch or tag of a push such as `main`, a pull request with a link to it, `schedule`, or `manual` if somebody started it by hand. Point at it to
 see the branch too. GitHub tells the number of a pull request only as long as it is open. The controller remembers it, and with a [database](statistics.md) the next one knows it too. Otherwise the list

@@ -218,6 +218,7 @@ type overview struct {
 	Prometheus bool
 	Period     period
 	Uses       uses
+	Workflows  workflows
 }
 
 func (o overview) Waiting() int { n, _ := o.Jobs(); return n }
@@ -552,7 +553,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	}
 	for _, j := range current {
 		one := status.Job{
-			Name: j.Name, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine, Trigger: j.Trigger,
+			Name: j.Name, Workflow: j.Workflow, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine, Trigger: j.Trigger,
 			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
 		}
 		one.Ran = max(1, o.Now.Sub(j.Started))
@@ -738,6 +739,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	o := overview{
 		Fleet: f, Log: entries(s.log.Last(status.Kept), f.Now), CanSwitch: s.Switch != nil, CanSet: s.Set != nil, SignedIn: s.signedIn(r), HasPast: s.Past != nil, Uses: s.uses(f.Now), Prometheus: s.Prometheus, Period: periodOf(r),
 	}
+	o.Workflows = o.workflows()
 	if len(o.Log) > shown {
 		for _, e := range o.Log[shown:] {
 			if e.Level != "INFO" && len(o.Trouble) < trouble {

@@ -91,6 +91,8 @@ meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; backgroun
 meter::-webkit-meter-optimum-value { border-radius: 3px; background: var(--fill); }
 meter::-moz-meter-bar { border-radius: 3px; background: var(--fill); }
 .cloud { width: 16px; height: 13px; vertical-align: -1px; }
+.run { display: inline-block; margin: -4px 0 -4px -4px; padding: 4px 2px 4px 4px; color: var(--quiet); }
+.run:is(:hover, :focus-visible) { color: var(--ink); }
 .letter { display: inline-block; width: 16px; height: 16px; border-radius: 4px; background: var(--other); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 .emoji { display: inline-block; width: 16px; font-size: 13px; line-height: 16px; text-align: center; white-space: nowrap; }
 .picture { width: 16px; height: 16px; object-fit: contain; vertical-align: -3px; }
@@ -122,7 +124,7 @@ th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 #why summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 #why[open] summary { color: var(--quiet); }
 #why ul { scroll-margin-top: 100px; max-height: 200px; margin: 4px 0 0; overflow: auto; }
-.pair:has(> section > .title) > section > h2 { line-height: 33px; } /* as high as the one with a choice */
+:is(.pair.now, .pair:has(> section > .title)) > section > h2 { line-height: 33px; } /* as high as the one with a choice */
 .scroll { flex: 1; min-height: 0; margin: 0 -10px 8px -8px; padding: 0 14px 0 8px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--quiet) transparent; }
 .scroll .wide { margin: 0; padding: 0; overflow: visible; }
 .asked { margin: 12px 0; }
@@ -309,6 +311,19 @@ button.other { background: none; color: var(--fill); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 8px; }
 .title h2 { margin: 0; }
 .note { margin: 0; }
+button.zoom { display: grid; place-items: center; width: 33px; min-height: 33px; margin-left: auto; padding: 0; border-color: var(--line); color: var(--quiet); }
+button.zoom[hidden] { display: none; }
+button.zoom:hover { border-color: var(--quiet); color: var(--ink); }
+.zoom svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.zoom .smaller, .zoomed .larger { display: none; }
+.zoomed .smaller { display: inline; }
+/* A block in large, above the page. The script moves it here, and leaves an empty one of the same size in its place. */
+.zoomed { width: calc(100vw - 48px); max-width: none; height: calc(100dvh - 48px); max-height: none; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; overflow: hidden; }
+.zoomed::backdrop { background: rgb(0 0 0 / .55); }
+.zoomed > section { display: flex; flex-direction: column; height: 100%; margin: 0; }
+@media (min-width: 1700px) { .zoomed .jobs .name { width: auto; max-width: none; } } /* room for whole names, so all columns share the rest */
+html:has(.zoomed) { overflow: hidden; scrollbar-gutter: stable; }
+@media (max-width: 760px) { .zoomed { width: calc(100vw - 16px); height: calc(100dvh - 16px); } }
 nav { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
 nav a { min-width: 44px; padding: 3px 12px; border-radius: 6px; color: var(--quiet); font-size: 13px; text-align: center; text-decoration: none; }
 nav a:hover { color: var(--ink); }
