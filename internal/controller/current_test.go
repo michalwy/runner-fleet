@@ -51,7 +51,7 @@ func TestCurrentJobs(t *testing.T) {
 		if !slices.Equal(names(s.Current, true), first) || !slices.Equal(names(s.Current, false), []string{"late"}) || s.Queues[0].Held != 1 || len(s.Obstacles()) == 0 {
 			t.Errorf("at the limit: %+v, %+v", s.Queues[0], s.Current)
 		}
-		if j := s.Current[0]; j.Name != "late" || s.Now.Sub(j.Queued) != 2*time.Minute || j.URL == "" {
+		if j := s.Current[0]; j.Name != "late" || s.Now.Sub(j.Queued) != 2*time.Minute || j.URL == "" || j.Workflow != "CI" {
 			t.Errorf("the job that waits: %+v", j)
 		}
 		before := s.Current[1:]
@@ -65,7 +65,7 @@ func TestCurrentJobs(t *testing.T) {
 		}
 		for _, v := range s.VMs {
 			for _, r := range v.Runners {
-				if r.Job == "" || r.URL == "" {
+				if r.Job == "" || r.URL == "" || r.Workflow != "CI" {
 					t.Errorf("after a restart: %+v", r)
 				}
 			}

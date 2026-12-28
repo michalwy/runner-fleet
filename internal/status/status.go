@@ -199,7 +199,8 @@ func (q Queue) AllWaiting() int { return q.Waiting + q.Held }
 
 // Current is a job that waits or runs.
 type Current struct {
-	Name       string        `json:"name,omitempty"` // empty if GitHub has not said it yet
+	Name       string        `json:"name,omitempty"`     // empty if GitHub has not said it yet
+	Workflow   string        `json:"workflow,omitempty"` // its name; empty like that of the job
 	Repository string        `json:"repository"`
 	Profile    string        `json:"profile"`
 	Runner     string        `json:"runner,omitempty"`
@@ -437,8 +438,9 @@ type Runner struct {
 	Repository string    `json:"repository"`
 	Started    time.Time `json:"started"`
 	Busy       bool      `json:"busy"`
-	Job        string    `json:"job,omitempty"` // unknown for a job that began before the controller
-	URL        string    `json:"url,omitempty"` // of the workflow run
+	Job        string    `json:"job,omitempty"`      // unknown for a job that began before the controller
+	Workflow   string    `json:"workflow,omitempty"` // its name; it may be known later than the job
+	URL        string    `json:"url,omitempty"`      // of the workflow run
 }
 
 // Reason is the most important of Obstacles in a few words, or nothing.

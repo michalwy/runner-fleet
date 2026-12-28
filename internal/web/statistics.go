@@ -179,7 +179,8 @@ type statistics struct {
 
 func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 	f := s.fleet()
-	p := statistics{overview: overview{Fleet: f, SignedIn: s.signedIn(r)}, View: viewOf(r)}
+	p := statistics{overview: overview{Fleet: f, SignedIn: s.signedIn(r), HasPast: true}, View: viewOf(r)}
+	p.Workflows = p.workflows()
 	p.query = p.View.query(f.Now)
 	ctx, cancel := context.WithTimeout(r.Context(), reportTime)
 	defer cancel()
@@ -770,13 +771,14 @@ type pastRows struct {
 	overview
 	At   time.Time
 	Jobs []history.Job
-	One  bool // all of them are the same job
-	Used bool // show what they used
+	One  bool   // all of them are the same job
+	Used bool   // show what they used
+	Era  string // the time that the page is about
 }
 
 // Rows makes a list.
 func (p statistics) Rows(jobs []history.Job) pastRows {
-	return pastRows{p.overview, p.Fleet.Now, jobs, p.Job().Name != "", anyUsage(jobs)}
+	return pastRows{p.overview, p.Fleet.Now, jobs, p.Job().Name != "", anyUsage(jobs), p.View.Last}
 }
 
 // Gap says what is missing for the time that the page is about, or nothing.

@@ -100,7 +100,7 @@ func (c *Controller) status(now time.Time) status.Fleet {
 			one.Reason, one.Since, one.Ordered = v.why, v.since, !v.deleted.IsZero()
 		}
 		for _, r := range v.runners {
-			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.known().Name, URL: c.runURL(r.Repository, r.known().Run)}
+			runner := status.Runner{Name: r.Name, Repository: r.Repository, Started: r.Started, Busy: r.busy, Job: r.known().Name, Workflow: c.workflowOf(r), URL: c.runURL(r.Repository, r.known().Run)}
 			if r.busy {
 				busy[r.queue]++
 				one.IdleSince = time.Time{}

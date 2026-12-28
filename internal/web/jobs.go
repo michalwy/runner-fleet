@@ -67,7 +67,8 @@ type allJobs struct {
 }
 
 func (s *Server) jobs(w http.ResponseWriter, r *http.Request) {
-	o := overview{Fleet: s.fleet(), Period: periodOf(r), SignedIn: s.signedIn(r)}
+	o := overview{Fleet: s.fleet(), Period: periodOf(r), SignedIn: s.signedIn(r), HasPast: s.Past != nil}
+	o.Workflows = o.workflows()
 	s.show(w, http.StatusOK, "jobs.html", allJobs{overview: o, Wanted: wantedOf(r), List: o.AllJobs()})
 }
 
