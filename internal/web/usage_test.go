@@ -35,8 +35,23 @@ func TestUsageOfJobs(t *testing.T) {
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/jobs-used.html", []byte(page), 0o600)
 	}
-	if _, page := get(t, h, "/"); strings.Contains(page, "CPUs") {
-		t.Error("the list on the page about now has no room for it")
+	_, last := get(t, h, "/")
+	if !strings.Contains(last, `<td class="n used" title="8m00s of processor time. Something in the job waited for a processor for 12s">2.4</td>`) {
+		t.Error("the list on the page about now lacks what a job used")
+	}
+	for i := range f.Ended {
+		f.Ended[i].Usage = status.Usage{}
+	}
+	f.Ended[len(f.Ended)-1].Usage = job
+	if _, page := get(t, h, "/"); !strings.Contains(page, "CPUs") {
+		t.Error("the columns go away when only an older job has them")
+	}
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		for i := range f.Ended {
+			f.Ended[i].Usage = status.Usage{CPU: float64(37*i%900) + 1, Memory: int64(i%14)<<30 + 700<<20, Processes: 1 << 29}
+		}
+		_, page := get(t, h, "/")
+		_ = os.WriteFile(dir+"/now-used.html", []byte(page), 0o600)
 	}
 }
 

@@ -192,6 +192,7 @@ time { font-variant-numeric: tabular-nums; }
   .pair .jobs .name { min-width: 100px; }
 }
 @media (min-width: 1100px) and (max-width: 1600px) { .pair .jobs .used { display: none; } } /* no room beside another list; the list of all jobs has them */
+@media (min-width: 1901px) and (max-width: 2100px) { .pair.now .jobs .used { display: none; } } /* the same, where the list has only a half */
 @media (min-width: 1100px) and (max-width: 2400px) { .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
 @media (min-width: 1100px) and (max-width: 1800px) {
   .pair .jobs :is(th, td) { padding-right: 6px; }
