@@ -78,8 +78,8 @@ func TestJobLinks(t *testing.T) {
 		}
 	}
 	_, page := get(t, h, "/")
-	if !strings.Contains(page, `id="zoom-jobs" data-zoom="section-jobs" title="Larger" aria-label="Larger list of jobs" hidden>`) || !strings.Contains(page, `<section id="section-jobs">`) {
-		t.Error("nothing makes the list larger, or it is there without the script")
+	if !strings.Contains(page, `id="zoom" title="Larger" aria-label="Larger" hidden>`) || strings.Count(page, " data-large") != 3 {
+		t.Error("nothing makes the state, the jobs and the VMs larger, or it is there without the script")
 	}
 	if line := row(t, page, `<li><span title="test (1/4)">`); !strings.Contains(line, atGitHub) || !strings.Contains(line, jobPage+`test">`) {
 		t.Errorf("the job of a VM: %s", line)

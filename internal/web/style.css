@@ -187,21 +187,21 @@ time { font-variant-numeric: tabular-nums; }
 .jobs .profile > span { display: inline-block; min-width: 22px; } /* the names stand below each other, with a cloud or without */
 .jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 1100px) { /* beside another block: the list keeps all its columns in sight */
-  .pair .jobs :is(th, td) { padding-right: 10px; }
-  .pair .jobs .for { max-width: 90px; }
-  .pair .jobs :is(.repository, .profile) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
-  .pair .jobs th.n { min-width: 60px; }
-  .pair .jobs .name { min-width: 100px; }
+  main .pair .jobs :is(th, td) { padding-right: 10px; }
+  main .pair .jobs .for { max-width: 90px; }
+  main .pair .jobs :is(.repository, .profile) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  main .pair .jobs th.n { min-width: 60px; }
+  main .pair .jobs .name { min-width: 100px; }
 }
-@media (min-width: 1100px) and (max-width: 1600px) { .pair .jobs .used { display: none; } } /* no room beside another list; the list of all jobs has them */
-@media (min-width: 1901px) and (max-width: 2100px) { .pair.now .jobs .used { display: none; } } /* the same, where the list has only a half */
-@media (min-width: 1100px) and (max-width: 2400px) { .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
+@media (min-width: 1100px) and (max-width: 1600px) { main .pair .jobs .used { display: none; } } /* no room beside another list; the list of all jobs has them */
+@media (min-width: 1901px) and (max-width: 2100px) { main .pair.now .jobs .used { display: none; } } /* the same, where the list has only a half */
+@media (min-width: 1100px) and (max-width: 2400px) { main .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
 @media (min-width: 1100px) and (max-width: 1800px) {
-  .pair .jobs :is(th, td) { padding-right: 6px; }
-  .pair .jobs :is(.for, .repository) { max-width: 78px; }
-  .pair .jobs .profile { max-width: 116px; }
-  .pair .jobs th.n { min-width: 54px; }
-  .pair .jobs .name { min-width: 80px; }
+  main .pair .jobs :is(th, td) { padding-right: 6px; }
+  main .pair .jobs :is(.for, .repository) { max-width: 78px; }
+  main .pair .jobs .profile { max-width: 116px; }
+  main .pair .jobs th.n { min-width: 54px; }
+  main .pair .jobs .name { min-width: 80px; }
 }
 /* The page that switches has a card for each variant, and all have the same width. With prices the tables have three more columns: the width is
    what all of them need. */
@@ -311,19 +311,40 @@ button.other { background: none; color: var(--fill); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 8px; }
 .title h2 { margin: 0; }
 .note { margin: 0; }
-button.zoom { display: grid; place-items: center; width: 33px; min-height: 33px; margin-left: auto; padding: 0; border-color: var(--line); color: var(--quiet); }
-button.zoom[hidden] { display: none; }
-button.zoom:hover { border-color: var(--quiet); color: var(--ink); }
-.zoom svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.zoom .smaller, .zoomed .larger { display: none; }
-.zoomed .smaller { display: inline; }
-/* A block in large, above the page. The script moves it here, and leaves an empty one of the same size in its place. */
-.zoomed { width: calc(100vw - 48px); max-width: none; height: calc(100dvh - 48px); max-height: none; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; overflow: hidden; }
-.zoomed::backdrop { background: rgb(0 0 0 / .55); }
-.zoomed > section { display: flex; flex-direction: column; height: 100%; margin: 0; }
-@media (min-width: 1700px) { .zoomed .jobs .name { width: auto; max-width: none; } } /* room for whole names, so all columns share the rest */
-html:has(.zoomed) { overflow: hidden; scrollbar-gutter: stable; }
-@media (max-width: 760px) { .zoomed { width: calc(100vw - 16px); height: calc(100dvh - 16px); } }
+#zoom { display: grid; place-items: center; width: 33px; min-height: 33px; margin-left: auto; padding: 0; border-color: var(--line); color: var(--quiet); }
+#zoom[hidden] { display: none; }
+#zoom:hover { border-color: var(--quiet); color: var(--ink); }
+#zoom svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#zoom .smaller, #large .larger { display: none; }
+#large #zoom .smaller { display: inline; }
+/* The state, the jobs and the VMs in large, above the page. The script moves them here, and leaves empty ones of the same size in their place. */
+#large { flex-direction: column; gap: 12px; width: calc(100vw - 48px); max-width: none; height: calc(100dvh - 48px); max-height: none; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: inherit; }
+#large[open] { display: flex; }
+#large::backdrop { background: rgb(0 0 0 / .6); }
+#large > * { flex: none; }
+#large > :not(#lost) { width: 100%; max-width: none; margin: 0; }
+#large > header { padding: 0; }
+#large h1 { font-size: 18px; }
+#large :is(.pages, .leave) { display: none; }
+#large #zoom { align-self: center; margin-left: -8px; }
+#large > .figures { padding: 10px 16px; }
+#large > .figures p:not(.forecast) { font-size: 26px; }
+#large > .pair > section { height: 80dvh; max-height: none; }
+#large > .pair > #section-vms { height: auto; }
+#large > .pair { grid-template-columns: minmax(0, 1fr); }
+#large .scroll { position: relative; } /* what it hides does not make the view longer */
+html:has(#large) { overflow: hidden; scrollbar-gutter: stable; }
+@media (max-width: 1399px) { /* here the lists come first, and the view scrolls */
+  #large { width: calc(100vw - 16px); height: calc(100dvh - 16px); padding: 8px; }
+  #large > .figures { order: 1; }
+}
+@media (min-width: 1400px) { /* all in sight: the jobs get what the VMs do not need */
+  #large > .pair { flex: 1; min-height: 360px; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 356px; }
+  #large > .pair > section, #large > .pair > #section-vms { height: auto; min-height: 0; }
+}
+@media (min-width: 1400px) and (max-width: 1560px) { #large .jobs .used { display: none; } }
+@media (min-width: 2100px) { #large > .pair { grid-template-columns: minmax(0, 1fr) 684px; } }
+@media (min-width: 2300px) { #large .jobs .name { width: auto; max-width: none; } } /* room for whole names, so all columns share the rest */
 nav { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
 nav a { min-width: 44px; padding: 3px 12px; border-radius: 6px; color: var(--quiet); font-size: 13px; text-align: center; text-decoration: none; }
 nav a:hover { color: var(--ink); }
