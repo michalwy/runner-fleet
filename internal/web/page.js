@@ -25,7 +25,7 @@
     const zoom = document.getElementById("zoom");
     if (zoom) {
       zoom.hidden = false;
-      if (enlarged) {
+      if (enlarged && !document.getElementById("large")) {
         enlarge(zoom);
       }
     }
