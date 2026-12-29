@@ -67,13 +67,14 @@ html { scroll-padding-top: 56px; }
 .works { background: currentColor; }
 .stopped { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 50%; background: linear-gradient(45deg, transparent calc(50% - .8px), currentColor calc(50% - .7px) calc(50% + .7px), transparent calc(50% + .8px)); vertical-align: -1px; }
 .stopped.other { rotate: 45deg; } /* a line across it: it ended in some other way */
-/* All of them move only what the graphics card has already, and in steps: a page that is open all day must not keep the computer busy. */
+/* All of them move only what the graphics card has already, and in steps of 100 ms, all at the same moment: a
+   page that is open all day must not keep the computer busy. */
 @media (prefers-reduced-motion: no-preference) {
-  .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s steps(24) infinite; }
-  .waits { animation: breathe 1.5s steps(16) infinite alternate; }
-  .jobs:has(.line-runs)::before { animation: glow 2s steps(24) infinite alternate; }
-  .working .mood { animation: breathe 1.5s steps(16) infinite alternate; }
-  .state.starting .mood { border-color: var(--fill) var(--track) var(--track); animation: turn 1.2s steps(24) infinite; }
+  .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s steps(12) infinite; }
+  .waits { animation: breathe 1.5s steps(15) infinite alternate; }
+  .jobs:has(.line-runs)::before { animation: glow 2s steps(20) infinite alternate; }
+  .working .mood { animation: breathe 1.5s steps(15) infinite alternate; }
+  .state.starting .mood { border-color: var(--fill) var(--track) var(--track); animation: turn 1.2s steps(12) infinite; }
   #lost:not([hidden]) ~ * :is(.waits, .works, .mood), #lost:not([hidden]) ~ * .jobs::before { animation-play-state: paused; } /* nobody knows whether they still do */
 }
 @keyframes turn { to { rotate: 1turn; } }
