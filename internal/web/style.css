@@ -14,6 +14,8 @@
   --good: light-dark(#006c10, #53c556);
   --bad: light-dark(#b3261e, #ff8a80);
   --leaves: light-dark(#8a5300, #f0b24a);
+  --tint: transparent; /* of a line, and what is below that */
+  --base: transparent;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -65,16 +67,18 @@ html { scroll-padding-top: 56px; }
 .works { background: currentColor; }
 .stopped { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 50%; background: linear-gradient(45deg, transparent calc(50% - .8px), currentColor calc(50% - .7px) calc(50% + .7px), transparent calc(50% + .8px)); vertical-align: -1px; }
 .stopped.other { rotate: 45deg; } /* a line across it: it ended in some other way */
+/* All of them move only what the graphics card has already, and in steps of 100 ms, all at the same moment: a
+   page that is open all day must not keep the computer busy. */
 @media (prefers-reduced-motion: no-preference) {
-  .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s linear infinite; }
-  .waits { animation: breathe 1.5s ease-in-out infinite alternate; }
-  .line-runs { animation: glow 2s steps(20) infinite alternate; } /* few steps, because each one draws all these lines again */
-  .working .mood { animation: breathe 1.5s ease-in-out infinite alternate; }
-  .state.starting .mood { border-color: var(--fill) var(--track) var(--track); animation: turn 1.2s linear infinite; }
-  #lost:not([hidden]) ~ * :is(.waits, .works, .mood, .line-runs) { animation-play-state: paused; } /* nobody knows whether they still do */
+  .works { border-width: 2px; border-color: var(--fill) var(--track) var(--track); background: none; animation: turn 1.2s steps(12) infinite; }
+  .waits { animation: breathe 1.5s steps(15) infinite alternate; }
+  .jobs:has(.line-runs)::before { animation: glow 2s steps(20) infinite alternate; }
+  .working .mood { animation: breathe 1.5s steps(15) infinite alternate; }
+  .state.starting .mood { border-color: var(--fill) var(--track) var(--track); animation: turn 1.2s steps(12) infinite; }
+  #lost:not([hidden]) ~ * :is(.waits, .works, .mood), #lost:not([hidden]) ~ * .jobs::before { animation-play-state: paused; } /* nobody knows whether they still do */
 }
 @keyframes turn { to { rotate: 1turn; } }
-@keyframes glow { from { --tint: light-dark(#257de008, #338ced10); } to { --tint: light-dark(#257de024, #338ced38); } }
+@keyframes glow { from { opacity: .05; } to { opacity: .21; } }
 @keyframes breathe { to { opacity: .35; } }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px 24px; }
 .figures h2 { margin: 0; font-size: 13px; font-weight: normal; color: var(--quiet); }
@@ -106,9 +110,9 @@ meter::-moz-meter-bar { border-radius: 3px; background: var(--fill); }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 16px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 @media (hover: hover) { /* the script sets "under" when it has replaced the row below the pointer */
-  tbody tr:is(:hover, .under) > td { background: linear-gradient(var(--under), var(--under)) var(--tint); }
-  tbody tr:is(:hover, .under) > td:first-child { box-shadow: -8px 0 var(--under), -8px 0 var(--tint); }
-  tbody tr:is(:hover, .under) > td:last-child { box-shadow: 8px 0 var(--under), 8px 0 var(--tint); }
+  tbody tr:is(:hover, .under) > td { background: linear-gradient(var(--under), var(--under)), linear-gradient(var(--tint), var(--tint)) var(--base); }
+  tbody tr:is(:hover, .under) > td:first-child { box-shadow: -8px 0 var(--under), -8px 0 var(--tint), -8px 0 var(--base); }
+  tbody tr:is(:hover, .under) > td:last-child { box-shadow: 8px 0 var(--under), 8px 0 var(--tint), 8px 0 var(--base); }
 }
 th { border-top: 0; color: var(--quiet); font-size: 13px; font-weight: normal; }
 .n { text-align: right; }
@@ -187,13 +191,19 @@ time { font-variant-numeric: tabular-nums; }
 .jobs th, .jobs td { padding: 4px 12px 4px 0; white-space: nowrap; }
 .jobs th:first-child { min-width: 100px; } /* so nothing moves when the times get longer */
 .jobs th.n { min-width: 72px; }
-@property --tint { syntax: "<color>"; inherits: true; initial-value: transparent; } /* so that it can change slowly */
-.line-runs { --tint: light-dark(#257de012, #338ced1f); }
-.line-waits { --tint: light-dark(#e695001c, #f0b24a1a); }
-.line-failed { --tint: light-dark(#d9302514, #ff6b601f); }
-tr[class^="line-"] > td { background: var(--tint); }
-tr[class^="line-"] > td:first-child { box-shadow: -8px 0 var(--tint); }
-tr[class^="line-"] > td:last-child { box-shadow: 8px 0 var(--tint); }
+/* The glow of the jobs that run is one block below the whole table, and only their lines let it through. So the browser moves one layer and draws
+   nothing again. A colour of each line that changes made it work out the style of all of them for each picture. */
+.jobs { position: relative; isolation: isolate; }
+.jobs :is(th, td) { background: linear-gradient(var(--tint), var(--tint)) var(--base); }
+.jobs tr { --base: var(--card); }
+.jobs .line-runs { --base: transparent; }
+.jobs .line-waits { --tint: light-dark(#e695001c, #f0b24a1a); }
+.jobs .line-failed { --tint: light-dark(#d9302514, #ff6b601f); }
+.jobs tbody tr > :first-child { box-shadow: -8px 0 var(--tint), -8px 0 var(--base); }
+.jobs tbody tr > :last-child { box-shadow: 8px 0 var(--tint), 8px 0 var(--base); }
+.jobs th:first-child { box-shadow: -8px 0 var(--card), 0 1px var(--line); }
+.jobs th:last-child { box-shadow: 8px 0 var(--card), 0 1px var(--line); }
+.jobs:has(.line-runs)::before { content: ""; position: absolute; z-index: -1; inset: 0 -8px; background: light-dark(#257de0a8, #338ced); opacity: .12; }
 .jobs td :is(a:not(.run), .runs) { color: light-dark(#1b64be, #57a4f3); } /* easy to read on these colours too */
 .jobs .dim { color: var(--quiet); } /* a cancelled job says little, so the others stand out */
 .jobs .dim a:not(.run, :hover, :focus-visible) { color: color-mix(in oklab, var(--fill) 45%, var(--quiet)); }
