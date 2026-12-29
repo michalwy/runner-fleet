@@ -57,7 +57,7 @@
 {{end}}">{{or $.Reason (index . 0)}}</summary>
     <ul id="reasons">{{range .}}<li>{{.}}</li>{{end}}</ul></details>
   {{else}}<p class="quiet why">No job waits.</p>{{end}}
-  {{if or .Ended .Current .Outer}}
+  {{if or .Ended .Current .Outer .Jobless}}
   {{with .LastJobs}}<div class="scroll" id="jobs" tabindex="0" role="region" aria-label="Jobs">{{template "jobs" .}}{{if .EndedAsked}}{{template "asked"}}{{end}}</div>
   <p class="quiet">{{with .More}}Not in the list: {{.}}. {{end}}<a href="jobs{{.Period.Query}}">All jobs</a></p>{{end}}
   {{else if .EndedAsked}}{{template "asked"}}{{else}}<p class="quiet">None yet.</p>{{end}}
@@ -269,7 +269,7 @@
     <td class="name" title="{{.Name}}">{{template "joblink" $.Link .}}</td>
     <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
     <td class="repository" title="{{.Repository}}">{{$.Short .Repository}}</td><td class="profile" title="{{or .Place .Profile}}"><span>{{template "where" .}}</span>{{if .Place}}<small>{{.Place}}</small>{{else}}{{.Profile}}{{end}}</td>
-    <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
+    <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting") (eq .Result "no jobs yet")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}
   </tbody>
 </table></div>
@@ -283,7 +283,7 @@
   {{- else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{template "jobname" .}}</a>{{else}}{{template "jobname" .}}{{end}}{{end}}
 {{define "jobname"}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}
 {{define "unnamed"}}<span class="quiet" title="GitHub has not said yet which job it is.">name follows</span>{{end}}
-{{define "result"}}<span{{if .Lost}} title="The VM was taken away{{if .Repeated}}. The job is repeated{{else if .GivenUp}}. Given up: it was lost too often{{end}}"{{end}}>{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}<i class="stopped"></i> cancelled{{else}}<i class="stopped other"></i> {{.Result}}{{end}}
+{{define "result"}}<span{{if .Lost}} title="The VM was taken away{{if .Repeated}}. The job is repeated{{else if .GivenUp}}. Given up: it was lost too often{{end}}"{{end}}>{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "no jobs yet"}}<span class="quiet" title="This workflow run waits at GitHub, which has not made its jobs yet. Until then no runner can take one, in the fleet or elsewhere."><i class="waits"></i> no jobs yet</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}<i class="stopped"></i> cancelled{{else}}<i class="stopped other"></i> {{.Result}}{{end}}
       {{- if .Lost}}<small>, VM lost{{if .Repeated}}, repeated{{else if .GivenUp}}, given up{{end}}</small>{{end}}</span>{{end}}
 {{define "log"}}
 <table class="log">

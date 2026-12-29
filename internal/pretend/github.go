@@ -98,10 +98,12 @@ type WorkflowRun struct {
 	Event, Branch string // what it is for; empty: GitHub does not say it
 	PR            int    // open, and with the commit of the run
 	StalePR       int    // open too, and another one of the same branch
+	Jobless       string // the status while GitHub has not made the jobs of the current attempt; Make ends it
 
 	id        int64
 	repo      string
 	created   time.Time
+	began     time.Time // the current attempt
 	cancelled bool
 	before    [][]Job // the earlier attempts
 }
@@ -151,9 +153,21 @@ func (g *GitHub) Start(repo string, r *WorkflowRun) {
 	g.Lock()
 	defer g.Unlock()
 	g.runs = append(g.runs, r)
-	r.id, r.repo, r.created = int64(len(g.runs)), repo, time.Now()
+	r.id, r.repo, r.created, r.began = int64(len(g.runs)), repo, time.Now(), time.Now()
+	g.add(r)
+}
+
+// Make gives a run its jobs that had none.
+func (g *GitHub) Make(r *WorkflowRun, jobs ...*Job) {
+	g.Lock()
+	defer g.Unlock()
+	r.Jobless, r.Jobs = "", jobs
+	g.add(r)
+}
+
+func (g *GitHub) add(r *WorkflowRun) {
 	for _, j := range r.Jobs {
-		j.Repo, j.run = repo, r
+		j.Repo, j.run = r.repo, r
 		g.enqueue(j)
 		g.jobs = append(g.jobs, j)
 	}
@@ -177,11 +191,13 @@ func (g *GitHub) Cancel(j *Job) {
 }
 
 func (r *WorkflowRun) done() bool {
-	return !slices.ContainsFunc(r.Jobs, func(j *Job) bool { return j.Status != "completed" })
+	return r.Jobless == "" && !slices.ContainsFunc(r.Jobs, func(j *Job) bool { return j.Status != "completed" })
 }
 
 func (r *WorkflowRun) status() string {
 	switch {
+	case r.Jobless != "":
+		return r.Jobless
 	case r.done():
 		return "completed"
 	case !slices.ContainsFunc(r.Jobs, func(j *Job) bool { return j.shown() != "queued" }):
@@ -205,6 +221,9 @@ func (r *WorkflowRun) updated() time.Time {
 
 // now returns a copy of the jobs of the current attempt.
 func (r *WorkflowRun) now() (all []Job) {
+	if r.Jobless != "" {
+		return nil
+	}
 	for _, j := range r.Jobs {
 		all = append(all, *j)
 	}
@@ -236,7 +255,7 @@ func (g *GitHub) repeat(r *WorkflowRun, again func(j *Job) bool) (int, any) {
 	if !slices.ContainsFunc(r.Jobs, again) {
 		return 403, map[string]any{"message": "This workflow run cannot be retried"}
 	}
-	r.before, r.cancelled = append(r.before, r.now()), false
+	r.before, r.cancelled, r.began = append(r.before, r.now()), false, time.Now()
 	for _, j := range r.Jobs {
 		if again(j) {
 			g.enqueue(j)
@@ -536,7 +555,7 @@ func (g *GitHub) Handler() http.Handler {
 			}
 		}
 		return map[string]any{"event": w.Event, "head_branch": w.Branch, "head_sha": "this", "pull_requests": open,
-			"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "created_at": w.created, "updated_at": w.updated(), "repository": map[string]any{"private": !g.public[w.repo]}}
+			"id": w.id, "status": w.status(), "conclusion": w.conclusion(), "run_attempt": len(w.before) + 1, "name": "CI", "created_at": w.created, "run_started_at": w.began, "updated_at": w.updated(), "repository": map[string]any{"private": !g.public[w.repo]}}
 	}
 	answer("GET "+repo+"/actions/runs", func(r *http.Request) (int, any) {
 		since, _ := time.Parse(time.RFC3339, strings.TrimPrefix(r.FormValue("created"), ">="))

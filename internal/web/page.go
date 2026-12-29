@@ -455,6 +455,21 @@ func (o overview) Outer() *status.Elsewhere {
 	return o.Elsewhere
 }
 
+// Jobless are the workflow runs that have no job yet. It is not known where their jobs will run, so among those of the fleet are all of its
+// repositories. A run is not here any more once one of its jobs is known, which the fleet may hear first.
+func (o overview) Jobless() []status.Run {
+	if o.Elsewhere == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, j := range slices.Concat(o.Current, o.Elsewhere.Current) {
+		known[runOf(j.URL)] = true
+	}
+	return slices.DeleteFunc(slices.Clone(o.Elsewhere.Jobless), func(r status.Run) bool {
+		return known[r.URL] || !o.Period.Everywhere && slices.Contains(o.Elsewhere.Watched, r.Repository)
+	})
+}
+
 // AllEnded is how many jobs that ended can be in a list.
 func (o overview) AllEnded() int {
 	if e := o.Outer(); e != nil {
@@ -521,11 +536,12 @@ const (
 	jobWaits  = "waiting"
 	jobStarts = "starting" // probably, see status.Current
 	jobRuns   = "running"
+	noJobs    = "no jobs yet" // no job, but a workflow run that has none
 )
 
 // lineOf is the class that colours the line of a job. Those that succeeded are the most, so they have none and the others stand out.
 func lineOf(result string) string {
-	return map[string]string{jobWaits: "line-waits", jobStarts: "line-runs", jobRuns: "line-runs", "failed": "line-failed", "canceled": "dim"}[result]
+	return map[string]string{jobWaits: "line-waits", noJobs: "line-waits", jobStarts: "line-runs", jobRuns: "line-runs", "failed": "line-failed", "canceled": "dim"}[result]
 }
 
 // jobRows are lines of the list of jobs.
@@ -557,6 +573,10 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 		})
 		slices.SortStableFunc(ended, func(a, b status.Job) int { return b.Ended.Compare(a.Ended) })
 	}
+	late := o.Jobless()
+	for _, r := range late[:min(len(late), mostWaiting)] {
+		rows.Rows = append(rows.Rows, status.Job{Name: r.Workflow, Workflow: r.Workflow, Repository: r.Repository, URL: r.URL, Trigger: r.Trigger, Result: noJobs, Ended: r.Since})
+	}
 	for _, j := range current {
 		one := status.Job{
 			Name: j.Name, Workflow: j.Workflow, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine, Trigger: j.Trigger,
@@ -586,7 +606,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 		n    int
 		text string
 	}{
-		{n[jobWaits] - mostWaiting, "%d that wait"}, {unknown, "%d that wait and whose names GitHub has not said yet"},
+		{len(late) - mostWaiting, "%d workflow runs without jobs"}, {n[jobWaits] - mostWaiting, "%d that wait"}, {unknown, "%d that wait and whose names GitHub has not said yet"},
 		{n[jobRuns] - mostRunning, "%d that run"},
 	} {
 		if m.n > 0 {

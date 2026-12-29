@@ -221,6 +221,25 @@ runner_fleet_github_fleet_calls_left{owner="example"} 4900
 	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
 		_ = os.WriteFile(dir+"/watched.html", []byte(watched), 0o600)
 	}
+	run := func(id int, repository, workflow string) status.Run {
+		return status.Run{Workflow: workflow, Repository: repository, URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d", repository, id), Trigger: status.Trigger{Event: "workflow_dispatch", Branch: "main"}, Since: now.Add(-11 * time.Minute)}
+	}
+	f.Elsewhere.Jobless = []status.Run{run(2000, "example/app", "Nightly images"), run(2001, "example/docs", "Spelling"), run(1100, "example/app", "Known already")}
+	_, late := get(t, h, "/")
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		_ = os.WriteFile(dir+"/jobless.html", []byte(late), 0o600)
+	}
+	if strings.Count(late, "</i> no jobs yet</span>") != 2 || !strings.Contains(late, `<a href="https://github.com/example/app/actions/runs/2000" target="_blank" rel="noopener">Nightly images</a>`) || !strings.Contains(untimed(late), `<td class="n">11m</td>`) || strings.Contains(late, "Known already") {
+		t.Error("the page should have the two workflow runs of which no job is known")
+	}
+	if figures(late) != figures(without) {
+		t.Error("workflow runs without jobs are in the figures of the fleet")
+	}
+	for path, n := range map[string]int{"/?jobs=fleet": 1, "/jobs": 2, "/jobs?state=waiting": 2, "/jobs?state=running": 0} {
+		if _, page := get(t, h, path); strings.Count(page, "</i> no jobs yet</span>") != n {
+			t.Errorf("%s has not %d workflow runs without jobs", path, n)
+		}
+	}
 	f.Elsewhere.Problem, f.Elsewhere.Unread = "GitHub refused to answer", 3
 	if _, page := get(t, h, "/"); !strings.Contains(page, "of 3 workflow runs that are still to be read, news from outside the fleet, because GitHub refused to answer.") {
 		t.Error("the page does not say what is missing")

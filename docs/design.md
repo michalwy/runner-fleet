@@ -796,6 +796,8 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   - **Repositories that cannot use the fleet** can be looked at too. They are never given to the core, so nothing can start for them. A second GitHub App should ask, because the first one
     may administer each repository that it sees; and then its calls are its own. Its key is read only when it is needed, so the fleet works without it. The token for looking can only
     read, whichever App it is.
+  - **Workflow runs without jobs:** GitHub made the job of a run 11 minutes late once, and the page showed nothing. The reader sees such runs anyway, so the page names those that are `queued` without a job
+    for 2 minutes. They are for people only: no decision and no number knows them.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
   - **Places and prices are in the configuration.** The code knows only GitHub's own runners, and that the standard ones are free in a public repository. The list of runs says if it is one. That is
     kept with each job, because a repository can change. A machine of one's own is known by the name of its runner, and its icon is a file of the installation: a page shows it as a picture, in which no

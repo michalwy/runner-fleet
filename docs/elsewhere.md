@@ -93,6 +93,7 @@ much as the first one grows with `answer="changed"`. If it falls by those with `
 - **[Now](watching.md):** the list of jobs has all jobs at first, and the choice "Fleet" for those of the fleet only. Those elsewhere have the sign of GitHub or the first letter of their place where the
   others have the icon of the cloud. The table of repositories has a part for them, and one line for all repositories together that cannot use the fleet. With `prices`, the
   [table of the costs](watching.md#what-it-costs) has a line for each place. Everything else on this page is about the fleet only.
+- **Workflow runs without jobs:** if GitHub has not made the jobs of a run after 2 minutes, the run itself is [in that list](watching.md). It takes no other calls. The MCP server has it in `runs_without_jobs`.
 - **[Statistics](statistics.md):** all jobs count at first. Choose with "Where", and compare the places in the table "By Where". On the page of one job you see how long it takes in each place
   and what it costs there. VMs, lost and unused ones, are always those of the fleet.
 - The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has those that wait and run now, in `elsewhere`.
