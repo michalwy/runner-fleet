@@ -44,6 +44,8 @@ type Run struct {
 
 	Created time.Time `json:"created_at"`
 	Updated time.Time `json:"updated_at"`
+	Began   time.Time `json:"run_started_at"` // the current attempt
+	Name    string    `json:"name"`           // of the workflow
 
 	Repository struct {
 		Private *bool `json:"private"` // nil: GitHub did not say it

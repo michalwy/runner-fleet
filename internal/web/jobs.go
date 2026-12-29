@@ -43,9 +43,10 @@ func (w wanted) fits(j status.Job) bool {
 		(w.Where == "" || w.Where == spot(j)) && (w.For == "" || w.For == purposeOf(j.Trigger, j.URL).Text || w.For == anyPR && j.Trigger.ForPR()) && strings.Contains(strings.ToLower(j.Name), strings.ToLower(w.Name))
 }
 
-// state is what a job is called in the filter. One that probably starts still waits, as far as anybody knows.
+// state is what a job is called in the filter. One that probably starts still waits, as far as anybody knows, and
+// so does a workflow run without jobs.
 func state(j status.Job) string {
-	if j.Result == jobStarts {
+	if j.Result == jobStarts || j.Result == noJobs {
 		return jobWaits
 	}
 	return j.Result

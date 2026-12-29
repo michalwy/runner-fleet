@@ -95,7 +95,9 @@ type Refused struct {
 // Elsewhere is what the repositories do outside the fleet.
 type Elsewhere struct {
 	Current []Current `json:"current_jobs"` // in the order of those of the fleet
-	Ended   []Job     `json:"-"`            // in the last 24 hours, the newest first
+	// Jobless are the workflow runs that wait at GitHub and have no job yet, the newest first. Nobody can say where their jobs will run.
+	Jobless []Run `json:"runs_without_jobs,omitempty"`
+	Ended   []Job `json:"-"` // in the last 24 hours, the newest first
 	// Unread is how many workflow runs of this time are still to be looked at, and Problem says why nothing is read at all.
 	Unread  int    `json:"unread_runs,omitempty"`
 	Problem string `json:"problem,omitempty"`
@@ -110,6 +112,15 @@ type Elsewhere struct {
 	Public map[string]bool `json:"-"`
 	// Watched are the repositories that cannot use the fleet. Only looks at them has a meaning: nil if the configuration wants none.
 	Watched []string `json:"-"`
+}
+
+// Run is a workflow run without jobs.
+type Run struct {
+	Workflow   string    `json:"workflow"`
+	Repository string    `json:"repository"`
+	URL        string    `json:"url"`
+	Trigger    Trigger   `json:"trigger,omitzero"`
+	Since      time.Time `json:"since"`
 }
 
 // Left is how many calls GitHub allows an installation of the fleet's own App until a time.

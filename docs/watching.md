@@ -84,6 +84,10 @@ name is missing. A job is never in the list twice: if a runner has one and GitHu
 the name comes, usually after a few seconds. At first GitHub says only how many jobs wait, so a new one can be in the list as "name follows" for some seconds. It counts from the moment when the controller heard of it. A VM may start already, because for that the number is enough. The question costs one call for each workflow run that
 goes on, and all repositories together take at most 1800 of the 5000 calls that GitHub allows in an hour.
 
+Now and then GitHub takes minutes to make the jobs of a workflow run, and until then no runner can take one. With [`elsewhere`](elsewhere.md) such **a run without jobs** is at the top of the list after 2 to 3 minutes,
+as "no jobs yet" with the name of its workflow, a link and the time that it waits. The fleet cannot help there. It is not a job, so it is in no number. Among those of the fleet are all of its repositories,
+because nobody can say yet where the jobs will run. A run that waits for another one because of `concurrency`, or for a permission, is not meant.
+
 If the fleet is full or at a limit, GitHub keeps the other jobs back and does not count them. The page finds them within a minute and counts them
 as waiting.
 

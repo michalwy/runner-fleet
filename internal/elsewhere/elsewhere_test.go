@@ -428,3 +428,55 @@ func TestPublic(t *testing.T) {
 		}
 	})
 }
+
+// GitHub makes the jobs of a workflow run late now and then. Until then there is nothing that a runner could take.
+func TestJobless(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		late := &pretend.WorkflowRun{Jobless: "queued", Event: "workflow_dispatch", Branch: "main"}
+		b.GitHub.Start("example/app", late)
+		b.GitHub.Start("example/app", &pretend.WorkflowRun{Jobless: "pending"}) // it waits for another run, as its workflow wants it
+		began := time.Now()
+		defer b.start(t)()
+		time.Sleep(90 * time.Second)
+		if s := b.Status(); len(s.Jobless) != 0 {
+			t.Errorf("too early: %+v", s.Jobless)
+		}
+		time.Sleep(time.Minute)
+		want := status.Run{Workflow: "CI", Repository: "example/app", URL: "https://github.com/example/app/actions/runs/1", Trigger: status.Trigger{Event: "workflow_dispatch", Branch: "main"}, Since: began}
+		if s := b.Status(); len(s.Jobless) != 1 || !s.Jobless[0].Since.Equal(began) {
+			t.Fatalf("late: %+v", s.Jobless)
+		} else if s.Jobless[0].Since = began; s.Jobless[0] != want {
+			t.Errorf("late: %+v, want %+v", s.Jobless[0], want)
+		}
+		if n := b.asks(10 * time.Minute); n != 0 {
+			t.Errorf("%d calls count while nothing changes", n)
+		}
+		job := &pretend.Job{Name: "build", Label: "example-small"}
+		b.GitHub.Make(late, job)
+		time.Sleep(time.Minute)
+		if s := b.Status(); len(s.Jobless) != 0 || len(s.Current) != 1 {
+			t.Errorf("with its job: %+v", s)
+		}
+		b.GitHub.Take(job, "vm1", "Default")
+		b.GitHub.End(job, "failed")
+		time.Sleep(time.Hour)
+
+		// The jobs of the attempt before are not those of this one.
+		r, err := github.Open(t.Context(), github.Address{Web: b.URL, API: b.URL + "/api/v3"}, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", b.Client, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.RepeatFailed(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		again := time.Now()
+		b.GitHub.Lock()
+		late.Jobless = "queued"
+		b.GitHub.Unlock()
+		time.Sleep(200 * time.Second)
+		if s := b.Status(); len(s.Jobless) != 1 || !s.Jobless[0].Since.Equal(again) {
+			t.Errorf("the second attempt: %+v", s.Jobless)
+		}
+	})
+}

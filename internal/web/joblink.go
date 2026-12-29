@@ -83,6 +83,9 @@ func pageOf(last string, id history.JobID) string {
 
 // Link is that of a job in a list.
 func (o overview) Link(j status.Job) jobLink {
+	if j.Result == noJobs { // it is the name of a workflow, which has no page
+		return jobLink{Name: j.Name, URL: j.URL}
+	}
 	return o.jobLink(j.Repository, j.Workflow, j.Name, j.URL)
 }
 
@@ -110,7 +113,7 @@ func (p statistics) Going() (all []status.Job) {
 	o := p.overview
 	o.Period.Everywhere = true
 	for _, j := range o.jobs(0, math.MaxInt, math.MaxInt).Rows {
-		if j.Repository == id.Repository && history.JobOf(j.Name) == id.Name && o.Workflows.of(j.Repository, j.Workflow, j.Name, j.URL) == id.Workflow {
+		if j.Result != noJobs && j.Repository == id.Repository && history.JobOf(j.Name) == id.Name && o.Workflows.of(j.Repository, j.Workflow, j.Name, j.URL) == id.Workflow {
 			for _, v := range o.VMs {
 				if j.Machine == "" && slices.ContainsFunc(v.Runners, func(r status.Runner) bool { return r.Name == j.Runner }) {
 					j.Machine = v.Type

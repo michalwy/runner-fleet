@@ -34,6 +34,8 @@ const (
 	longest = 6 * time.Hour
 	// margin is for news that GitHub shows late.
 	margin = 2 * time.Minute
+	// patience is how long GitHub may take to make the jobs of a run. Usually it is a second.
+	patience = 2 * time.Minute
 	// early is how many of the runs from before the start are read in one round. Those that go on must not wait for them.
 	early   = 100
 	refused = 10 * time.Minute // how long nobody asks after GitHub refused
@@ -108,6 +110,20 @@ type run struct {
 	looked  time.Time
 	trigger status.Trigger // with a number that GitHub said earlier and does not say any more
 	current []status.Current
+	jobless bool // the current attempt had no job when it was looked at
+}
+
+// late tells whether GitHub should have made its jobs long ago. One that waits for another run or for a permission has another status.
+func (r *run) late(now time.Time) bool {
+	return r.jobless && r.Status == "queued" && now.Sub(r.since()) >= patience
+}
+
+// since is when the current attempt began.
+func (r *run) since() time.Time {
+	if r.Began.IsZero() {
+		return r.Created
+	}
+	return r.Began
 }
 
 // unread tells whether its last attempt ended and its jobs are not all known.
@@ -158,6 +174,7 @@ func (w *Watcher) Status() *status.Elsewhere {
 		s.Places = append(s.Places, config.GitHubPlace)
 	}
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
+	s.Jobless = slices.Clone(s.Jobless)
 	s.Calls, s.Watched, s.Public = slices.Clone(s.Calls), slices.Clone(s.Watched), maps.Clone(s.Public)
 	s.Left = slices.DeleteFunc(slices.Clone(s.Left), func(l status.Left) bool { return !time.Now().Before(l.Until) })
 	for i, c := range s.Calls {
@@ -441,6 +458,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 		return err
 	}
 	run.looked, run.current = now, nil
+	run.jobless = !slices.ContainsFunc(jobs, func(j github.AnyJob) bool { return j.Attempt == run.Attempt })
 	open := false
 	// A job that was not repeated is there for each attempt, and only the first one is it.
 	slices.SortFunc(jobs, func(a, b github.AnyJob) int {
@@ -514,8 +532,11 @@ func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
 		if !r.read.IsZero() {
 			s.Read[r.Name] = r.read
 		}
-		for _, run := range r.runs {
+		for id, run := range r.runs {
 			s.Current = append(s.Current, run.current...)
+			if run.late(now) {
+				s.Jobless = append(s.Jobless, status.Run{Workflow: run.Name, Repository: r.Name, URL: w.url(r, id), Trigger: run.trigger, Since: run.since()})
+			}
 			if run.unread() {
 				s.Unread++
 			}
@@ -529,6 +550,7 @@ func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
 		}
 	}
 	slices.SortFunc(s.Ended, func(a, b status.Job) int { return cmp.Or(b.Ended.Compare(a.Ended), cmp.Compare(a.ID, b.ID)) })
+	slices.SortFunc(s.Jobless, func(a, b status.Run) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.URL, b.URL)) })
 	slices.SortFunc(s.Current, func(a, b status.Current) int {
 		if a.Started.IsZero() != b.Started.IsZero() {
 			return map[bool]int{true: -1, false: 1}[a.Started.IsZero()]
