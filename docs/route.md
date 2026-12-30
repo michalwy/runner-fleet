@@ -44,6 +44,9 @@ history: # keeps the minutes of the month
 what other repositories of your account use. The minutes are those of the clock: what a provider counts twice, such as Windows or a larger machine, counts once here. The hard limit is the budget at the
 provider: set it so that nothing is paid that you do not want.
 
+**In the first month the count is too low,** because the controller knows only the jobs since `elsewhere` and `history` are on. If free minutes were used before that, set `max_minutes_per_month: 1` until the month
+ends. Then no job goes there, because each needs room for 10 minutes.
+
 **If the use is not known, a place with a limit gets no job,** and the next one does: right after a start, when GitHub did not let the controller read the jobs for 30 minutes, or when the history did
 not answer for most of a day.
 
