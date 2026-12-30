@@ -72,7 +72,7 @@ leads to its block, and the name to the top. The choice of how often the page is
 
 ## Jobs that wait or run
 
-The jobs and the VMs come first on the page, right below the numbers, so both are in sight without scrolling. Only with [`route`](route.md#what-it-does) there is a block between them: where new jobs go now, which places get none, and why.
+The jobs and the VMs come first on the page, right below the numbers, so both are in sight without scrolling. Only with [`route`](route.md#what-it-does) there is a block between them: where new jobs go now, which places get none, and why, and how many of the free minutes are left.
 The button at the corner of the jobs shows **the state, the numbers, the jobs and the VMs as large as the window**, above the page: the same blocks, which stay new, with most of the room for the jobs. It is the view for a screen
 that somebody looks at all day. The button there, `Esc` or a click beside it goes back. In a window below 1,400 pixels the VMs and the numbers are below the jobs.
 

@@ -50,7 +50,8 @@
 </section>
 
 {{with .Route}}
-<section class="route" id="section-route" data-large>
+<div class="routes" data-large>
+<section class="route" id="section-route">
   <h2 title="Each job goes along the arrows to the first frame in which a place has room. The places of a frame share the jobs. Only jobs of workflows that ask are meant: those of {{range $i, $r := .Repositories}}{{if $i}}, {{end}}{{$r}}{{end}}">Where new jobs go</h2>
   <div class="flows">
   {{range $.Routes}}<div class="flow" style="--steps:{{len .Steps}}"><h3 title="{{if gt (len .Steps) 1}}These jobs have the same places in the same order{{else}}These jobs have one place{{end}}">{{.Kinds}}</h3>
@@ -63,6 +64,17 @@
     {{- end}}</ol></div>
   {{end}}</div>
 </section>
+{{with $.Budget}}
+<section class="budget" id="section-budget">
+  <h2 title="Left of max_minutes_per_month. This limit should be below what the place really gives, so there may be more">Free minutes in {{.Month}} <small>left of our limits, new ones on {{.Next}}</small></h2>
+  <ul>{{range .Places}}
+    <li{{if .Out}} class="out"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{if .Weighted}}These are minutes as the place counts them. {{end}}Jobs that have not ended count 10 minutes or more. How long the minutes last is an estimate from the pace of this month">
+      <b>{{template "place" .Name}} {{.Name}}</b><meter max="{{.MaxMinutes}}" value="{{if not .Unknown}}{{.Minutes}}{{else}}0{{end}}" aria-hidden="true"></meter>
+      <p><b>{{.Left}}</b> <small>min left</small></p><small>{{.Used}}<br>{{if .Counting}}<i class="works"></i> {{end}}{{.Pace}}</small></li>
+  {{- end}}</ul>
+</section>
+{{end}}
+</div>
 {{end}}
 <div class="pair now" data-large>
 <section id="section-jobs">

@@ -93,6 +93,22 @@ html { scroll-padding-top: 56px; }
   #figures h2 span, #figures .forecast span { display: none; }
   #figures .forecast { font-size: 12px; }
 }
+/* Where new jobs go, and beside it what is left of the free minutes. */
+.routes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 16px 0; }
+.routes > section { min-width: 0; margin: 0; }
+@media (min-width: 1700px) { .routes:has(> .budget) { grid-template-columns: minmax(0, 1fr) 560px; } }
+.budget h2 small { margin-left: 10px; font-weight: normal; }
+.budget ul { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 14px; margin: 0; padding: 0; list-style: none; }
+.budget li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); white-space: nowrap; }
+.budget li:first-child { padding-top: 0; border: 0; }
+.budget li:last-child { padding-bottom: 0; }
+.budget p { margin: 0; text-align: right; }
+.budget p b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.budget li > small { font-variant-numeric: tabular-nums; line-height: 1.35; text-align: right; }
+.budget .out p b { color: var(--leaves); }
+.budget .out meter::-webkit-meter-optimum-value { background: var(--leaves); }
+.budget .out meter::-moz-meter-bar { background: var(--leaves); }
+@media (max-width: 480px) { .budget h2 small { display: block; margin: 0; } .budget li > small { font-size: 12px; } .budget ul { column-gap: 8px; } }
 /* Where new jobs go: a way for each kind of job, from the first places to the last. */
 .route h2 { margin: 0 0 10px; }
 .flows { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -379,6 +395,7 @@ button.other { background: none; color: var(--fill); }
 #large :is(.pages, .leave) { display: none; }
 #large #zoom { align-self: center; margin-left: -8px; }
 #large > .figures { padding: 10px 16px; }
+#large > .routes { gap: 12px; }
 #large > .figures p:not(.forecast) { font-size: 26px; }
 #large > .pair > section { height: 80dvh; max-height: none; }
 #large > .pair > #section-vms { height: auto; }
@@ -387,7 +404,7 @@ button.other { background: none; color: var(--fill); }
 html:has(#large) { overflow: hidden; scrollbar-gutter: stable; }
 @media (max-width: 1399px) { /* here the lists come first, and the view scrolls */
   #large { width: calc(100vw - 16px); height: calc(100dvh - 16px); padding: 8px; }
-  #large > :is(.figures, .route) { order: 1; }
+  #large > :is(.figures, .routes) { order: 1; }
 }
 @media (min-width: 1400px) { /* all in sight: the jobs get what the VMs do not need */
   #large > .pair { flex: 1; min-height: 360px; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 356px; }
