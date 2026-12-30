@@ -157,6 +157,9 @@ A place shows the minutes that all jobs there used this month, or the jobs that 
 "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see the use of all its limits, and how many jobs were sent there since the controller started. The minutes can be above
 a limit that was set later, or because a job took longer than thought. With `counts_as` they are not those of the clock. Point at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
 
+**Beside it is what is left of the free minutes** of this month, with each place that has `max_minutes_per_month` once, however many kinds of jobs use it. What is left is up to this limit, and not up to what the provider gives, which should be more.
+From the fourth day of the month on, it also says when the minutes will be used up if the rest of the month is like the part that has passed. That is an estimate. It is amber if less than 10 minutes are left, which is too few for a job.
+
 The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:
 
 | Metric | What it says |
