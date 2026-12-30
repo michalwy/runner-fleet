@@ -19,8 +19,13 @@ import (
 func main() {
 	image := flag.String("image", "runner-fleet-job", "job `image`")
 	runtime := flag.String("runtime", "sysbox-runc", "container `runtime` of the jobs")
+	ahead := flag.Bool("read-ahead", false, "only read the files that the first jobs need, then end")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if *ahead {
+		agent.ReadAhead(log)
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

@@ -69,9 +69,21 @@ echo "the user $inside in the job is $outside on the VM"
 
 test -x /usr/local/bin/runner-fleet-agent
 systemctl is-enabled runner-fleet-agent
-# A VM from the bundle does nothing about local disks: that cloud has none.
-[ "${1:-}" != bundle ] || exit 0
+# A VM from the bundle does nothing about local disks: that cloud has none. But its Docker is as new as that of a real VM, while GitHub's own one
+# keeps the images elsewhere. So here each step of the reading in advance must find its files.
+if [ "${1:-}" = bundle ]; then
+  runner-fleet-agent -read-ahead | tee /tmp/ahead.log
+  [ "$(jq --slurp 'length == 4 and all(.files > 0 and .mb > 0)' /tmp/ahead.log)" = true ]
+  exit
+fi
 systemctl is-enabled runner-fleet-disk
+systemctl is-enabled runner-fleet-ahead
+systemd-analyze verify /etc/systemd/system/runner-fleet-ahead.service
+# It runs only on machines of one maker. GitHub's own machines may be of that one or of another, so the condition is tried with two other names.
+condition=$(sed -n '/^ConditionFirmware=/p' /etc/systemd/system/runner-fleet-ahead.service)
+[ "$condition" = 'ConditionFirmware=smbios-field(sys_vendor = "Amazon EC2")' ]
+systemd-analyze condition "${condition/Amazon EC2/$(cat /sys/class/dmi/id/sys_vendor)}"
+if systemd-analyze condition "${condition/Amazon EC2/Nobody}"; then exit 1; fi
 # A VM without a local disk keeps everything on its own one. Some of GitHub's machines have a local disk, so this shows the script none.
 mkdir -p /tmp/no-local-disk
 printf '#!/bin/sh\necho "/dev/nvme0n1 Amazon Elastic Block Store"\n' > /tmp/no-local-disk/lsblk

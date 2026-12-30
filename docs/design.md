@@ -920,7 +920,7 @@ A separate controller and a few small Spot VMs, December 2026.
 | `build-aws.sh` and its image | Work |
 | Web identity | A token from Google's metadata server is accepted: the controller needs no stored key |
 | VM ready, from the request | About as fast as at Google, or a little slower |
-| First job on a new VM, from the order to its runner | Several times slower than the next job on the same VM. See below |
+| First job on a new VM, from the order to its runner | Several times slower than the next job on the same VM. See below, also for what helps |
 | Isolation from the metadata service | Works |
 | AWS takes a Spot VM back | The controller knows it well before the end, and the job is started again on a new VM in another zone. Its end was not waited for |
 | The schedule | Terminates its VM some seconds after its time |
@@ -928,10 +928,20 @@ A separate controller and a few small Spot VMs, December 2026.
 
 **Not tried yet:** local disks, more than one region, on-demand VMs, and a real lack of capacity.
 
-**The slow first job** is most likely the disk, but we have not measured that by itself. The disk of a new VM is filled from the image only when a part of it is read for the first time,
+**The slow first job** is the disk. The disk of a new VM is filled from the image only when a part of it is read for the first time,
 and [AWS says](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html) that such reads are slow. The start of a container reads a lot: the job
-image, the runner and its Docker. Nothing is pulled from a registry. At Google the first job did not wait like that. Possible later, with the next image: read
-these files while the VM starts.
+image, the runner and its Docker. Nothing is pulled from a registry. At Google the first job does not wait like that.
+
+So a service of the image reads these files as soon as the disk can be read, 64 at once and in the order in which they are needed
+(`runner-fleet-agent -read-ahead`). It runs only at AWS, and nothing waits for it. A trial version of it, started later than that by the user data, on one m7i.large each:
+
+| From the start of the kernel | Without | With |
+|---|---|---|
+| Docker and the agent run | 51 s | 38 s |
+| First container, its Docker and the program of the runner, from the order | 36 s | 1 s |
+
+One reader got 7 MB a second from the new disk, 64 got about 80. AWS can also fill the disk at a fixed rate, but takes a price for each GB of the image and VM, which is more than a small Spot VM costs in the
+minutes that it lives. The same start took 23 s and 4 s at Google (e2-standard-2).
 
 **The schedule outlives its VM** when the controller deletes the VM earlier, which is the usual case. That is intended: it ends by itself at its time, asks EC2 to terminate a VM
 that is gone, and does no harm. Deleting it would need one more permission.

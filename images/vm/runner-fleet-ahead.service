@@ -1,0 +1,15 @@
+[Unit]
+Description=Reads the files that the first jobs of runner-fleet need
+# Only there the disk is filled from the image when it is read for the first time, which is slow.
+ConditionFirmware=smbios-field(sys_vendor = "Amazon EC2")
+# As early as the disk can be read, beside everything else. Nothing waits for it.
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/usr/local/bin/runner-fleet-agent -read-ahead
+
+[Install]
+WantedBy=multi-user.target
