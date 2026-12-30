@@ -1,0 +1,300 @@
+package route_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/michalwy/runner-fleet/internal/config"
+	"github.com/michalwy/runner-fleet/internal/github"
+	"github.com/michalwy/runner-fleet/internal/pretend"
+	"github.com/michalwy/runner-fleet/internal/route"
+	"github.com/michalwy/runner-fleet/internal/status"
+)
+
+const settings = `
+elsewhere:
+  places:
+    - { name: Example, labels: ["example-*"], prices: { "*": 0 } }
+route:
+  label: fleet-route
+  limits:
+    - { place: GitHub, max_minutes_per_month: 100 }
+    - { place: Example, max_jobs: 2 }
+  kinds:
+    test:
+      - { place: GitHub, runs_on: ubuntu-24.04 }
+      - { place: Example, runs_on: example-2 }
+      - { profile: fleet }
+history: { postgres: { url_file: /run/secrets/database-url } }
+`
+
+type bench struct {
+	*pretend.World
+	*route.Router
+	log     strings.Builder
+	trouble func(*http.Request) pretend.Trouble
+
+	mu      sync.Mutex
+	fleet   status.Fleet
+	minutes []status.Minutes
+	broken  bool
+	asked   []time.Time // the beginnings of the months
+}
+
+func (b *bench) change(f func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	f()
+}
+
+func set(t *testing.T) *bench {
+	text := `
+fleet: example
+github: { app_id: 1, private_key_file: key }
+provider: { google: { project: my-ci-project, subnet: ci, image: projects/my-ci-project/global/images/family/runner-fleet } }
+limits: { max_vms: 8, max_vm_hours_per_day: 100 }
+profiles: { fleet: { slots: 2, job_memory: 6g, vms: [{ type: e2-standard-4, zone: europe-west1-b }] } }
+repositories: [{ name: example/app, profiles: [fleet], route: true }]
+` + settings
+	c, err := config.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bench{}
+	b.World = pretend.NewWorld(t, func(r *http.Request) pretend.Trouble {
+		if b.trouble != nil {
+			return b.trouble(r)
+		}
+		return pretend.None
+	})
+	b.Router = route.New(c)
+	b.Web, b.Log = "https://github.com", slog.New(slog.NewTextHandler(&b.log, nil))
+	b.Repositories = []route.Repository{{Name: "example/app", Open: func(ctx context.Context) (route.Source, error) {
+		return github.Open(ctx, github.Address{Web: b.URL, API: b.URL + "/api/v3"}, github.App{ID: 1, Key: pretend.AppKey()}, "example/app", b.Client, b.Log)
+	}}}
+	b.fleet = status.Fleet{Active: true, Elsewhere: &status.Elsewhere{}}
+	b.State = func() status.Fleet {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		f := b.fleet
+		if f.Elsewhere != nil {
+			e := *f.Elsewhere
+			if e.Read == nil {
+				e.Read = map[string]time.Time{"example/app": time.Now()}
+			}
+			f.Elsewhere = &e
+		}
+		return f
+	}
+	b.Minutes = func(_ context.Context, from, _ time.Time) ([]status.Minutes, error) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.asked = append(b.asked, from)
+		if b.broken {
+			return nil, errors.New("no database")
+		}
+		return b.minutes, nil
+	}
+	return b
+}
+
+// start returns what stops it.
+func (b *bench) start(t *testing.T) (stop func()) {
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { b.Run(ctx); close(done) }()
+	time.Sleep(time.Minute)
+	return func() { cancel(); <-done }
+}
+
+func (b *bench) ask(jobs string) (*pretend.Job, map[string]any) {
+	j := &pretend.Job{Name: "route", Label: "fleet-route", Inputs: map[string]string{"jobs": jobs}}
+	b.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: []*pretend.Job{j}})
+	time.Sleep(5 * time.Second)
+	b.GitHub.Lock()
+	defer b.GitHub.Unlock()
+	var labels map[string]any
+	_ = json.Unmarshal([]byte(j.Outputs["runs-on"]), &labels)
+	now := *j
+	return &now, labels
+}
+
+func TestAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		stop := b.start(t)
+		if n := b.GitHub.Runners(); n != 2 {
+			t.Errorf("%d runners wait, want 2", n)
+		}
+		time.Sleep(3 * time.Hour) // longer than a token holds
+		j, labels := b.ask("build: test\ne2e: test * 2")
+		if j.Result != "succeeded" || labels["build"] != "ubuntu-24.04" || fmt.Sprint(labels["e2e"]) != "[ubuntu-24.04 ubuntu-24.04]" || j.Note != "Jobs sent to GitHub: 3" {
+			t.Errorf("%s with %v, %q", j.Result, labels, j.Note)
+		}
+		if took := j.Started.Sub(j.Queued); took > time.Second {
+			t.Errorf("it waited for %s", took)
+		}
+		if j, _ := b.ask("build: big"); j.Result != "failed" || !strings.Contains(j.Note, `no kind "big"`) {
+			t.Errorf("an unknown kind: %s, %q", j.Result, j.Note)
+		}
+		if j, _ := b.ask(""); j.Result != "failed" || j.Note == "" {
+			t.Errorf("no jobs: %s, %q", j.Result, j.Note)
+		}
+		var many []*pretend.Job
+		for range 20 {
+			j := &pretend.Job{Name: "route", Label: "fleet-route", Inputs: map[string]string{"jobs": "a: test"}}
+			many = append(many, j)
+			b.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: []*pretend.Job{j}})
+		}
+		time.Sleep(10 * time.Second)
+		b.GitHub.Lock()
+		for i, j := range many {
+			if j.Result != "succeeded" {
+				t.Errorf("number %d of many at once: %s", i, j.Status)
+			}
+		}
+		b.GitHub.Unlock()
+		if n := b.GitHub.Runners(); n != 2 {
+			t.Errorf("%d runners wait later, want 2", n)
+		}
+		if s := b.Status(b.State()); s.Failed != 2 || s.Label != "fleet-route" || len(s.Places) != 3 {
+			t.Errorf("status: %+v", s)
+		}
+		stop()
+		if n := b.GitHub.Runners(); n != 0 {
+			t.Errorf("%d runners are left", n)
+		}
+		if strings.Contains(b.log.String(), "level=ERROR") {
+			t.Error(b.log.String())
+		}
+	})
+}
+
+func place(s *status.Route, name string) status.RoutePlace {
+	for _, p := range s.Places {
+		if p.Name == name {
+			return p
+		}
+	}
+	return status.RoutePlace{}
+}
+
+func TestLimits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(29 * 24 * time.Hour) // the clock begins at the first day of a month
+		b := set(t)
+		b.minutes = []status.Minutes{{Place: "GitHub", Machine: "ubuntu-24.04", Minutes: 60}, {Place: "GitHub", Machine: "ubuntu-24.04", Free: true, Minutes: 500}, {Place: "Example", Machine: "example-2", Minutes: 900}}
+		b.fleet.Elsewhere.Ended = []status.Job{
+			{Place: "GitHub", Machine: "ubuntu-24.04", Ended: time.Now().Add(-time.Minute), Ran: 61 * time.Second},
+			{Place: "GitHub", Machine: "ubuntu-24.04", Ended: time.Now().Add(-13 * time.Hour), Ran: 5 * time.Hour}, // the history has it
+		}
+		defer b.start(t)()
+		if p := place(b.Status(b.State()), "GitHub"); p.Minutes != 62 || p.MaxMinutes != 100 || p.Unknown != "" {
+			t.Errorf("minutes: %+v", p)
+		}
+		_, labels := b.ask("a: test * 6")
+		if got := fmt.Sprint(labels["a"]); got != "[ubuntu-24.04 ubuntu-24.04 ubuntu-24.04 example-2 example-2 fleet]" {
+			t.Errorf("first: %s", got)
+		}
+		if _, labels := b.ask("a: test"); labels["a"] != "fleet" {
+			t.Errorf("those that nobody has seen yet do not count: %v", labels)
+		}
+		// Two of them are seen, and one of these has ended. The run goes on.
+		url := "https://github.com/example/app/actions/runs/1"
+		b.change(func() {
+			b.fleet.Elsewhere.Open = map[string]bool{url: true}
+			b.fleet.Elsewhere.Current = []status.Current{{URL: url, Place: "GitHub", Machine: "ubuntu-24.04", Started: time.Now().Add(-12*time.Minute + time.Second)}}
+			b.fleet.Elsewhere.Ended = append(b.fleet.Elsewhere.Ended[:1:1],
+				status.Job{URL: url, Place: "GitHub", Machine: "ubuntu-24.04", Ended: time.Now(), Ran: 3 * time.Minute},
+				status.Job{URL: url, Place: "Example", Machine: "example-2", Ended: time.Now(), Ran: 3 * time.Minute})
+		})
+		s := b.Status(b.State())
+		if p := place(s, "GitHub"); p.Minutes != 60+2+12+3+10 || p.Jobs != 2 || p.Sent != 3 {
+			t.Errorf("GitHub in between: %+v", p)
+		}
+		if p := place(s, "Example"); p.Jobs != 1 || p.MaxJobs != 2 {
+			t.Errorf("Example in between: %+v", p)
+		}
+		time.Sleep(5 * time.Minute)
+		b.change(func() { b.fleet.Elsewhere.Open, b.fleet.Elsewhere.Current = nil, nil }) // it has ended, and one job was skipped
+		if p := place(b.Status(b.State()), "GitHub"); p.Minutes != 65 || p.Jobs != 0 {
+			t.Errorf("GitHub at the end: %+v", p)
+		}
+
+		b.change(func() { b.fleet.Elsewhere.Read = map[string]time.Time{"example/app": time.Now().Add(-time.Hour)} })
+		if _, labels := b.ask("a: test"); labels["a"] != "fleet" {
+			t.Errorf("nobody knows the use, and still: %v", labels)
+		}
+		b.change(func() { b.fleet.Elsewhere.Read, b.broken = nil, true })
+		time.Sleep(6 * time.Hour)
+		if p := place(b.Status(b.State()), "GitHub"); p.Unknown != "" || p.Minutes != 65 {
+			t.Errorf("a short time without the history: %+v", p)
+		}
+		time.Sleep(3 * time.Hour)
+		if p := place(b.Status(b.State()), "GitHub"); p.Unknown == "" {
+			t.Errorf("a long time without the history: %+v", p)
+		}
+		if _, labels := b.ask("a: test"); labels["a"] != "example-2" {
+			t.Errorf("the other limit needs no history: %v", labels)
+		}
+		// A new month needs no history on its first day.
+		b.change(func() { b.fleet.Elsewhere.Ended = nil })
+		next := time.Date(time.Now().Year(), time.Now().Month()+1, 1, 0, 0, 1, 0, time.UTC)
+		time.Sleep(time.Until(next))
+		if p := place(b.Status(b.State()), "GitHub"); p.Unknown != "" || p.Minutes != 0 {
+			t.Errorf("a new month: %+v", p)
+		}
+		b.change(func() { b.broken, b.minutes = false, []status.Minutes{{Place: "GitHub", Machine: "x", Minutes: 7}} })
+		time.Sleep(14 * time.Hour)
+		if p := place(b.Status(b.State()), "GitHub"); p.Unknown != "" || p.Minutes != 7 {
+			t.Errorf("later on that day: %+v", p)
+		}
+	})
+}
+
+func TestTrouble(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		broken := true
+		b.trouble = func(r *http.Request) pretend.Trouble {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if broken && strings.Contains(r.URL.Path, "/actions/runners/generate-jitconfig") {
+				return pretend.Refused
+			}
+			return pretend.None
+		}
+		b.fleet.Active = false
+		defer b.start(t)()
+		if b.log.Len() != 0 {
+			t.Errorf("it began before the fleet: %s", b.log.String())
+		}
+		b.change(func() { b.fleet.Active = true })
+		time.Sleep(time.Hour)
+		if n := strings.Count(b.log.String(), "level=ERROR"); n != 1 {
+			t.Errorf("%d errors in the log, want 1:\n%s", n, b.log.String())
+		}
+		b.change(func() { broken = false })
+		time.Sleep(2 * time.Minute)
+		if j, _ := b.ask("a: test"); j.Result != "succeeded" {
+			t.Errorf("it does not work again: %+v", j)
+		}
+
+		b.GitHub.SetPublic("example/app", true)
+		time.Sleep(20 * time.Minute)
+		b.ask("a: test")
+		b.ask("a: test")
+		if j, _ := b.ask("a: test"); j.Status != "queued" {
+			t.Errorf("a public repository gets answers: %+v", j)
+		}
+	})
+}

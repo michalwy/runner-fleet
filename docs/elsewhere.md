@@ -16,7 +16,8 @@ elsewhere:
 
 `elsewhere: {}` is enough for GitHub's own runners. Without `elsewhere` nobody looks, and nothing changes.
 
-**It only looks.** These jobs are in none of the fleet's numbers, waits, costs, limits and metrics, and no decision knows them.
+**It only looks.** These jobs are in none of the fleet's numbers, waits, costs, limits and metrics, and no decision knows them. The one exception is [`route`](route.md), which
+sends jobs to these places and counts what they have.
 
 - **`places`:** where a job runs is known by its label. In a pattern `*` stands for anything, and the first place that fits counts. GitHub's own runners are known without labels: by what GitHub
   says about the runner, and before the job has one by `ubuntu-*`, `windows-*` and `macos-*`. Give a larger runner of GitHub that has another name to `GitHub` with `labels`. What fits

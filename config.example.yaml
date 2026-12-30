@@ -99,3 +99,12 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
 #   places:
 #     - { name: Ubicloud, labels: ["ubicloud*"], prices: { ubicloud-standard-2: 0.001 } }    # prices: USD for each minute, only if a cost should be shown
 #     - { name: GitHub, prices: { "ubuntu-*": 0.006 } }    # GitHub's own runners are known without labels
+
+# route:                         # tells workflows that ask where their jobs should run; also needs route: true for their repository: docs/route.md
+#   label: fleet-route           # in runs-on of the job that asks
+#   kinds:                       # of jobs; each goes to the first place that has room, and the last place must have no limit
+#     test:
+#       - { place: GitHub, runs_on: ubuntu-24.04 }    # GitHub, or one of elsewhere.places
+#       - { profile: fleet }
+#   limits:                      # for a place these need elsewhere
+#     - { place: GitHub, max_minutes_per_month: 1600, max_jobs: 10 }    # the minutes need history too; default: no limit

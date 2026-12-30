@@ -1,0 +1,135 @@
+package config
+
+import (
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+)
+
+// Route sends jobs to a place with room: the fleet, or runners of somebody else. A workflow has to ask for it with a job of its own, which the
+// controller answers.
+type Route struct {
+	Label  string           `yaml:"label"` // in runs-on of the job that asks
+	Limits []RouteLimit     `yaml:"limits"`
+	Kinds  map[string][]Way `yaml:"kinds"` // of jobs, each with its places in order
+}
+
+// Target is a place that jobs can be sent to. Exactly one is set.
+type Target struct {
+	Place   string `yaml:"place"`   // as in elsewhere.places, or GitHub
+	Profile string `yaml:"profile"` // of the fleet
+}
+
+// RouteLimit is how much may be sent to a place. 0 means that there is no such limit.
+type RouteLimit struct {
+	Target     `yaml:",inline"`
+	MaxMinutes int `yaml:"max_minutes_per_month"` // of all jobs there, whoever sent them; the month is that of UTC
+	MaxJobs    int `yaml:"max_jobs"`              // at once, those that wait there included
+}
+
+// Way is a place for a kind of job.
+type Way struct {
+	Target `yaml:",inline"`
+	RunsOn string `yaml:"runs_on"` // the label there; for a profile it is the name of that
+}
+
+// Label is what the job gets in runs-on.
+func (w Way) Label() string {
+	if w.Profile != "" {
+		return w.Profile
+	}
+	return w.RunsOn
+}
+
+// Hosted are the labels of GitHub's own runners. A larger one has a name that somebody gave it.
+var Hosted = []string{"ubuntu-*", "windows-*", "macos-*"}
+
+func (c *Config) checkRoute(k *checker) {
+	r := c.Route
+	if r == nil {
+		for i, repo := range c.Repositories {
+			k.that(!repo.Route, "repositories[%d].route: it needs route", i)
+		}
+		return
+	}
+	k.that(profileName.MatchString(r.Label), "route.label: need a label of lowercase letters, digits and dashes, at most 40 long")
+	_, taken := c.Profiles[r.Label]
+	k.that(!taken, "route.label: %q is a profile, whose jobs need a VM", r.Label)
+	limited := map[Target]bool{}
+	for i, l := range r.Limits {
+		at := fmt.Sprintf("route.limits[%d]", i)
+		c.checkTarget(k, at, l.Target)
+		_, twice := limited[l.Target]
+		k.that(!twice, "%s: it is there twice", at)
+		limited[l.Target] = true
+		k.that(l.MaxMinutes >= 0 && l.MaxJobs >= 0 && l.MaxMinutes+l.MaxJobs > 0, "%s: need max_minutes_per_month, max_jobs or both, above 0", at)
+		k.that(l.Profile == "" || l.MaxMinutes == 0, "%s.max_minutes_per_month: only for a place; limits has those of the fleet", at)
+		k.that(l.Place == "" || c.Elsewhere != nil, "%s: it needs elsewhere, which counts the jobs there", at)
+		k.that(l.MaxMinutes == 0 || c.History != nil, "%s.max_minutes_per_month: it needs history, where the minutes of the month are kept", at)
+	}
+	k.that(len(r.Kinds) > 0, "route.kinds: need at least one")
+	profiles := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
+		at := "route.kinds." + name
+		k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
+		ways := r.Kinds[name]
+		k.that(len(ways) > 0, "%s: need at least one place", at)
+		for i, w := range ways {
+			at := fmt.Sprintf("%s[%d]", at, i)
+			c.checkTarget(k, at, w.Target)
+			if w.Profile != "" {
+				profiles[w.Profile] = true
+				k.that(w.RunsOn == "", "%s.runs_on: only for a place; a profile is its own label", at)
+			} else {
+				k.that(w.RunsOn != "" && w.RunsOn == strings.TrimSpace(w.RunsOn), "%s.runs_on: need the label of a runner there", at)
+				k.that(!limited[w.Target] || c.Elsewhere == nil || c.Elsewhere.placeOf(w.RunsOn) == w.Place,
+					"%s.runs_on: by elsewhere.places a job with %q does not run at %s, so its limit would not count it", at, w.RunsOn, w.Place)
+			}
+		}
+		if len(ways) > 0 {
+			k.that(!limited[ways[len(ways)-1].Target], "%s: the last place must have no limit, because the jobs go there when all others are full", at)
+		}
+	}
+	some := false
+	for i, repo := range c.Repositories {
+		some = some || repo.Route
+		if repo.Route {
+			for _, p := range slices.Sorted(maps.Keys(profiles)) {
+				k.that(slices.Contains(repo.Profiles, p), "repositories[%d].route: jobs may be sent to %q, which is not in its profiles", i, p)
+			}
+		}
+	}
+	k.that(some, "route: no repository has route: true")
+}
+
+func (c *Config) checkTarget(k *checker, at string, t Target) {
+	k.that((t.Place == "") != (t.Profile == ""), "%s: need exactly one of place and profile", at)
+	if t.Profile != "" {
+		_, known := c.Profiles[t.Profile]
+		k.that(known, "%s.profile: there is no profile %q", at, t.Profile)
+	}
+	if t.Place != "" && t.Place != GitHubPlace && c.Elsewhere != nil {
+		k.that(slices.ContainsFunc(c.Elsewhere.Places, func(p Place) bool { return p.Name == t.Place }), "%s.place: elsewhere.places has no %q", at, t.Place)
+	}
+}
+
+// placeOf says where a job with this label runs.
+func (e *Elsewhere) placeOf(label string) string {
+	fits := func(patterns []string) bool {
+		return slices.ContainsFunc(patterns, func(p string) bool {
+			ok, _ := path.Match(strings.ToLower(p), strings.ToLower(label))
+			return ok
+		})
+	}
+	for _, p := range e.Places {
+		if fits(p.Labels) {
+			return p.Name
+		}
+	}
+	if fits(Hosted) {
+		return GitHubPlace
+	}
+	return ""
+}

@@ -366,6 +366,8 @@ no label. `{cloud=~"|google"}` finds Google in both cases, and `max without(clou
 
 A controller that is broken cannot report that a VM was left behind. A budget alert of the cloud can.
 
+With [`route`](route.md#what-it-does) there are more, about the places that jobs are sent to.
+
 ## An AI assistant
 
 The MCP server has two tools, and neither changes anything: `get_fleet` returns what the page shows, with a list of what keeps jobs

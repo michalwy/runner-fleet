@@ -87,7 +87,7 @@ profiles:
 choices:
   kubernetes: { config_map: runner-fleet-choices }
 repositories:
-  - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }
+  - { name: example/app, profiles: [fleet, fleet-release], priority: 10, route: true }
   - { name: example/api, profiles: [fleet] }
 status:
   listen: ":8080"
@@ -106,3 +106,17 @@ elsewhere:
     - { name: Workshop, labels: [bench], runners: ["bench-*"], prices: { "*": 0 }, icon: W }
     - { name: Lab, runners: ["lab-*"], icon_file: /etc/runner-fleet/icons/lab.svg }
     - { name: GitHub, prices: { ubuntu-24.04: 0.006 } }
+route:
+  label: fleet-route
+  limits:
+    - { place: GitHub, max_minutes_per_month: 2000, max_jobs: 10 }
+    - { place: Example, max_minutes_per_month: 500 }
+    - { profile: fleet, max_jobs: 20 }
+  kinds:
+    test:
+      - { place: GitHub, runs_on: ubuntu-24.04 }
+      - { profile: fleet }
+      - { profile: fleet-release }
+    release:
+      - { place: Example, runs_on: example-large }
+      - { profile: fleet-release }

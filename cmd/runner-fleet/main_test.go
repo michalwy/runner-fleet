@@ -390,3 +390,45 @@ func TestListen(t *testing.T) {
 		stop()
 	}
 }
+
+// TestServeRoute checks that a workflow gets an answer where its jobs should run, and that the jobs elsewhere count for it.
+func TestServeRoute(t *testing.T) {
+	c, err := config.Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Status, c.Elsewhere = nil, &config.Elsewhere{MaxCallsPerHour: 1000}
+	c.Repositories[0].Route = true
+	hosted := config.Target{Place: config.GitHubPlace}
+	c.Route = &config.Route{
+		Label: "fleet-route", Limits: []config.RouteLimit{{Target: hosted, MaxJobs: 2}},
+		Kinds: map[string][]config.Way{"test": {{Target: hosted, RunsOn: "ubuntu-24.04"}, {Target: config.Target{Profile: "fleet"}}}},
+	}
+	synctest.Test(t, func(t *testing.T) {
+		w := pretend.NewWorld(t, nil)
+		to := outside{client: w.Client, github: github.Address{Web: w.URL, API: w.URL + "/api/v3"}, google: w.URL + "/compute/v1", tokens: w.Tokens()}
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan error)
+		w.GitHub.Queue("other", "ubuntu-24.04", time.Minute)
+		go func() { done <- serve(ctx, c, pretend.AppKey(), to, slog.New(slog.DiscardHandler)) }()
+		time.Sleep(3 * time.Minute)
+		ask := &pretend.Job{Name: "route", Label: "fleet-route", Inputs: map[string]string{"jobs": "a: test\nb: test"}}
+		w.GitHub.Start("example/app", &pretend.WorkflowRun{Jobs: []*pretend.Job{ask}})
+		time.Sleep(5 * time.Second)
+		w.GitHub.Lock()
+		if ask.Outputs["runs-on"] != `{"a":"ubuntu-24.04","b":"fleet"}` {
+			t.Errorf("%s with %v, %q", ask.Status, ask.Outputs, ask.Note)
+		}
+		w.GitHub.Unlock()
+		if n := len(w.Google.All()); n != 0 {
+			t.Errorf("%d VMs for a question", n)
+		}
+		stop()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		if n := w.GitHub.Runners(); n != 0 {
+			t.Errorf("%d runners are left", n)
+		}
+	})
+}

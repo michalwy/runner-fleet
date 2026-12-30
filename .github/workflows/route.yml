@@ -1,0 +1,42 @@
+# Asks the fleet where the jobs of a workflow should run: docs/route.md. The controller answers this job itself, without a machine, so it takes no
+# minutes and its step never runs. The step is for an ordinary runner that gets the job by another `label`: it names `reserve` for all of them.
+name: Route
+
+on:
+  workflow_call:
+    inputs:
+      jobs:
+        description: "A line for each job: `build: test`, or `e2e: test * 3` for a matrix with three parts. After the colon is one of route.kinds."
+        type: string
+        required: true
+      label:
+        description: The setting route.label, or the label of an ordinary runner while no controller works.
+        type: string
+        default: fleet-route
+      reserve:
+        description: The label for all jobs if an ordinary runner takes this one.
+        type: string
+        default: ubuntu-latest
+    outputs:
+      runs-on:
+        description: "JSON with the label of each job, such as `fromJSON(needs.route.outputs.runs-on).build`; a list for a matrix."
+        value: ${{ jobs.route.outputs.runs-on }}
+
+jobs:
+  route:
+    name: route
+    runs-on: ${{ inputs.label }}
+    permissions: {} # whoever answers gets the token of the job
+    timeout-minutes: 5
+    outputs:
+      runs-on: ${{ steps.reserve.outputs.runs-on }}
+    steps:
+      - id: reserve
+        env:
+          JOBS: ${{ inputs.jobs }}
+          RESERVE: ${{ inputs.reserve }}
+        run: |
+          answer=$(jq -ncR --arg to "$RESERVE" '[inputs
+            | capture("^\\s*(?<key>[A-Za-z_][A-Za-z0-9_-]*)\\s*:\\s*[a-z0-9-]+\\s*([*]\\s*(?<n>[0-9]+))?\\s*$")
+            | {key, value: (if .n then [range(.n | tonumber) | $to] else $to end)}] | from_entries' <<< "$JOBS")
+          echo "runs-on=$answer" | tee -a "$GITHUB_OUTPUT"

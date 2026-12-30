@@ -64,6 +64,9 @@ type ghRunner struct {
 	set  *set
 	job  *Job
 	used bool
+
+	label   string // of one without a scale set, which answers questions
+	session bool
 }
 
 // Job is one job of a workflow.
@@ -78,10 +81,13 @@ type Job struct {
 	Started  time.Time
 	Runner   string
 
-	Fails    bool   // it ends with a failure of its own
-	ID       int64  // another one in each attempt
-	Attempts int    // how often it was started
-	Group    string // of its runner
+	Fails    bool              // it ends with a failure of its own
+	ID       int64             // another one in each attempt
+	Attempts int               // how often it was started
+	Group    string            // of its runner
+	Inputs   map[string]string // of the reusable workflow that it is in
+	Outputs  map[string]string
+	Note     string
 
 	run      *WorkflowRun
 	ended    time.Time
@@ -709,6 +715,7 @@ func (g *GitHub) Handler() http.Handler {
 		return 204, nil
 	})
 	mux.HandleFunc("GET /queue/{set}/{session}", g.poll)
+	g.answers(mux, answer)
 	answer("DELETE /queue/{set}/{session}/{message}", func(r *http.Request) (int, any) {
 		if s := g.sets[number(r, "set")]; int(number(r, "message")) == s.message {
 			s.inbox, s.sent = s.inbox[s.sent:], 0

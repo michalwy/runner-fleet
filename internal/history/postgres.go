@@ -248,6 +248,28 @@ FROM elsewhere WHERE fleet = @fleet AND ended >= @from ORDER BY ended DESC, id`,
 	return all, read, err
 }
 
+// Minutes returns how long the jobs elsewhere ran that ended in a time, for the limits of the places that jobs are sent to. Each began minute counts,
+// as the places count it.
+func (p *Postgres) Minutes(ctx context.Context, from, to time.Time) (all []status.Minutes, err error) {
+	args := pgx.NamedArgs{"fleet": p.fleet, "from": from, "to": to}
+	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		r := &reader{tx: tx}
+		r.tables(ctx)
+		r.all(ctx, `SELECT place, machine, coalesce(/* free */, false), sum(ceil(ran / 60)) FROM elsewhere
+WHERE fleet = @fleet AND ended >= @from AND ended < @to AND ran IS NOT NULL GROUP BY 1, 2, 3`, args, func(scan func(...any) error) error {
+			var m status.Minutes
+			err := scan(&m.Place, &m.Machine, &m.Free, &m.Minutes)
+			all = append(all, m)
+			return err
+		})
+		return r.err
+	})
+	if e := (*pgconn.PgError)(nil); errors.As(err, &e) && e.Code == "42P01" {
+		return nil, nil // no table: nothing was ever saved
+	}
+	return all, err
+}
+
 // Forget is part of Store.
 func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 	if _, err := p.pool.Exec(ctx, "DELETE FROM jobs WHERE fleet = $1 AND ended < $2", p.fleet, before); err != nil {

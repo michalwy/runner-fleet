@@ -481,3 +481,32 @@ VALUES ('example', %d, '%s', 'a', 'a', '', '%s', '%s', 'r%d', 'succeeded', '%s',
 		t.Error(err)
 	}
 }
+
+func TestMinutes(t *testing.T) {
+	file := database(t)
+	p := open(t, "example", file)
+	if all, err := p.Minutes(t.Context(), now.Add(-time.Hour), now); err != nil || all != nil {
+		t.Errorf("before the first step: %+v, %v", all, err)
+	}
+	migrate(t, p)
+	job := func(id int64, machine string, ago, ran time.Duration, free bool) status.Job {
+		return status.Job{ID: id, Name: "a", Repository: "example/app", Runner: fmt.Sprint(id), Result: "succeeded", Ended: now.Add(-ago), Ran: ran, Place: "GitHub", Machine: machine, Free: free}
+	}
+	jobs := []status.Job{
+		job(1, "ubuntu-24.04", 2*time.Hour, 61*time.Second, false), job(2, "ubuntu-24.04", time.Hour, 5*time.Second, false), job(3, "ubuntu-24.04", time.Hour, 3*time.Minute, true),
+		job(4, "windows-2025", time.Hour, time.Minute, false), job(5, "ubuntu-24.04", 3*time.Hour, time.Hour, false), job(6, "ubuntu-24.04", 0, time.Hour, false),
+	}
+	if err := p.SaveElsewhere(t.Context(), jobs, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	all, err := p.Minutes(t.Context(), now.Add(-2*time.Hour), now)
+	got := map[status.Minutes]bool{}
+	for _, m := range all {
+		got[m] = true
+	}
+	for _, want := range []status.Minutes{{Place: "GitHub", Machine: "ubuntu-24.04", Minutes: 3}, {Place: "GitHub", Machine: "ubuntu-24.04", Free: true, Minutes: 3}, {Place: "GitHub", Machine: "windows-2025", Minutes: 1}} {
+		if !got[want] || len(got) != 3 {
+			t.Errorf("%+v is not in %+v, %v", want, all, err)
+		}
+	}
+}
