@@ -94,7 +94,7 @@ func TestRoutePage(t *testing.T) {
 		}
 	}
 	const now, meter = `<li class="now"><p>● Jobs go here now</p>`, "<meter "
-	check("minutes", ">build, test</h3>", ">release</h3>", "those of example/app, example/shop", "<small>no minutes until 1 Jan</small>", `title="1,594 of 1,600 min used, 2 of 10 jobs. 41 jobs sent here`,
+	check("minutes", ">build, test</h3>", ">release</h3>", "those of example/app, example/shop", "<small>full until 1 Jan</small>", `title="1,594 of 1,600 min used, 2 of 10 jobs. 41 jobs sent here`,
 		`<meter max="1000" value="412" aria-hidden="true"></meter><small>412 of 1,000 min</small>`, "1 job sent here", "<li><p>When it is full</p>", "<small>31 jobs, no limit</small>")
 	count(block("minutes"), map[string]int{`<div class="flow"`: 2, now: 2, `<li class="closed"><p>▲ Full</p>`: 2, `<li class="full"`: 2, meter: 1})
 
@@ -122,4 +122,6 @@ func TestRoutePage(t *testing.T) {
 	f.Route.Places[1].Weighted, k.Ways[1].CountsAs = true, 2
 	check("above", "2,578 min used, the limit is 1, 3 of 10 jobs.", "one of such a job counts as 2.")
 	count(block("above"), map[string]int{now: 1, meter: 1, `<li class="full"`: 1})
+	f.Route.Places[1].Full, k.Now = status.FullMinutes, 2
+	count(block("none"), map[string]int{now: 1, meter: 0, "<small>full until 1 Jan</small>": 2})
 }

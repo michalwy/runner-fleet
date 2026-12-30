@@ -111,7 +111,7 @@ func (o overview) routePlace(p status.RoutePlace) routePlace {
 	switch {
 	case p.Full == status.FullMinutes:
 		t := o.Now.UTC()
-		one.Text = "no minutes until " + time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format("2 Jan")
+		one.Text = "full until " + time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format("2 Jan")
 	case p.Full == status.FullUnknown:
 		one.Text, one.All, one.Counting = "use not known", "", o.Route.Starting
 		if one.Counting {

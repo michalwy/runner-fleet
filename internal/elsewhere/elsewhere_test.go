@@ -125,6 +125,29 @@ func TestPlaces(t *testing.T) {
 	})
 }
 
+// A job that asks where others should run is no job of an unknown place, also one from before. It is nothing that every fleet has.
+func TestAsks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t)
+		b.Asks = "ask-first"
+		b.Recall = func(context.Context) (elsewhere.Past, error) {
+			return elsewhere.Past{Jobs: []status.Job{{ID: 1001, Repository: "example/app", Ended: time.Now().Add(-time.Hour), Place: "Other", Machine: "ask-first"}}}, nil
+		}
+		b.begin("ask-first", "example-large", "my-machine")
+		defer b.start(t)()
+		time.Sleep(90 * time.Second)
+		s := b.Status()
+		if len(s.Current) != 3 || len(s.Ended) != 1 || s.Ended[0].Place != "Route" || slices.Contains(s.Places, "Route") {
+			t.Fatalf("%+v", s)
+		}
+		for _, j := range s.Current {
+			if want := map[string]string{"on ask-first": "Route", "on example-large": "Example", "on my-machine": "Other"}[j.Name]; j.Place != want {
+				t.Errorf("%s is at %s, want %s", j.Name, j.Place, want)
+			}
+		}
+	})
+}
+
 // A machine of one's own often has only general labels, so the name of its runner tells where a job ran.
 func TestRunners(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

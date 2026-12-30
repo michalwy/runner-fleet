@@ -305,6 +305,9 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		recorder := history.Recorder{Store: store, Fleet: state, Keep: time.Duration(h.KeepDays) * 24 * time.Hour, Log: log}
 		if c.Elsewhere != nil {
 			places := c.Elsewhere.Places
+			if c.Route != nil {
+				places = elsewhere.WithRoute(places, c.Route.Label)
+			}
 			recorder.Unknown, recorder.Find = elsewhere.Other, func(machine, runner string) (string, *float64) {
 				place := elsewhere.Find(places, machine, runner)
 				if usd, ok := elsewhere.Price(places, place, machine); ok {
@@ -392,6 +395,9 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 // watch prepares to look at the jobs outside the fleet.
 func watch(c *config.Config, app github.App, to outside, leads func() bool, log *slog.Logger) *elsewhere.Watcher {
 	w := &elsewhere.Watcher{Fleet: c.Fleet, Web: to.github.Web, Config: *c.Elsewhere, Leads: leads, Log: log}
+	if c.Route != nil {
+		w.Asks = c.Route.Label
+	}
 	accounts := map[string]*github.Account{}
 	account := func(name string) (*github.Account, error) { // of a repository
 		owner := strings.ToLower(path.Dir(name))

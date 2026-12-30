@@ -150,7 +150,7 @@ With another `route.label`, give the same one to the workflow as `label`.
 
 A place shows the minutes that all jobs there used this month, or the jobs that are there now: the limit that is used more. A profile without a limit has the number of its jobs that wait or run. In amber it says why it gets no job:
 
-- `no minutes until 1 Jan`: `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC.
+- `full until 1 Jan`: `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC.
 - `10 of 10 jobs`: it has `max_jobs` jobs.
 - `use not known`: see "Skipped".
 

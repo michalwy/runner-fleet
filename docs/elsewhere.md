@@ -21,7 +21,7 @@ sends jobs to these places and counts what they have.
 
 - **`places`:** where a job runs is known by its label. In a pattern `*` stands for anything, and the first place that fits counts. GitHub's own runners are known without labels: by what GitHub
   says about the runner, and before the job has one by `ubuntu-*`, `windows-*` and `macos-*`. Give a larger runner of GitHub that has another name to `GitHub` with `labels`. What fits
-  nowhere is `Other`. [Machines of your own](#machines-of-your-own) can be told apart by the name of the runner.
+  nowhere is `Other`. A job that asks [`route`](route.md) where others should run is `Route`, in a repository without `route: true`: nobody answers it there. [Machines of your own](#machines-of-your-own) can be told apart by the name of the runner.
 - **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: free
   minutes and discounts are not in it. Without a price there is no cost, and with the price 0 it is free. The prices above are examples, so look up yours.
 - **`counts_as`:** how many minutes the place counts for one of the clock, by label as in `prices`; default 1. Only the [limits of `route`](route.md#minutes-as-the-provider-counts-them) use it.
