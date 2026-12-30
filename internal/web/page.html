@@ -54,7 +54,7 @@
 <section class="route" id="section-route">
   <h2 title="Each job goes along the arrows to the first frame in which a place has room. The places of a frame share the jobs. Only jobs of workflows that ask are meant: those of {{range $i, $r := .Repositories}}{{if $i}}, {{end}}{{$r}}{{end}}">Where new jobs go</h2>
   <div class="flows">
-  {{range $.Routes}}<div class="flow" style="--steps:{{len .Steps}}"><h3 title="{{if gt (len .Steps) 1}}These jobs have the same places in the same order{{else}}These jobs have one place{{end}}">{{.Kinds}}</h3>
+  {{range $.Routes}}<div class="flow"><h3 title="{{if gt (len .Steps) 1}}These jobs have the same places in the same order{{else}}These jobs have one place{{end}}">{{.Kinds}}</h3>
     <ol>{{range .Steps}}
       <li{{if .Now}} class="now"{{else if .Closed}} class="closed"{{end}}><p>{{if .Now}}● {{else if .Closed}}▲ {{end}}{{.Text}}</p>
         <ul>{{range .Places}}

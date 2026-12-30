@@ -81,6 +81,9 @@ func get(t *testing.T, h http.Handler, path string) (int, string) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 	b, _ := io.ReadAll(w.Result().Body)
+	if strings.Contains(string(b), ` style="`) {
+		t.Errorf("%s has a style in an element, which the policy of the page forbids", path)
+	}
 	return w.Code, string(b)
 }
 

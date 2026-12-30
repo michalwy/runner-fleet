@@ -112,7 +112,15 @@ html { scroll-padding-top: 56px; }
 /* Where new jobs go: a way for each kind of job, from the first places to the last. */
 .route h2 { margin: 0 0 10px; }
 .flows { display: flex; flex-wrap: wrap; gap: 12px; }
-.flow { display: flex; flex: var(--steps) 1 calc(var(--steps) * 265px); flex-direction: column; min-width: 0; max-width: calc(var(--steps) * 430px); padding: 10px 14px 14px; border-radius: 8px; background: var(--page); }
+.flow { --steps: 1; display: flex; flex: var(--steps) 1 calc(var(--steps) * 265px); flex-direction: column; min-width: 0; max-width: calc(var(--steps) * 430px); padding: 10px 14px 14px; border-radius: 8px; background: var(--page); }
+/* The page allows no style in an element, so the number of frames is counted here. */
+.flow:has(> ol > li:nth-child(2)) { --steps: 2; }
+.flow:has(> ol > li:nth-child(3)) { --steps: 3; }
+.flow:has(> ol > li:nth-child(4)) { --steps: 4; }
+.flow:has(> ol > li:nth-child(5)) { --steps: 5; }
+.flow:has(> ol > li:nth-child(6)) { --steps: 6; }
+.flow:has(> ol > li:nth-child(7)) { --steps: 7; }
+.flow:has(> ol > li:nth-child(8)) { --steps: 8; }
 .flow h3 { margin: 0 0 8px; }
 .flow :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
 .flow ol { display: flex; flex: 1; align-items: center; gap: 28px; }
