@@ -44,6 +44,9 @@ history: # keeps the minutes of the month
 what other repositories of your account use. The minutes are those of the clock: what a provider counts twice, such as Windows or a larger machine, counts once here. The hard limit is the budget at the
 provider: set it so that nothing is paid that you do not want.
 
+**In the first month the count is too low,** because the controller knows only the jobs since `elsewhere` and `history` are on. If free minutes were used before that, set `max_minutes_per_month: 1` until the month
+ends. Then no job goes there, because each needs room for 10 minutes.
+
 **If the use is not known, a place with a limit gets no job,** and the next one does: right after a start, when GitHub did not let the controller read the jobs for 30 minutes, or when the history did
 not answer for most of a day.
 
@@ -78,9 +81,14 @@ With another `route.label`, give the same one to the workflow as `label`.
 
 **A job has to run at each of its places:** they have other software, other caches and another number of CPUs.
 
-- **Without a controller** the route job waits, and so does the workflow. For a workflow that must go on, for example one that repairs the fleet, use
-  `label: ${{ vars.CI_ROUTE || 'fleet-route' }}`, and set the variable to `ubuntu-latest` when you need it. An ordinary runner then takes the route job, and its step names `reserve` (default
-  `ubuntu-latest`) for all jobs. This takes a minute of that runner.
+- **Make the route job a required check,** `route / route` with the names above. If it fails, GitHub skips the jobs behind it, and
+  [counts a skipped job as passed](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions), also one that is required. A pull request could then be
+  merged without its tests. A last job with `if: always()` that fails unless all others succeeded, and is required, does the same.
+- **Without a controller** the route job waits, and so does the workflow, also while GitHub and others still have free minutes. After
+  [24 hours](https://docs.github.com/en/actions/reference/limits) GitHub cancels it. If jobs must go on, for example those that repair the fleet, take the label from a variable:
+  `label: ${{ vars.CI_ROUTE || 'fleet-route' }}`. Set the variable to `ubuntu-latest`, or to the label of another provider, while no controller works, by hand or by a program that watches `runner_fleet_active`.
+  An ordinary runner then takes the route job, and its step names `reserve` (default `ubuntu-latest`) for all jobs. This takes a minute of that runner. A route job that waits already keeps its label: cancel that run and
+  start it again.
 - **Repeating:** "Re-run failed jobs" keeps the answer, so a job goes to the same place again. "Re-run all jobs" asks anew.
 - **Used up all the same?** A place that refuses a job lets it fail or wait. The controller does not move it. Lower the limit and repeat all jobs.
 - **A public repository** gets no answer, as it gets no VM.
