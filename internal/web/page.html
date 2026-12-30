@@ -51,14 +51,14 @@
 
 {{with .Route}}
 <section class="route" id="section-route" data-large>
-  <h2 title="Each job gets the first place in its line that has room. Only jobs of workflows that ask are meant: those of {{range $i, $r := .Repositories}}{{if $i}}, {{end}}{{$r}}{{end}}">Where new jobs go</h2>
+  <h2 title="Each job gets the first place in its line that has room. Places in one frame share the jobs. Only jobs of workflows that ask are meant: those of {{range $i, $r := .Repositories}}{{if $i}}, {{end}}{{$r}}{{end}}">Where new jobs go</h2>
   <div class="lines">
   {{range $.Routes}}<div><h3 title="Kind of job">{{.Kinds}}</h3>
-    <ol>{{range .Places}}
-      <li{{with .Class}} class="{{.}}"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{.Sent}} {{if eq .Sent 1}}job{{else}}jobs{{end}} sent here since the controller started">
+    <ol>{{range .Steps}}<li>{{range .}}
+      <div{{with .Class}} class="{{.}}"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{.Sent}} {{if eq .Sent 1}}job{{else}}jobs{{end}} sent here since the controller started">
         <p><b>{{if not .Fleet}}{{template "place" .Name}} {{end}}{{.Name}}</b> <span>{{if .Full}}▲ {{else if .Now}}● {{end}}{{.State}}</span></p>
-        <p><small>{{.Text}}{{with .Trouble}}, <span class="bad" title="The VM hours are used up, so jobs may wait long">▲ {{.}}</span>{{end}}</small>{{if and .MaxMinutes (not .Unknown)}}<meter max="{{.MaxMinutes}}" value="{{.Minutes}}" aria-hidden="true"></meter>{{else if and .MaxJobs (not .Unknown)}}<meter max="{{.MaxJobs}}" value="{{.Jobs}}" aria-hidden="true"></meter>{{end}}</p></li>
-    {{- end}}</ol></div>
+        <p><small>{{.Text}}{{with .Trouble}}, <span class="bad" title="The VM hours are used up, so jobs may wait long">▲ {{.}}</span>{{end}}</small>{{if and .MaxMinutes (not .Unknown)}}<meter max="{{.MaxMinutes}}" value="{{.Minutes}}" aria-hidden="true"></meter>{{else if and .MaxJobs (not .Unknown)}}<meter max="{{.MaxJobs}}" value="{{.Jobs}}" aria-hidden="true"></meter>{{end}}</p></div>
+    {{- end}}</li>{{end}}</ol></div>
   {{end}}</div>
 </section>
 {{end}}

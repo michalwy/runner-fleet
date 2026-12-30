@@ -110,7 +110,7 @@ func New(c *config.Config) *Router {
 	}
 	for name, ways := range c.Route.Kinds {
 		for _, w := range ways {
-			r.Kinds[name] = append(r.Kinds[name], Way{place(w.Target), w.Label()})
+			r.Kinds[name] = append(r.Kinds[name], Way{place(w.Target), w.Label(), w.Step})
 		}
 	}
 	for _, l := range c.Route.Limits {
@@ -469,11 +469,10 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
 		kind := status.RouteKind{Name: name}
 		for _, w := range r.Kinds[name] {
-			kind.Ways = append(kind.Ways, status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label})
+			kind.Ways = append(kind.Ways, status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label, Step: w.Step + 1})
 		}
-		now := first(r.Kinds[name], r.Limits, use)
-		kind.Now = slices.Index(r.Kinds[name], now)
-		kind.GoesTo = now.Name
+		kind.Now = next(r.Kinds[name], r.Limits, use)
+		kind.GoesTo = kind.Ways[kind.Now].Name
 		s.Kinds = append(s.Kinds, kind)
 	}
 	return s

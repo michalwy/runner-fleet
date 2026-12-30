@@ -120,3 +120,6 @@ route:
     release:
       - { place: Example, runs_on: example-large }
       - { profile: fleet-release }
+    shared:
+      - [{ place: GitHub, runs_on: ubuntu-22.04 }, { place: Example, runs_on: example-small }]
+      - { profile: fleet-release }

@@ -11,14 +11,14 @@ import (
 
 // routeRow is one or more kinds of jobs that have the same places.
 type routeRow struct {
-	Kinds  string
-	Places []routePlace
+	Kinds string
+	Steps [][]routePlace // in order; the places of a step share the jobs
 }
 
 // routePlace is a place in such a row, as it is now.
 type routePlace struct {
 	status.RoutePlace
-	Now     bool   // the next job goes there
+	Now     bool   // the next jobs go there
 	State   string // in a few words
 	Text    string // its limits
 	Trouble string // of the fleet: why jobs that go there may wait long
@@ -39,7 +39,7 @@ func (p routePlace) Class() string {
 func (o overview) Routes() (rows []routeRow) {
 	for _, k := range o.Route.Kinds {
 		i := slices.IndexFunc(o.Route.Kinds, func(other status.RouteKind) bool {
-			return slices.EqualFunc(k.Ways, other.Ways, func(a, b status.RouteWay) bool { return a.Name == b.Name && a.Fleet == b.Fleet })
+			return slices.EqualFunc(k.Ways, other.Ways, func(a, b status.RouteWay) bool { return a.Name == b.Name && a.Fleet == b.Fleet && a.Step == b.Step })
 		})
 		if first := o.Route.Kinds[i].Name; first != k.Name { // the same places in the same order are one row
 			for j := range rows {
@@ -52,9 +52,14 @@ func (o overview) Routes() (rows []routeRow) {
 		row := routeRow{Kinds: k.Name}
 		for n, w := range k.Ways {
 			for _, p := range o.Route.Places {
-				if p.Name == w.Name && p.Fleet == w.Fleet {
-					row.Places = append(row.Places, o.routePlace(p, n == k.Now))
+				if p.Name != w.Name || p.Fleet != w.Fleet {
+					continue
 				}
+				if n == 0 || w.Step != k.Ways[n-1].Step {
+					row.Steps = append(row.Steps, nil)
+				}
+				last := &row.Steps[len(row.Steps)-1]
+				*last = append(*last, o.routePlace(p, p.Full == "" && w.Step == k.Ways[k.Now].Step))
 			}
 		}
 		rows = append(rows, row)
@@ -69,7 +74,11 @@ func (o overview) routePlace(p status.RoutePlace, now bool) routePlace {
 	}
 	var limits []string
 	if p.MaxMinutes > 0 {
-		limits = append(limits, thousands(int(p.Minutes))+" of "+thousands(int(p.MaxMinutes))+" min")
+		if p.Minutes > p.MaxMinutes { // "2,578 of 1" says nothing
+			limits = append(limits, thousands(int(p.Minutes))+" min used, the limit is "+thousands(int(p.MaxMinutes)))
+		} else {
+			limits = append(limits, thousands(int(p.Minutes))+" of "+thousands(int(p.MaxMinutes))+" min used")
+		}
 	}
 	if p.MaxJobs > 0 {
 		limits = append(limits, thousands(p.Jobs)+" of "+thousands(p.MaxJobs)+" jobs")
