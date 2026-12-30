@@ -106,7 +106,20 @@ With another `route.label`, give the same one to the workflow as `label`.
 
 ## What it does
 
-The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route`, and these [metrics](watching.md#metrics) are there only with `route`:
+**The page of the fleet shows where new jobs go now,** in a block above the jobs that is there only with `route`. It has a line for each kind of job, with its places in order. Kinds with the same places share a line. The green one gets the next job.
+
+| At a place | Meaning |
+|---|---|
+| **jobs go here now** | It is the first one with room |
+| **has room** | It would take jobs, but one before it does |
+| **no minutes until 1 Jan** | `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC |
+| **full** | It has `max_jobs` jobs |
+| **use not known** | The limit cannot be checked, so it gets no job. Point at it to see why. This is normal in the first minutes after a start |
+
+Below are the minutes and jobs that a place has, and its limits. "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see how many jobs were
+sent there since the controller started, and at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
+
+The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:
 
 | Metric | What it says |
 |---|---|

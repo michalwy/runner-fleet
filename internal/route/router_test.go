@@ -201,9 +201,21 @@ func TestLimits(t *testing.T) {
 		if p := place(b.Status(b.State()), "GitHub"); p.Minutes != 62 || p.MaxMinutes != 100 || p.Unknown != "" {
 			t.Errorf("minutes: %+v", p)
 		}
+		goes := func(want string, full status.Full) {
+			t.Helper()
+			s := b.Status(b.State())
+			if k := s.Kinds[0]; k.Name != "test" || k.GoesTo != want || k.Ways[k.Now].Name != want || place(s, "GitHub").Full != full {
+				t.Errorf("the next job goes to %+v, and GitHub: %q, want %s and %q", k, place(s, "GitHub").Full, want, full)
+			}
+		}
+		goes("GitHub", "")
 		_, labels := b.ask("a: test * 6")
 		if got := fmt.Sprint(labels["a"]); got != "[ubuntu-24.04 ubuntu-24.04 ubuntu-24.04 example-2 example-2 fleet]" {
 			t.Errorf("first: %s", got)
+		}
+		goes("fleet", status.FullMinutes)
+		if p := place(b.Status(b.State()), "Example"); p.Full != status.FullJobs {
+			t.Errorf("Example has all its jobs: %+v", p)
 		}
 		if _, labels := b.ask("a: test"); labels["a"] != "fleet" {
 			t.Errorf("those that nobody has seen yet do not count: %v", labels)
@@ -234,6 +246,7 @@ func TestLimits(t *testing.T) {
 		if _, labels := b.ask("a: test"); labels["a"] != "fleet" {
 			t.Errorf("nobody knows the use, and still: %v", labels)
 		}
+		goes("fleet", status.FullUnknown)
 		b.change(func() { b.fleet.Elsewhere.Read, b.broken = nil, true })
 		time.Sleep(6 * time.Hour)
 		if p := place(b.Status(b.State()), "GitHub"); p.Unknown != "" || p.Minutes != 65 {

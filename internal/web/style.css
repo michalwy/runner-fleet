@@ -93,6 +93,26 @@ html { scroll-padding-top: 56px; }
   #figures h2 span, #figures .forecast span { display: none; }
   #figures .forecast { font-size: 12px; }
 }
+/* Where new jobs go: the places of each kind of job, in order. */
+.route { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 16px; }
+.route h2 { margin: 0; }
+.route .lines { display: grid; flex: 1 1 600px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 800px), 1fr)); gap: 8px 32px; min-width: 0; }
+.route .lines > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.route h3 { min-width: 84px; margin: 0; font-size: 14px; }
+.route ol { display: flex; flex: 1; flex-wrap: wrap; gap: 8px 24px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.route li { position: relative; flex: 1 1 200px; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); font-size: 14px; }
+.route li + li::before { content: "›"; position: absolute; top: 50%; left: -17px; translate: 0 -50%; color: var(--quiet); font-size: 18px; }
+.route li p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; white-space: nowrap; }
+.route li p > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.route li span { color: var(--quiet); font-size: 13px; }
+.route li small { font-variant-numeric: tabular-nums; }
+.route li small .bad { color: var(--bad); }
+.route li .letter { color: #ffffff; font-size: 11px; }
+.route meter { flex: 0 1000 90px; width: 90px; min-width: 30px; } /* it gives way to the text */
+.route .now { border-color: var(--good); }
+.route .now p > span { color: var(--good); }
+.route .closed p > span { color: var(--leaves); }
+@media (max-width: 760px) { .route ol { flex-basis: 100%; flex-direction: column; } .route li { flex: none; } .route li + li::before { display: none; } }
 meter { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; background: none; appearance: none; }
 meter::-webkit-meter-inner-element { display: block; }
 meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; background: var(--track); }
@@ -352,7 +372,7 @@ button.other { background: none; color: var(--fill); }
 #large h1 { font-size: 18px; }
 #large :is(.pages, .leave) { display: none; }
 #large #zoom { align-self: center; margin-left: -8px; }
-#large > .figures { padding: 10px 16px; }
+#large > :is(.figures, .route) { padding: 10px 16px; }
 #large > .figures p:not(.forecast) { font-size: 26px; }
 #large > .pair > section { height: 80dvh; max-height: none; }
 #large > .pair > #section-vms { height: auto; }
@@ -361,7 +381,7 @@ button.other { background: none; color: var(--fill); }
 html:has(#large) { overflow: hidden; scrollbar-gutter: stable; }
 @media (max-width: 1399px) { /* here the lists come first, and the view scrolls */
   #large { width: calc(100vw - 16px); height: calc(100dvh - 16px); padding: 8px; }
-  #large > .figures { order: 1; }
+  #large > :is(.figures, .route) { order: 1; }
 }
 @media (min-width: 1400px) { /* all in sight: the jobs get what the VMs do not need */
   #large > .pair { flex: 1; min-height: 360px; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 356px; }
