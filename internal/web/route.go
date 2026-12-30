@@ -9,107 +9,144 @@ import (
 	"github.com/michalwy/runner-fleet/internal/status"
 )
 
-// routeRow is one or more kinds of jobs that have the same places.
-type routeRow struct {
+// routeFlow is one or more kinds of jobs that have the same places in the same order.
+type routeFlow struct {
 	Kinds string
-	Steps [][]routePlace // in order; the places of a step share the jobs
+	Steps []routeStep
 }
 
-// routePlace is a place in such a row, as it is now.
+// routeStep is a position in the order. Its places share the jobs.
+type routeStep struct {
+	Places []routePlace
+	Now    bool   // the next jobs go there
+	Closed bool   // none of its places gets a job, and that is not only because the controller has just started
+	Text   string // when it gets jobs
+}
+
+// routePlace is a place in a step, as it is now.
 type routePlace struct {
 	status.RoutePlace
-	CountsAs float64 // with the label of this kind of job
-	Now      bool    // the next jobs go there
-	State    string  // in a few words
-	Text     string  // its limits
-	Trouble  string  // of the fleet: why jobs that go there may wait long
+	CountsAs    float64 // with the label of this kind of job
+	Text        string  // the most important number, or why it gets no job
+	All         string  // its use of all its limits
+	Counting    bool    // the controller has just started and does not know the use yet
+	Value, Most float64 // the use as a part of the limit, if Most is not 0
+	Trouble     string  // of the fleet: why jobs that go there may wait long
 }
 
-// Class is the colour of the state.
-func (p routePlace) Class() string {
-	switch {
-	case p.Full != "":
-		return "closed"
-	case p.Now:
-		return "now"
-	}
-	return ""
-}
-
-// Routes has the places of each kind of job in order.
-func (o overview) Routes() (rows []routeRow) {
+// Routes has the way of each kind of job.
+func (o overview) Routes() (flows []routeFlow) {
 	for _, k := range o.Route.Kinds {
 		i := slices.IndexFunc(o.Route.Kinds, func(other status.RouteKind) bool {
 			return slices.EqualFunc(k.Ways, other.Ways, func(a, b status.RouteWay) bool {
 				return a.Name == b.Name && a.Fleet == b.Fleet && a.Step == b.Step && a.CountsAs == b.CountsAs
 			})
 		})
-		if first := o.Route.Kinds[i].Name; first != k.Name { // the same places in the same order are one row
-			for j := range rows {
-				if name, _, _ := strings.Cut(rows[j].Kinds, ", "); name == first {
-					rows[j].Kinds += ", " + k.Name
+		if first := o.Route.Kinds[i].Name; first != k.Name { // the same places in the same order are one flow
+			for j := range flows {
+				if name, _, _ := strings.Cut(flows[j].Kinds, ", "); name == first {
+					flows[j].Kinds += ", " + k.Name
 				}
 			}
 			continue
 		}
-		row := routeRow{Kinds: k.Name}
+		flow := routeFlow{Kinds: k.Name}
 		for n, w := range k.Ways {
 			for _, p := range o.Route.Places {
 				if p.Name != w.Name || p.Fleet != w.Fleet {
 					continue
 				}
 				if n == 0 || w.Step != k.Ways[n-1].Step {
-					row.Steps = append(row.Steps, nil)
+					flow.Steps = append(flow.Steps, routeStep{Now: w.Step == k.Ways[k.Now].Step})
 				}
-				last := &row.Steps[len(row.Steps)-1]
+				last := &flow.Steps[len(flow.Steps)-1]
 				p.Full = w.Full
-				one := o.routePlace(p, p.Full == "" && w.Step == k.Ways[k.Now].Step)
+				one := o.routePlace(p)
 				one.CountsAs = w.CountsAs
-				*last = append(*last, one)
+				last.Places = append(last.Places, one)
 			}
 		}
-		rows = append(rows, row)
+		before := true // the step that gets the jobs
+		for i := range flow.Steps {
+			s := &flow.Steps[i]
+			has := func(of func(routePlace) bool) bool { return slices.ContainsFunc(s.Places, of) }
+			switch {
+			case s.Now:
+				s.Text, before = "Jobs go here now", false
+			case !before && len(flow.Steps[i-1].Places) > 1:
+				s.Text = "When those are full"
+			case !before:
+				s.Text = "When it is full"
+			case !has(func(p routePlace) bool { return !p.Counting }):
+				s.Text = "Just started"
+			case has(func(p routePlace) bool { return p.Full == status.FullUnknown }):
+				s.Text, s.Closed = "Skipped", true
+			default:
+				s.Text, s.Closed = "Full", true
+			}
+		}
+		flows = append(flows, flow)
 	}
-	return rows
+	return flows
 }
 
-func (o overview) routePlace(p status.RoutePlace, now bool) routePlace {
-	one := routePlace{RoutePlace: p, Now: now, State: "has room"}
-	if now {
-		one.State = "jobs go here now"
-	}
-	var limits []string
+func (o overview) routePlace(p status.RoutePlace) routePlace {
+	one := routePlace{RoutePlace: p}
+	var minutes, jobs string
 	if p.MaxMinutes > 0 {
-		unit := " min"
-		if p.Weighted {
-			unit = " counted min"
-		}
+		minutes = thousands(int(p.Minutes)) + " of " + thousands(int(p.MaxMinutes)) + " min"
+		one.All = minutes + " used"
 		if p.Minutes > p.MaxMinutes { // "2,578 of 1" says nothing
-			limits = append(limits, thousands(int(p.Minutes))+unit+" used, the limit is "+thousands(int(p.MaxMinutes)))
-		} else {
-			limits = append(limits, thousands(int(p.Minutes))+" of "+thousands(int(p.MaxMinutes))+unit+" used")
+			minutes = thousands(int(p.Minutes)) + " min"
+			one.All = minutes + " used, the limit is " + thousands(int(p.MaxMinutes))
 		}
 	}
 	if p.MaxJobs > 0 {
-		limits = append(limits, thousands(p.Jobs)+" of "+thousands(p.MaxJobs)+" jobs")
+		jobs = thousands(p.Jobs) + " of " + thousands(p.MaxJobs) + " jobs"
+		if one.All != "" {
+			one.All += ", "
+		}
+		one.All += jobs
 	}
-	switch p.Full {
-	case status.FullMinutes:
+	switch {
+	case p.Full == status.FullMinutes:
 		t := o.Now.UTC()
-		one.State = "no minutes until " + time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format("2 Jan")
-	case status.FullJobs:
-		one.State = "full"
-	case status.FullUnknown:
-		one.State, limits = "use not known", []string{"no job until it is"}
-	}
-	one.Text = strings.Join(limits, ", ")
-	if !p.Limited {
+		one.Text = "no minutes until " + time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format("2 Jan")
+	case p.Full == status.FullUnknown:
+		one.Text, one.All, one.Counting = "use not known", "", o.Route.Starting
+		if one.Counting {
+			one.Text = "counting"
+		}
+	case p.Full == status.FullJobs:
+		one.Text = jobs
+	case !p.Limited:
 		one.Text = "no limit"
+		if p.Fleet {
+			one.Text = o.jobsOf(p.Name) + ", no limit"
+		}
+	case minutes == "" || jobs != "" && float64(p.Jobs)/float64(p.MaxJobs) > p.Minutes/p.MaxMinutes: // of two limits the one that is used more
+		one.Text, one.Value, one.Most = jobs, float64(p.Jobs), float64(p.MaxJobs)
+	default:
+		one.Text, one.Value, one.Most = minutes, p.Minutes, p.MaxMinutes
 	}
 	if p.Fleet && o.HoursUsed() {
 		one.Trouble = "no new VMs"
 	}
 	return one
+}
+
+// jobsOf says how many jobs of a profile wait or run.
+func (o overview) jobsOf(profile string) string {
+	n := 0
+	for _, q := range o.Queues {
+		if q.Profile == profile {
+			n += q.AllWaiting() + q.Running
+		}
+	}
+	if n == 1 {
+		return "1 job"
+	}
+	return thousands(n) + " jobs"
 }
 
 // thousands writes 1600 as 1,600.

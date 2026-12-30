@@ -38,6 +38,8 @@ const (
 	// old is when it is given up in any case.
 	old = 6 * time.Hour
 
+	// starting is how long it is normal that the use of the places is not known. It usually takes 2 minutes.
+	starting = 5 * time.Minute
 	// tooOld is how long ago the jobs elsewhere may have been read so that the limits can be checked.
 	tooOld = 30 * time.Minute
 	// The minutes of a month come from the history up to a time, and after it from the jobs of the last 24 hours, which are known without it.
@@ -75,6 +77,7 @@ type Router struct {
 	Log          *slog.Logger
 
 	mu     sync.Mutex
+	began  time.Time
 	booked map[booking]*booked
 	month  counted
 	sent   map[Place]int
@@ -129,6 +132,9 @@ func New(c *config.Config) *Router {
 
 // Run answers until the context ends.
 func (r *Router) Run(ctx context.Context) {
+	r.mu.Lock()
+	r.began = time.Now()
+	r.mu.Unlock()
 	var all sync.WaitGroup
 	defer all.Wait()
 	if r.Minutes != nil {
@@ -455,7 +461,7 @@ func (r *Router) ask(ctx context.Context) {
 func (r *Router) Status(f status.Fleet) *status.Route {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := &status.Route{Label: r.Label, Failed: r.failed}
+	s := &status.Route{Label: r.Label, Failed: r.failed, Starting: time.Since(r.began) < starting}
 	use := r.use(f, "", time.Now())
 	places := map[Place]float64{} // the least that a job counts there
 	weighted := map[Place]bool{}

@@ -51,14 +51,16 @@
 
 {{with .Route}}
 <section class="route" id="section-route" data-large>
-  <h2 title="Each job gets the first place in its line that has room. Places in one frame share the jobs. Only jobs of workflows that ask are meant: those of {{range $i, $r := .Repositories}}{{if $i}}, {{end}}{{$r}}{{end}}">Where new jobs go</h2>
-  <div class="lines">
-  {{range $.Routes}}<div><h3 title="Kind of job">{{.Kinds}}</h3>
-    <ol>{{range .Steps}}<li>{{range .}}
-      <div{{with .Class}} class="{{.}}"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{if and .Weighted .MaxMinutes}}A minute of such a job counts as {{.CountsAs}} there. {{end}}{{.Sent}} {{if eq .Sent 1}}job{{else}}jobs{{end}} sent here since the controller started">
-        <p><b>{{if not .Fleet}}{{template "place" .Name}} {{end}}{{.Name}}</b> <span>{{if .Full}}▲ {{else if .Now}}● {{end}}{{.State}}</span></p>
-        <p><small>{{.Text}}{{with .Trouble}}, <span class="bad" title="The VM hours are used up, so jobs may wait long">▲ {{.}}</span>{{end}}</small>{{if and .MaxMinutes (not .Unknown)}}<meter max="{{.MaxMinutes}}" value="{{.Minutes}}" aria-hidden="true"></meter>{{else if and .MaxJobs (not .Unknown)}}<meter max="{{.MaxJobs}}" value="{{.Jobs}}" aria-hidden="true"></meter>{{end}}</p></div>
-    {{- end}}</li>{{end}}</ol></div>
+  <h2 title="Each job goes along the arrows to the first frame in which a place has room. The places of a frame share the jobs. Only jobs of workflows that ask are meant: those of {{range $i, $r := .Repositories}}{{if $i}}, {{end}}{{$r}}{{end}}">Where new jobs go</h2>
+  <div class="flows">
+  {{range $.Routes}}<div class="flow" style="--steps:{{len .Steps}}"><h3 title="{{if gt (len .Steps) 1}}These jobs have the same places in the same order{{else}}These jobs have one place{{end}}">{{.Kinds}}</h3>
+    <ol>{{range .Steps}}
+      <li{{if .Now}} class="now"{{else if .Closed}} class="closed"{{end}}><p>{{if .Now}}● {{else if .Closed}}▲ {{end}}{{.Text}}</p>
+        <ul>{{range .Places}}
+          <li{{if .Counting}} class="counting"{{else if .Full}} class="full"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{with .All}}{{.}}. {{end}}{{if and .Weighted .MaxMinutes}}These are minutes as the place counts them: one of such a job counts as {{.CountsAs}}. {{end}}{{.Sent}} {{if eq .Sent 1}}job{{else}}jobs{{end}} sent here since the controller started">
+            <b>{{if not .Fleet}}{{template "place" .Name}} {{end}}{{.Name}}</b>{{if .Most}}<meter max="{{.Most}}" value="{{.Value}}" aria-hidden="true"></meter>{{end}}<small>{{if .Counting}}<i class="works"></i> {{end}}{{with .Trouble}}<span class="bad" title="The VM hours are used up, so jobs may wait long">▲ {{.}}</span>, {{end}}{{.Text}}</small></li>
+        {{- end}}</ul></li>
+    {{- end}}</ol></div>
   {{end}}</div>
 </section>
 {{end}}

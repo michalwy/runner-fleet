@@ -93,28 +93,32 @@ html { scroll-padding-top: 56px; }
   #figures h2 span, #figures .forecast span { display: none; }
   #figures .forecast { font-size: 12px; }
 }
-/* Where new jobs go: the places of each kind of job, in order. */
-.route { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 16px; }
-.route h2 { margin: 0; }
-.route .lines { display: grid; flex: 1 1 600px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 800px), 1fr)); gap: 8px 32px; min-width: 0; }
-.route .lines > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
-.route h3 { min-width: 84px; margin: 0; font-size: 14px; }
-.route ol { display: flex; flex: 1; flex-wrap: wrap; gap: 8px 24px; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.route li { position: relative; display: flex; flex: 1 1 200px; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.route li:has(> :nth-child(2)) { flex: 2 1 420px; padding: 4px; border: 1px dashed var(--quiet); border-radius: 9px; } /* they share the jobs */
-.route li > div { flex: 1 1 200px; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); font-size: 14px; }
-.route li + li::before { content: "›"; position: absolute; top: 50%; left: -17px; translate: 0 -50%; color: var(--quiet); font-size: 18px; }
-.route li p { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; white-space: nowrap; }
-.route li p > :first-child { overflow: hidden; text-overflow: ellipsis; }
-.route li span { color: var(--quiet); font-size: 13px; }
-.route li small { font-variant-numeric: tabular-nums; }
-.route li small .bad { color: var(--bad); }
-.route li .letter { color: #ffffff; font-size: 11px; }
-.route meter { flex: 0 1000000 90px; width: 90px; min-width: 30px; } /* it gives way to the text */
-.route .now { border-color: var(--good); }
-.route .now p > span { color: var(--good); }
-.route .closed p > span { color: var(--leaves); }
-@media (max-width: 760px) { .route ol { flex-basis: 100%; flex-flow: column nowrap; } .route li:nth-child(n) { flex: none; flex-flow: column nowrap; } .route li > div { flex: none; } .route li + li::before { display: none; } }
+/* Where new jobs go: a way for each kind of job, from the first places to the last. */
+.route h2 { margin: 0 0 10px; }
+.flows { display: flex; flex-wrap: wrap; gap: 12px; }
+.flow { display: flex; flex: var(--steps) 1 calc(var(--steps) * 265px); flex-direction: column; min-width: 0; max-width: calc(var(--steps) * 430px); padding: 10px 14px 14px; border-radius: 8px; background: var(--page); }
+.flow h3 { margin: 0 0 8px; }
+.flow :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+.flow ol { display: flex; flex: 1; align-items: center; gap: 28px; }
+.flow ol > li { position: relative; flex: 1 1 0; min-width: 0; padding: 7px 12px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.flow ol > li + li::before { content: "›"; position: absolute; top: 50%; left: -29px; width: 28px; translate: 0 -50%; color: var(--quiet); font-size: 20px; line-height: 1; text-align: center; }
+.flow p { margin: 0 0 3px; color: var(--quiet); font-size: 12px; }
+.flow .now { border-color: var(--good); background: color-mix(in srgb, var(--good) 7%, var(--card)); }
+.flow .now > p { color: var(--good); font-weight: 600; }
+.flow .closed > p { color: var(--leaves); }
+.flow ul { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; }
+.flow ul > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; height: 26px; font-size: 14px; white-space: nowrap; }
+.flow small { overflow: hidden; font-variant-numeric: tabular-nums; text-align: right; text-overflow: ellipsis; }
+.flow b + small { grid-column: 2 / -1; } /* no bar */
+.flow meter { min-width: 0; margin-top: 3px; }
+.flow .full b { color: var(--quiet); font-weight: normal; }
+.flow .full small { color: var(--leaves); }
+@media (max-width: 760px) { /* from top to bottom */
+  .flow { flex: 1 1 100%; }
+  .flow ol { flex-direction: column; align-items: stretch; }
+  .flow ol > li { flex: none; }
+  .flow ol > li + li::before { top: -15px; left: calc(50% - 14px); rotate: 90deg; }
+}
 meter { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; background: none; appearance: none; }
 meter::-webkit-meter-inner-element { display: block; }
 meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; background: var(--track); }
@@ -374,7 +378,7 @@ button.other { background: none; color: var(--fill); }
 #large h1 { font-size: 18px; }
 #large :is(.pages, .leave) { display: none; }
 #large #zoom { align-self: center; margin-left: -8px; }
-#large > :is(.figures, .route) { padding: 10px 16px; }
+#large > .figures { padding: 10px 16px; }
 #large > .figures p:not(.forecast) { font-size: 26px; }
 #large > .pair > section { height: 80dvh; max-height: none; }
 #large > .pair > #section-vms { height: auto; }

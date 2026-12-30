@@ -83,6 +83,8 @@ type Route struct {
 	Failed int          `json:"failed_answers"` // questions since the start that could not be answered
 	// Repositories are those whose workflows may ask.
 	Repositories []string `json:"repositories"`
+	// Starting means that the controller has just started, so it is normal that a use is not known yet.
+	Starting bool `json:"starting,omitempty"`
 }
 
 // RouteKind is a kind of job with its places in order.

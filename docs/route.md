@@ -138,18 +138,24 @@ With another `route.label`, give the same one to the workflow as `label`.
 
 ## What it does
 
-**The page of the fleet shows where new jobs go now,** in a block above the jobs that is there only with `route`. It has a line for each kind of job, with its places in order. Kinds with the same places share a line. The green ones get the next jobs.
+**The page of the fleet shows where new jobs go now,** in a block above the jobs that is there only with `route`. Each kind of job has its own way from left to right. Kinds with exactly the same way share one. A frame is one position in the order, with its places below each other: more than one if they are [side by side](#places-side-by-side), so that they share the jobs. The arrow leads to the frame that gets jobs when the one before it is full.
 
-| At a place | Meaning |
+| Above a frame | Meaning |
 |---|---|
-| **jobs go here now** | It is the first one with room. Of places [side by side](#places-side-by-side), in one frame, several can say so, because they share the jobs |
-| **has room** | It would take jobs, but one before it does |
-| **no minutes until 1 Jan** | `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC |
-| **full** | It has `max_jobs` jobs |
-| **use not known** | The limit cannot be checked, so it gets no job. Point at it to see why. This is normal in the first minutes after a start |
+| **Jobs go here now**, in green | It is the first one in which a place has room |
+| **When it is full**, **When those are full** | It gets jobs only when the frame before it is full |
+| **Full** | None of its places has room |
+| **Just started** | The controller still counts what is used, so these places get no job. This usually takes about 2 minutes |
+| **Skipped** | The limit of a place cannot be checked, and no other one there has room. Point at the place to see why |
 
-Below are the minutes that all jobs there used this month, the jobs that are there now, and the limits. The minutes can be above a limit that was set later, or because a job took longer than thought. With `counts_as` they are called counted minutes, because they are not those of the clock. "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see how many jobs were
-sent there since the controller started, and at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
+A place shows the minutes that all jobs there used this month, or the jobs that are there now: the limit that is used more. A profile without a limit has the number of its jobs that wait or run. In amber it says why it gets no job:
+
+- `no minutes until 1 Jan`: `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC.
+- `10 of 10 jobs`: it has `max_jobs` jobs.
+- `use not known`: see "Skipped".
+
+"No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see the use of all its limits, and how many jobs were sent there since the controller started. The minutes can be above
+a limit that was set later, or because a job took longer than thought. With `counts_as` they are not those of the clock. Point at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
 
 The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:
 
