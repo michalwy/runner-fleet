@@ -41,6 +41,12 @@ install -m 0755 images/vm/bundle-install.sh "$work/install.sh"
 install -m 0644 images/vm/runner-fleet-agent.service "$work"
 tar --create --file "$out/tools.tar" --directory "$work" --owner 0 --group 0 .
 
-docker build --tag runner-fleet-job images/job
-docker save runner-fleet-job | zstd -T0 -10 --quiet -o "$out/job-image.tar.zst"
+# The layers themselves are packed with zstd. Docker packs them with gzip by default, and then every VM needs more than twice as long to load
+# the image. A builder of its own, because the usual one of an older Docker can't do this. The outer zstd only gives the file its format.
+builder=runner-fleet-bundle-$$
+docker buildx create --name "$builder" --driver docker-container --driver-opt "image=$buildkit" > /dev/null
+trap 'docker buildx rm --force "$builder" > /dev/null; rm -rf "$work"' EXIT
+docker buildx build --builder "$builder" --tag runner-fleet-job --provenance false \
+  --output "type=docker,compression=zstd,compression-level=10,force-compression=true,dest=$work/job-image.tar" images/job
+zstd -T0 -1 --quiet "$work/job-image.tar" -o "$out/job-image.tar.zst"
 ls -l "$out"
