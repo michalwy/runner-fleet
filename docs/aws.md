@@ -228,7 +228,8 @@ images/vm/build-aws.sh eu-central-1 subnet-0123456789abcdef0
 ```
 
 builds the image with your own account (the `aws` program, signed in). It creates one VM for about ten minutes, which costs some cents. The image has the
-tag `runner-fleet-image=runner-fleet`; the controller takes the newest one with it. Build it again now and then, as [at Google](setup.md#2-vm-image).
+tag `runner-fleet-image=runner-fleet`; the controller takes the newest one with it. Build it again now and then, as [at Google](setup.md#2-vm-image). An image from before the end of December 2026 works, but the first job on each
+new VM waits about half a minute longer: [why](design.md#the-first-try-at-aws).
 
 Every region needs its own copy. The tag must come along:
 

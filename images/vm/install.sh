@@ -36,8 +36,8 @@ docker rmi "$golang" > /dev/null
 docker builder prune --all --force > /dev/null
 
 install -m 0755 images/vm/local-disk.sh /usr/local/sbin/runner-fleet-disk
-install -m 0644 images/vm/runner-fleet-agent.service images/vm/runner-fleet-disk.service /etc/systemd/system/
-systemctl enable runner-fleet-agent runner-fleet-disk
+install -m 0644 images/vm/runner-fleet-{agent,disk,ahead}.service /etc/systemd/system/
+systemctl enable runner-fleet-agent runner-fleet-disk runner-fleet-ahead
 
 # A VM lives for hours, so updates come with the next image and not in the middle of a job.
 systemctl mask --now apt-daily.timer apt-daily-upgrade.timer

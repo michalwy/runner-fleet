@@ -69,9 +69,20 @@ echo "the user $inside in the job is $outside on the VM"
 
 test -x /usr/local/bin/runner-fleet-agent
 systemctl is-enabled runner-fleet-agent
-# A VM from the bundle does nothing about local disks: that cloud has none.
-[ "${1:-}" != bundle ] || exit 0
+# A VM from the bundle does nothing about local disks: that cloud has none. But its Docker is as new as that of a real VM, while GitHub's own one
+# keeps the images elsewhere. So here each step of the reading in advance must find its files.
+if [ "${1:-}" = bundle ]; then
+  runner-fleet-agent -read-ahead | tee /tmp/ahead.log
+  [ "$(jq --slurp 'length == 4 and all(.files > 0 and .mb > 0)' /tmp/ahead.log)" = true ]
+  exit
+fi
 systemctl is-enabled runner-fleet-disk
+systemctl is-enabled runner-fleet-ahead
+systemd-analyze verify /etc/systemd/system/runner-fleet-ahead.service
+# Only at AWS. This machine is of another maker, and with its name the same condition holds.
+condition=$(sed -n '/^ConditionFirmware=/p' /etc/systemd/system/runner-fleet-ahead.service)
+if systemd-analyze condition "$condition"; then exit 1; fi
+systemd-analyze condition "${condition/Amazon EC2/$(cat /sys/class/dmi/id/sys_vendor)}"
 # A VM without a local disk keeps everything on its own one. Some of GitHub's machines have a local disk, so this shows the script none.
 mkdir -p /tmp/no-local-disk
 printf '#!/bin/sh\necho "/dev/nvme0n1 Amazon Elastic Block Store"\n' > /tmp/no-local-disk/lsblk
