@@ -50,6 +50,28 @@ ends. Then no job goes there, because each needs room for 10 minutes.
 **If the use is not known, a place with a limit gets no job,** and the next one does: right after a start, when GitHub did not let the controller read the jobs for 30 minutes, or when the history did
 not answer for most of a day.
 
+## Another provider
+
+A provider that takes jobs by a label of its own needs only configuration, and no workflow changes. For example [Avrea](https://docs.avrea.com/runners/), as an addition to the settings above:
+
+```yaml
+route:
+  kinds:
+    test:
+      - { place: Avrea, runs_on: avrea-ubuntu-24.04-2-vcpu }
+      - { profile: fleet }
+  limits:
+    - { place: Avrea, max_minutes_per_month: 2400, max_jobs: 10 }
+elsewhere:
+  places:
+    - { name: Avrea, labels: ["avrea*"], prices: { "avrea-ubuntu-*-2-vcpu": 0.004 } }
+```
+
+First set up the provider for the repository, usually by installing its GitHub App. A job with a label that nobody serves waits until GitHub cancels it.
+
+**Free credit in money is not free minutes.** Avrea gives 12 USD a month ([December 2026](https://avrea.com/pricing)): 3000 minutes with 2 CPUs, but only 1500 with 4. The limit counts minutes, so set it for the
+largest machine that you use there. Look up what happens when the credit is used up: [without a payment method](https://docs.avrea.com/billing/) Avrea starts no more jobs, and with one you pay.
+
 ## Workflow
 
 ```yaml
