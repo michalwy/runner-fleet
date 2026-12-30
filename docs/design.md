@@ -391,7 +391,7 @@ run or even read, except for that input. The labels in the answer come from the 
 - What is not known is no room: without fresh numbers a place with a limit gets nothing. The last place of each kind has no limit, so every job has somewhere to go.
 
 *Seen in a trial with real GitHub, December 2026:* the answer came 1.3 to 1.4 seconds after the job was noticed, GitHub listed no billable minutes for it, jobs ran at GitHub and at another provider as told,
-and repeating the failed jobs kept the labels. *To verify:* runners that wait for hours, many questions at once, and what each provider does when its minutes are used up.
+and repeating the failed jobs kept the labels. The first question of a real workflow was answered within two seconds, also December 2026. *To verify:* runners that wait for hours, many questions at once, and what each provider does when its minutes are used up.
 
 ## 5. Configuration
 
