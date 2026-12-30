@@ -34,6 +34,9 @@ func TestRoute(t *testing.T) {
 		"a label too many":       {"      - { profile: fleet }", "      - { profile: fleet, runs_on: x }", "a profile is its own label"},
 		"a label of another":     {"runs_on: ubuntu-24.04", "runs_on: example-large", "its limit would not count it"},
 		"a profile not for it":   {"profiles: [fleet, fleet-release], priority", "profiles: [fleet], priority", `"fleet-release", which is not in its profiles`},
+		"shared without a limit": {"    - { place: Example, max_minutes_per_month: 500 }\n", "", "kinds.shared[1]: places that share the jobs need a limit each"},
+		"a position of nothing":  {"      - [{ place: GitHub, runs_on: ubuntu-22.04 }, { place: Example, runs_on: example-small }]", "      - []", "has no place"},
+		"a misspelled field":     {"runs_on: example-small", "run_on: example-small", "run_on"},
 		"minutes and no history": {part("history:", "elsewhere:"), "", "it needs history"},
 		"nobody looks elsewhere": {part("elsewhere:", "route:"), "", "it needs elsewhere"},
 	} {
@@ -50,5 +53,11 @@ func TestRoute(t *testing.T) {
 	}
 	if w := c.Route.Kinds["test"]; len(w) != 3 || w[0].Label() != "ubuntu-24.04" || w[1].Label() != "fleet" || c.Route.Limits[0].MaxMinutes != 2000 || c.Route.Limits[2].MaxJobs != 20 {
 		t.Errorf("%+v", c.Route)
+	}
+	if w := c.Route.Kinds["test"]; w[0].Step != 0 || w[1].Step != 1 || w[2].Step != 2 {
+		t.Errorf("places in order: %+v", w)
+	}
+	if w := c.Route.Kinds["shared"]; len(w) != 3 || w[0].Step != 0 || w[1].Step != 0 || w[2].Step != 1 || w[1].Label() != "example-small" {
+		t.Errorf("places that share the jobs: %+v", w)
 	}
 }

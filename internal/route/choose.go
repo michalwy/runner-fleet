@@ -31,6 +31,7 @@ type Place struct {
 type Way struct {
 	Place
 	Label string
+	Step  int // the position in the order; places with the same one share the jobs
 }
 
 // Limit is how much a place may get. 0: there is no such limit.
@@ -67,17 +68,37 @@ func (l Limit) full(u Use) status.Full {
 	return ""
 }
 
-// first returns the first place with room. The last one has no limit.
-func first(ways []Way, limits map[Place]Limit, use map[Place]Use) Way {
-	for _, w := range ways {
-		if limits[w.Place].full(use[w.Place]) == "" {
-			return w
-		}
+// used is the part of the limit that is used, of the two the larger one.
+func (l Limit) used(u Use) (part float64) {
+	if l.Minutes > 0 {
+		part = u.Minutes / l.Minutes
 	}
-	return ways[len(ways)-1]
+	if l.Jobs > 0 {
+		part = max(part, float64(u.Jobs)/float64(l.Jobs))
+	}
+	return part
 }
 
-// Choose gives each job the label of the first place of its kind that has room, after those before it. The last place of a kind has no limit. It
+// next returns which place gets the next job: the first one with room, or of those that share the jobs with it the one that has used the smallest part
+// of its limit. So they are used up at about the same time. The last place has no limit.
+func next(ways []Way, limits map[Place]Limit, use map[Place]Use) int {
+	best := -1
+	for i, w := range ways {
+		if best >= 0 && w.Step != ways[best].Step {
+			break
+		}
+		limit, u := limits[w.Place], use[w.Place]
+		if limit.full(u) == "" && (best < 0 || limit.used(u) < limits[ways[best].Place].used(use[ways[best].Place])) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return len(ways) - 1
+	}
+	return best
+}
+
+// Choose gives each job the label of the place of its kind that is next, after those before it. The last place of a kind has no limit. It
 // returns a label or a list of labels for each job, and how many were sent where. It is a pure function.
 func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, asks []Ask) (labels map[string]any, sent map[Place]int, err error) {
 	use = maps.Clone(use)
@@ -92,7 +113,7 @@ func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, a
 		}
 		list := []string{}
 		for range max(1, a.Count) {
-			way := first(ways, limits, use)
+			way := ways[next(ways, limits, use)]
 			u := use[way.Place]
 			u.Jobs++
 			u.Minutes += Assumed

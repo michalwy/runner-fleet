@@ -402,7 +402,7 @@ func TestServeRoute(t *testing.T) {
 	hosted := config.Target{Place: config.GitHubPlace}
 	c.Route = &config.Route{
 		Label: "fleet-route", Limits: []config.RouteLimit{{Target: hosted, MaxJobs: 2}},
-		Kinds: map[string][]config.Way{"test": {{Target: hosted, RunsOn: "ubuntu-24.04"}, {Target: config.Target{Profile: "fleet"}}}},
+		Kinds: map[string]config.Ways{"test": {{Target: hosted, RunsOn: "ubuntu-24.04"}, {Target: config.Target{Profile: "fleet"}, Step: 1}}},
 	}
 	synctest.Test(t, func(t *testing.T) {
 		w := pretend.NewWorld(t, nil)

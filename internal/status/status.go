@@ -98,6 +98,7 @@ type RouteWay struct {
 	Name  string `json:"name"`
 	Fleet bool   `json:"fleet,omitempty"`
 	Label string `json:"runs_on"`
+	Step  int    `json:"step"` // the position in the order, from 1; places with the same one share the jobs
 }
 
 // Full says why a place gets no job now.

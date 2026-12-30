@@ -6,14 +6,16 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // Route sends jobs to a place with room: the fleet, or runners of somebody else. A workflow has to ask for it with a job of its own, which the
 // controller answers.
 type Route struct {
-	Label  string           `yaml:"label"` // in runs-on of the job that asks
-	Limits []RouteLimit     `yaml:"limits"`
-	Kinds  map[string][]Way `yaml:"kinds"` // of jobs, each with its places in order
+	Label  string          `yaml:"label"` // in runs-on of the job that asks
+	Limits []RouteLimit    `yaml:"limits"`
+	Kinds  map[string]Ways `yaml:"kinds"` // of jobs, each with its places in order
 }
 
 // Target is a place that jobs can be sent to. Exactly one is set.
@@ -33,6 +35,44 @@ type RouteLimit struct {
 type Way struct {
 	Target `yaml:",inline"`
 	RunsOn string `yaml:"runs_on"` // the label there; for a profile it is the name of that
+	Step   int    `yaml:"-"`       // the position in the order, from 0; places with the same one share the jobs
+}
+
+// Ways are the places of a kind of job. In the file each position in the order is a place, or a list of places that share the jobs.
+type Ways []Way
+
+// UnmarshalYAML reads either.
+func (w *Ways) UnmarshalYAML(n *yaml.Node) error {
+	var steps []step
+	if err := n.Load(&steps, yaml.WithKnownFields()); err != nil {
+		return err
+	}
+	*w = nil
+	for i, s := range steps {
+		if len(s) == 0 {
+			return fmt.Errorf("line %d: a position in the order has no place", n.Line)
+		}
+		for _, way := range s {
+			way.Step = i
+			*w = append(*w, way)
+		}
+	}
+	return nil
+}
+
+type step []Way
+
+func (s *step) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.SequenceNode {
+		return n.Load((*[]Way)(s), yaml.WithKnownFields())
+	}
+	*s = make(step, 1)
+	return n.Load(&(*s)[0], yaml.WithKnownFields())
+}
+
+// shared tells whether another place has the same position in the order.
+func (w Ways) shared(i int) bool {
+	return i > 0 && w[i-1].Step == w[i].Step || i+1 < len(w) && w[i+1].Step == w[i].Step
 }
 
 // Label is what the job gets in runs-on.
@@ -79,6 +119,7 @@ func (c *Config) checkRoute(k *checker) {
 		for i, w := range ways {
 			at := fmt.Sprintf("%s[%d]", at, i)
 			c.checkTarget(k, at, w.Target)
+			k.that(!ways.shared(i) || limited[w.Target], "%s: places that share the jobs need a limit each, because the one that has used less of its limit gets the next job", at)
 			if w.Profile != "" {
 				profiles[w.Profile] = true
 				k.that(w.RunsOn == "", "%s.runs_on: only for a place; a profile is its own label", at)

@@ -40,6 +40,20 @@ history: # keeps the minutes of the month
 - **`max_jobs`** is how many jobs may wait and run there at once. It needs `elsewhere`. For a profile it needs nothing, so with the fleet first and `max_jobs` for it only what is too much goes elsewhere.
 - The GitHub App needs [no other permission](setup.md#3-github-app).
 
+### Places side by side
+
+A list inside the list is one position in the order. Its places share the jobs, and the next position gets one only when none of them has room. So each kind says for itself which places are equal, in the same form as
+tiers of VMs in `vms`:
+
+```yaml
+    test:
+      - [{ place: GitHub, runs_on: ubuntu-24.04 }, { place: Ubicloud, runs_on: ubicloud-standard-2 }]
+      - { profile: fleet }
+```
+
+The next job goes to the one that has used the smaller part of its limit, so both are used up at about the same time. With 1600 and 1000 minutes, and without `max_jobs`, GitHub gets about 8 of 13 jobs. If one of them has used much more than the
+other, the other one gets the jobs until they are even, or until it has its `max_jobs`. Of the minutes and `max_jobs` the one counts that is used more. Each of these places needs a limit.
+
 **Set the limits below what is free,** for example at 80 %. A job counts as 10 minutes until it has ended, or as long as it has run if that is more. So long jobs can go over a limit, and nobody else knows
 what other repositories of your account use. The minutes are those of the clock: what a provider counts twice, such as Windows or a larger machine, counts once here. The hard limit is the budget at the
 provider: set it so that nothing is paid that you do not want.
@@ -106,17 +120,17 @@ With another `route.label`, give the same one to the workflow as `label`.
 
 ## What it does
 
-**The page of the fleet shows where new jobs go now,** in a block above the jobs that is there only with `route`. It has a line for each kind of job, with its places in order. Kinds with the same places share a line. The green one gets the next job.
+**The page of the fleet shows where new jobs go now,** in a block above the jobs that is there only with `route`. It has a line for each kind of job, with its places in order. Kinds with the same places share a line. The green ones get the next jobs.
 
 | At a place | Meaning |
 |---|---|
-| **jobs go here now** | It is the first one with room |
+| **jobs go here now** | It is the first one with room. Of places [side by side](#places-side-by-side), in one frame, several can say so, because they share the jobs |
 | **has room** | It would take jobs, but one before it does |
 | **no minutes until 1 Jan** | `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC |
 | **full** | It has `max_jobs` jobs |
 | **use not known** | The limit cannot be checked, so it gets no job. Point at it to see why. This is normal in the first minutes after a start |
 
-Below are the minutes and jobs that a place has, and its limits. "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see how many jobs were
+Below are the minutes that all jobs there used this month, the jobs that are there now, and the limits. The minutes can be above a limit that was set later, or because a job took longer than thought. "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see how many jobs were
 sent there since the controller started, and at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
 
 The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:
