@@ -85,31 +85,41 @@ func TestRoutePage(t *testing.T) {
 			}
 		}
 	}
-	check("minutes", ">build, test</h3>", ">release</h3>", "those of example/app, example/shop", "▲ no minutes until 1 Jan</span>", "1,594 of 1,600 min used, 2 of 10 jobs<", "● jobs go here now</span>",
-		"412 of 1,000 min used<", "1 job sent here", `<span>has room</span>`, "no limit")
-	if page := block("minutes"); strings.Count(page, "<li") != 5 || strings.Count(page, "<div class=") != 5 || strings.Count(page, `class="now"`) != 2 || strings.Count(page, `class="closed"`) != 2 {
-		t.Errorf("want two lines with one place each that gets the jobs:\n%s", page)
+	count := func(page string, want map[string]int) {
+		t.Helper()
+		for text, n := range want {
+			if got := strings.Count(page, text); got != n {
+				t.Errorf("%d times %q, want %d:\n%s", got, text, n, page)
+			}
+		}
 	}
+	const now, meter = `<li class="now"><p>● Jobs go here now</p>`, "<meter "
+	check("minutes", ">build, test</h3>", ">release</h3>", "those of example/app, example/shop", "<small>no minutes until 1 Jan</small>", `title="1,594 of 1,600 min used, 2 of 10 jobs. 41 jobs sent here`,
+		`<meter max="1000" value="412" aria-hidden="true"></meter><small>412 of 1,000 min</small>`, "1 job sent here", "<li><p>When it is full</p>", "<small>31 jobs, no limit</small>")
+	count(block("minutes"), map[string]int{`<div class="flow"`: 2, now: 2, `<li class="closed"><p>▲ Full</p>`: 2, `<li class="full"`: 2, meter: 1})
+
 	f.Route.Places[0].Full, f.Route.Places[0].Jobs = status.FullJobs, 10
 	f.Route.Places[1].Full, f.Route.Places[1].Unknown = status.FullUnknown, "the jobs of example/app were not read lately"
 	f.Route.Kinds[0].Now, f.Route.Kinds[2].Now, f.VMHours = 2, 2, 40
-	check("full", "▲ full</span>", "10 of 10 jobs<", "▲ use not known</span>", "Not known, because the jobs of example/app were not read lately.", "no job until it is", "▲ no new VMs</span>")
+	check("full", "<small>10 of 10 jobs</small>", "<small>use not known</small>", "Not known, because the jobs of example/app were not read lately.", "<p>▲ Skipped</p>", "▲ no new VMs</span>, 31 jobs")
 
-	// Places that share the jobs.
+	// Places that share the jobs, and before that a start.
 	f.Route.Kinds = f.Route.Kinds[2:]
 	k := &f.Route.Kinds[0]
-	k.Ways[1].Step, k.Ways[2].Step, k.Now, f.VMHours = 1, 2, 1, 1
-	f.Route.Places[0].Full, f.Route.Places[0].Jobs, f.Route.Places[0].Minutes = "", 3, 700
+	k.Ways[1].Step, k.Ways[2].Step, k.Now, f.VMHours = 1, 2, 2, 1
+	f.Route.Starting = true
+	f.Route.Places[0].Full, f.Route.Places[0].Unknown = status.FullUnknown, "the jobs of example/app were not read lately"
+	check("starting", "<li><p>Just started</p>")
+	count(block("starting"), map[string]int{`<i class="works"></i> counting</small>`: 2, now: 1, "▲": 0})
+	f.Route.Starting, k.Now = false, 1
+	f.Route.Places[0].Full, f.Route.Places[0].Unknown, f.Route.Places[0].Jobs, f.Route.Places[0].Minutes = "", "", 3, 700
 	f.Route.Places[1].Full, f.Route.Places[1].Unknown = "", ""
-	check("shared", "<span>has room</span>")
-	if page := block("shared"); strings.Count(page, "<li") != 2 || strings.Count(page, `<div class="now"`) != 2 {
-		t.Errorf("want two places side by side that both get jobs:\n%s", page)
-	}
-	f.Route.Places[0].Full, f.Route.Places[0].Minutes, f.Route.Places[0].MaxMinutes = status.FullMinutes, 2578, 1
-	check("above", "2,578 min used, the limit is 1, 3 of 10 jobs<")
+	check("shared", "<li><p>When those are full</p>", "<small>700 of 1,600 min</small>")
+	count(block("shared"), map[string]int{now: 1, meter: 2, `class="full"`: 0})
+	f.Route.Places[0].Jobs = 9
+	check("jobs", "<small>9 of 10 jobs</small>") // the limit that is used more
+	f.Route.Places[0].Full, f.Route.Places[0].Minutes, f.Route.Places[0].MaxMinutes, f.Route.Places[0].Jobs = status.FullMinutes, 2578, 1, 3
 	f.Route.Places[1].Weighted, k.Ways[1].CountsAs = true, 2
-	check("above", "412 of 1,000 counted min used<", "A minute of such a job counts as 2 there.")
-	if page := block("above"); strings.Count(page, `<div class="now"`) != 1 || strings.Count(page, `<div class="closed"`) != 1 {
-		t.Errorf("want only the other place to get jobs:\n%s", page)
-	}
+	check("above", "2,578 min used, the limit is 1, 3 of 10 jobs.", "one of such a job counts as 2.")
+	count(block("above"), map[string]int{now: 1, meter: 1, `<li class="full"`: 1})
 }

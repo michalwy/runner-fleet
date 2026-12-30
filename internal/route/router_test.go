@@ -199,6 +199,9 @@ func TestLimits(t *testing.T) {
 			{Place: "GitHub", Machine: "ubuntu-24.04", Ended: time.Now().Add(-13 * time.Hour), Ran: 5 * time.Hour}, // the history has it
 		}
 		defer b.start(t)()
+		if !b.Status(b.State()).Starting {
+			t.Error("it has just started and does not say so")
+		}
 		if p := place(b.Status(b.State()), "GitHub"); p.Minutes != 62 || p.MaxMinutes != 100 || p.Unknown != "" {
 			t.Errorf("minutes: %+v", p)
 		}
@@ -250,6 +253,9 @@ func TestLimits(t *testing.T) {
 		goes("fleet", status.FullUnknown)
 		b.change(func() { b.fleet.Elsewhere.Read, b.broken = nil, true })
 		time.Sleep(6 * time.Hour)
+		if b.Status(b.State()).Starting {
+			t.Error("it started long ago")
+		}
 		if p := place(b.Status(b.State()), "GitHub"); p.Unknown != "" || p.Minutes != 65 {
 			t.Errorf("a short time without the history: %+v", p)
 		}
