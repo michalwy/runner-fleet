@@ -108,7 +108,7 @@ html { scroll-padding-top: 56px; }
 .route li small { font-variant-numeric: tabular-nums; }
 .route li small .bad { color: var(--bad); }
 .route li .letter { color: #ffffff; font-size: 11px; }
-.route meter { flex: 0 1000 90px; width: 90px; min-width: 30px; } /* it gives way to the text */
+.route meter { flex: 0 1000000 90px; width: 90px; min-width: 30px; } /* it gives way to the text */
 .route .now { border-color: var(--good); }
 .route .now p > span { color: var(--good); }
 .route .closed p > span { color: var(--leaves); }
