@@ -79,8 +79,36 @@ type Fleet struct {
 type Route struct {
 	Label  string       `json:"label"`
 	Places []RoutePlace `json:"places"`
+	Kinds  []RouteKind  `json:"kinds"`
 	Failed int          `json:"failed_answers"` // questions since the start that could not be answered
+	// Repositories are those whose workflows may ask.
+	Repositories []string `json:"repositories"`
 }
+
+// RouteKind is a kind of job with its places in order.
+type RouteKind struct {
+	Name   string     `json:"name"`
+	Ways   []RouteWay `json:"places"`
+	GoesTo string     `json:"next_job_goes_to"` // as things are now
+	Now    int        `json:"-"`                // which of Ways that is
+}
+
+// RouteWay is one of them.
+type RouteWay struct {
+	Name  string `json:"name"`
+	Fleet bool   `json:"fleet,omitempty"`
+	Label string `json:"runs_on"`
+}
+
+// Full says why a place gets no job now.
+type Full string
+
+// The reasons. The first one that holds counts.
+const (
+	FullUnknown Full = "use not known"
+	FullMinutes Full = "minutes of the month used up"
+	FullJobs    Full = "too many jobs at once"
+)
 
 // RoutePlace is one of them: a profile of the fleet, or a place elsewhere. How much it has is only counted if it has a limit.
 type RoutePlace struct {
@@ -94,6 +122,7 @@ type RoutePlace struct {
 	MaxMinutes float64 `json:"max_minutes_per_month,omitempty"`
 	// Unknown says why a limit cannot be checked now. No job is sent there until then.
 	Unknown string `json:"unknown_because,omitempty"`
+	Full    Full   `json:"gets_no_job_because,omitempty"` // now; empty if it has room
 }
 
 // Minutes are those of the jobs elsewhere that ended in a time, by kind.

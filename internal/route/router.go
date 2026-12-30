@@ -460,7 +460,21 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 		limit, u := r.Limits[p], use[p]
 		s.Places = append(s.Places, status.RoutePlace{
 			Name: p.Name, Fleet: p.Fleet, Sent: r.sent[p], Limited: limit != Limit{}, Jobs: u.Jobs, MaxJobs: limit.Jobs, Minutes: u.Minutes, MaxMinutes: limit.Minutes, Unknown: u.Unknown,
+			Full: limit.full(u),
 		})
+	}
+	for _, repo := range r.Repositories {
+		s.Repositories = append(s.Repositories, repo.Name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
+		kind := status.RouteKind{Name: name}
+		for _, w := range r.Kinds[name] {
+			kind.Ways = append(kind.Ways, status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label})
+		}
+		now := first(r.Kinds[name], r.Limits, use)
+		kind.Now = slices.Index(r.Kinds[name], now)
+		kind.GoesTo = now.Name
+		s.Kinds = append(s.Kinds, kind)
 	}
 	return s
 }

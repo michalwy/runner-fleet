@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/michalwy/runner-fleet/internal/status"
 )
 
 // Assumed is how many minutes a job counts at least until it has ended. Nobody knows before how long it takes, and too many jobs at once must not go
@@ -50,14 +52,29 @@ type Ask struct {
 	Count      int // 0: it is a single job; otherwise it has as many parts, which need a list of labels
 }
 
-func (l Limit) room(u Use) bool {
+// full says why there is no room for one more job, or nothing if there is.
+func (l Limit) full(u Use) status.Full {
 	switch {
 	case l == Limit{}:
-		return true
+		return ""
 	case u.Unknown != "":
-		return false
+		return status.FullUnknown
+	case l.Minutes > 0 && u.Minutes+Assumed > l.Minutes:
+		return status.FullMinutes
+	case l.Jobs > 0 && u.Jobs >= l.Jobs:
+		return status.FullJobs
 	}
-	return (l.Jobs == 0 || u.Jobs < l.Jobs) && (l.Minutes == 0 || u.Minutes+Assumed <= l.Minutes)
+	return ""
+}
+
+// first returns the first place with room. The last one has no limit.
+func first(ways []Way, limits map[Place]Limit, use map[Place]Use) Way {
+	for _, w := range ways {
+		if limits[w.Place].full(use[w.Place]) == "" {
+			return w
+		}
+	}
+	return ways[len(ways)-1]
 }
 
 // Choose gives each job the label of the first place of its kind that has room, after those before it. The last place of a kind has no limit. It
@@ -75,10 +92,7 @@ func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, a
 		}
 		list := []string{}
 		for range max(1, a.Count) {
-			way := ways[len(ways)-1]
-			if i := slices.IndexFunc(ways, func(w Way) bool { return limits[w.Place].room(use[w.Place]) }); i >= 0 {
-				way = ways[i]
-			}
+			way := first(ways, limits, use)
 			u := use[way.Place]
 			u.Jobs++
 			u.Minutes += Assumed

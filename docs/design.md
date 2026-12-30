@@ -380,6 +380,7 @@ run or even read, except for that input. The labels in the answer come from the 
 - Only a controller whose fleet is active begins to answer. Two of them during an update do no harm: each question gets one answer.
 
 **The choice is a pure function** (`internal/route/choose.go`): kinds, limits, use and questions in, labels out. Each job takes the first place of its kind with room, and counts at once for the next job.
+The page and the MCP server show the place that the same function would choose now, and why the others get nothing.
 
 **What a place has** is counted by the controller, because GitHub's own number for a personal account cannot be read by an App, and others have none that is the same everywhere:
 
