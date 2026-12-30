@@ -84,6 +84,17 @@ With another `route.label`, give the same one to the workflow as `label`.
 - **Make the route job a required check,** `route / route` with the names above. If it fails, GitHub skips the jobs behind it, and
   [counts a skipped job as passed](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions), also one that is required. A pull request could then be
   merged without its tests. A last job with `if: always()` that fails unless all others succeeded, and is required, does the same.
+- **Or let the jobs run elsewhere if it fails.** Then it need not be required, and a wrong line in `jobs` stops nobody:
+
+  ```yaml
+  build:
+    needs: route
+    if: ${{ !cancelled() }}
+    runs-on: ${{ fromJSON(needs.route.outputs.runs-on || '{"build":"ubuntu-latest"}').build }}
+  ```
+
+  With this `if` a job also runs when another job that it needs has failed, so ask for the result of that one too: `!cancelled() && needs.build.result == 'success'`. This is for a route job that fails, not for
+  one that waits.
 - **Without a controller** the route job waits, and so does the workflow, also while GitHub and others still have free minutes. After
   [24 hours](https://docs.github.com/en/actions/reference/limits) GitHub cancels it. If jobs must go on, for example those that repair the fleet, take the label from a variable:
   `label: ${{ vars.CI_ROUTE || 'fleet-route' }}`. Set the variable to `ubuntu-latest`, or to the label of another provider, while no controller works, by hand or by a program that watches `runner_fleet_active`.
