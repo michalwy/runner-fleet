@@ -99,6 +99,9 @@ type RouteWay struct {
 	Fleet bool   `json:"fleet,omitempty"`
 	Label string `json:"runs_on"`
 	Step  int    `json:"step"` // the position in the order, from 1; places with the same one share the jobs
+	// CountsAs is how many minutes the place counts for one of the clock with this label.
+	CountsAs float64 `json:"a_minute_counts_as"`
+	Full     Full    `json:"gets_no_job_because,omitempty"` // now; a label that counts more may have no room where another one has
 }
 
 // Full says why a place gets no job now.
@@ -121,9 +124,11 @@ type RoutePlace struct {
 	MaxJobs    int     `json:"max_jobs,omitempty"`
 	Minutes    float64 `json:"minutes_this_month,omitempty"` // of all jobs there, with an assumption for those that have not ended
 	MaxMinutes float64 `json:"max_minutes_per_month,omitempty"`
+	// Weighted means that the minutes are not those of the clock for all machines there, but as the place counts them.
+	Weighted bool `json:"minutes_as_the_place_counts_them,omitempty"`
 	// Unknown says why a limit cannot be checked now. No job is sent there until then.
 	Unknown string `json:"unknown_because,omitempty"`
-	Full    Full   `json:"gets_no_job_because,omitempty"` // now; empty if it has room
+	Full    Full   `json:"gets_no_job_because,omitempty"` // now; empty if it has room for one of its labels
 }
 
 // Minutes are those of the jobs elsewhere that ended in a time, by kind.

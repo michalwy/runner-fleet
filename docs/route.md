@@ -36,7 +36,7 @@ history: # keeps the minutes of the month
 - **A kind** is a list of places. A job goes to the first one that has room. The last one must have no limit, because the jobs go there when all others are full. `profile` is one of the fleet, and
   `place` is one of [`elsewhere.places`](elsewhere.md), or `GitHub`.
 - **`max_minutes_per_month`** is for all jobs at that place that the controller can see, whoever sent them, also in the repositories of `elsewhere.repositories`. A minute that began counts, as the
-  providers count it. The month begins on its first day in UTC. It needs `elsewhere` and `history`.
+  providers count it, and [some count for more](#minutes-as-the-provider-counts-them). The month begins on its first day in UTC. It needs `elsewhere` and `history`.
 - **`max_jobs`** is how many jobs may wait and run there at once. It needs `elsewhere`. For a profile it needs nothing, so with the fleet first and `max_jobs` for it only what is too much goes elsewhere.
 - The GitHub App needs [no other permission](setup.md#3-github-app).
 
@@ -55,8 +55,26 @@ The next job goes to the one that has used the smaller part of its limit, so bot
 other, the other one gets the jobs until they are even, or until it has its `max_jobs`. Of the minutes and `max_jobs` the one counts that is used more. Each of these places needs a limit.
 
 **Set the limits below what is free,** for example at 80 %. A job counts as 10 minutes until it has ended, or as long as it has run if that is more. So long jobs can go over a limit, and nobody else knows
-what other repositories of your account use. The minutes are those of the clock: what a provider counts twice, such as Windows or a larger machine, counts once here. The hard limit is the budget at the
+what other repositories of your account use. The hard limit is the budget at the
 provider: set it so that nothing is paid that you do not want.
+
+### Minutes as the provider counts them
+
+Many providers count a minute on a larger machine more than once, or count the minutes of each CPU. Say so once at the place, and it holds for all kinds of jobs and for all jobs there:
+
+```yaml
+elsewhere:
+  places:
+    - name: Ubicloud
+      labels: ["ubicloud*"]
+      counts_as: { "*-4": 2, "*-8": 4 } # a minute on ubicloud-standard-4 counts as 2; all others as 1
+```
+
+- `max_minutes_per_month` is then in the minutes of the provider. If it gives 1250 minutes with 2 CPUs, 1000 is still 80 %, whatever machines you use.
+- **Minutes of a CPU:** give each label its number of CPUs, such as `{ "*-2": 2, "*-4": 4 }`, and the limit in minutes of a CPU.
+- **Credit in money:** take the cheapest machine as 1, the others by their price, and divide the credit by the price of the cheapest one.
+- With `0` a machine takes nothing from the free minutes and does not stop at the limit. Do not use it for one that is always paid: a job there costs money however much is free.
+- A more exact pattern wins, as in `prices`. The setting also counts for the jobs of this month that ended before you set it. It changes neither the costs nor the statistics.
 
 **In the first month the count is too low,** because the controller knows only the jobs since `elsewhere` and `history` are on. If free minutes were used before that, set `max_minutes_per_month: 1` until the month
 ends. Then no job goes there, because each needs room for 10 minutes.
@@ -130,7 +148,7 @@ With another `route.label`, give the same one to the workflow as `label`.
 | **full** | It has `max_jobs` jobs |
 | **use not known** | The limit cannot be checked, so it gets no job. Point at it to see why. This is normal in the first minutes after a start |
 
-Below are the minutes that all jobs there used this month, the jobs that are there now, and the limits. The minutes can be above a limit that was set later, or because a job took longer than thought. "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see how many jobs were
+Below are the minutes that all jobs there used this month, the jobs that are there now, and the limits. The minutes can be above a limit that was set later, or because a job took longer than thought. With `counts_as` they are called counted minutes, because they are not those of the clock. "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see how many jobs were
 sent there since the controller started, and at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
 
 The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:

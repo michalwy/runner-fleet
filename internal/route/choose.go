@@ -31,7 +31,8 @@ type Place struct {
 type Way struct {
 	Place
 	Label string
-	Step  int // the position in the order; places with the same one share the jobs
+	Step  int     // the position in the order; places with the same one share the jobs
+	Count float64 // how many minutes the place counts for one of the clock with this label; it is 1 in the fleet
 }
 
 // Limit is how much a place may get. 0: there is no such limit.
@@ -53,14 +54,14 @@ type Ask struct {
 	Count      int // 0: it is a single job; otherwise it has as many parts, which need a list of labels
 }
 
-// full says why there is no room for one more job, or nothing if there is.
-func (l Limit) full(u Use) status.Full {
+// full says why there is no room for one more job, or nothing if there is. Count is that of its label.
+func (l Limit) full(u Use, count float64) status.Full {
 	switch {
 	case l == Limit{}:
 		return ""
 	case u.Unknown != "":
 		return status.FullUnknown
-	case l.Minutes > 0 && u.Minutes+Assumed > l.Minutes:
+	case l.Minutes > 0 && count > 0 && u.Minutes+Assumed*count > l.Minutes:
 		return status.FullMinutes
 	case l.Jobs > 0 && u.Jobs >= l.Jobs:
 		return status.FullJobs
@@ -88,7 +89,7 @@ func next(ways []Way, limits map[Place]Limit, use map[Place]Use) int {
 			break
 		}
 		limit, u := limits[w.Place], use[w.Place]
-		if limit.full(u) == "" && (best < 0 || limit.used(u) < limits[ways[best].Place].used(use[ways[best].Place])) {
+		if limit.full(u, w.Count) == "" && (best < 0 || limit.used(u) < limits[ways[best].Place].used(use[ways[best].Place])) {
 			best = i
 		}
 	}
@@ -100,12 +101,12 @@ func next(ways []Way, limits map[Place]Limit, use map[Place]Use) int {
 
 // Choose gives each job the label of the place of its kind that is next, after those before it. The last place of a kind has no limit. It
 // returns a label or a list of labels for each job, and how many were sent where. It is a pure function.
-func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, asks []Ask) (labels map[string]any, sent map[Place]int, err error) {
+func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, asks []Ask) (labels map[string]any, sent map[Way]int, err error) {
 	use = maps.Clone(use)
 	if use == nil {
 		use = map[Place]Use{}
 	}
-	labels, sent = map[string]any{}, map[Place]int{}
+	labels, sent = map[string]any{}, map[Way]int{}
 	for _, a := range asks {
 		ways := kinds[a.Kind]
 		if len(ways) == 0 {
@@ -116,9 +117,9 @@ func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, a
 			way := ways[next(ways, limits, use)]
 			u := use[way.Place]
 			u.Jobs++
-			u.Minutes += Assumed
+			u.Minutes += Assumed * way.Count
 			use[way.Place] = u
-			sent[way.Place]++
+			sent[way]++
 			list = append(list, way.Label)
 		}
 		if a.Count == 0 {

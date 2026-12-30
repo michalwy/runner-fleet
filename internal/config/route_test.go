@@ -37,6 +37,9 @@ func TestRoute(t *testing.T) {
 		"shared without a limit": {"    - { place: Example, max_minutes_per_month: 500 }\n", "", "kinds.shared[1]: places that share the jobs need a limit each"},
 		"a position of nothing":  {"      - [{ place: GitHub, runs_on: ubuntu-22.04 }, { place: Example, runs_on: example-small }]", "      - []", "has no place"},
 		"a misspelled field":     {"runs_on: example-small", "run_on: example-small", "run_on"},
+		"counted backwards":      {"counts_as: { example-large: 2 }", "counts_as: { example-large: -2 }", "elsewhere.places[0].counts_as.example-large"},
+		"not a number":           {"counts_as: { example-large: 2 }", "counts_as: { example-large: .nan }", "elsewhere.places[0].counts_as.example-large"},
+		"not a label":            {"counts_as: { example-large: 2 }", `counts_as: { "[": 2 }`, "elsewhere.places[0].counts_as: need labels"},
 		"minutes and no history": {part("history:", "elsewhere:"), "", "it needs history"},
 		"nobody looks elsewhere": {part("elsewhere:", "route:"), "", "it needs elsewhere"},
 	} {

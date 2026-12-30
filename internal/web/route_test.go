@@ -49,7 +49,20 @@ func routed(f status.Fleet) status.Fleet {
 
 func TestRoutePage(t *testing.T) {
 	f, log := full()
-	h := web.New(func() status.Fleet { return f }, log, "test")
+	h := web.New(func() status.Fleet {
+		if f.Route != nil { // here each place is as full for every label
+			for _, k := range f.Route.Kinds {
+				for i := range k.Ways {
+					for _, p := range f.Route.Places {
+						if p.Name == k.Ways[i].Name {
+							k.Ways[i].Full = p.Full
+						}
+					}
+				}
+			}
+		}
+		return f
+	}, log, "test")
 	if _, page := get(t, h, "/"); strings.Contains(page, "Where new jobs go") {
 		t.Error("there is a block about places without the setting")
 	}
@@ -94,6 +107,8 @@ func TestRoutePage(t *testing.T) {
 	}
 	f.Route.Places[0].Full, f.Route.Places[0].Minutes, f.Route.Places[0].MaxMinutes = status.FullMinutes, 2578, 1
 	check("above", "2,578 min used, the limit is 1, 3 of 10 jobs<")
+	f.Route.Places[1].Weighted, k.Ways[1].CountsAs = true, 2
+	check("above", "412 of 1,000 counted min used<", "A minute of such a job counts as 2 there.")
 	if page := block("above"); strings.Count(page, `<div class="now"`) != 1 || strings.Count(page, `<div class="closed"`) != 1 {
 		t.Errorf("want only the other place to get jobs:\n%s", page)
 	}

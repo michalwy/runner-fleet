@@ -56,7 +56,8 @@ func (b *bench) change(f func()) {
 	f()
 }
 
-func set(t *testing.T) *bench {
+// set makes a bench. Of the changes each has what is there and what to have instead.
+func set(t *testing.T, changes ...string) *bench {
 	text := `
 fleet: example
 github: { app_id: 1, private_key_file: key }
@@ -64,7 +65,7 @@ provider: { google: { project: my-ci-project, subnet: ci, image: projects/my-ci-
 limits: { max_vms: 8, max_vm_hours_per_day: 100 }
 profiles: { fleet: { slots: 2, job_memory: 6g, vms: [{ type: e2-standard-4, zone: europe-west1-b }] } }
 repositories: [{ name: example/app, profiles: [fleet], route: true }]
-` + settings
+` + strings.NewReplacer(changes...).Replace(settings)
 	c, err := config.Parse([]byte(text))
 	if err != nil {
 		t.Fatal(err)
@@ -271,6 +272,48 @@ func TestLimits(t *testing.T) {
 		if p := place(b.Status(b.State()), "GitHub"); p.Unknown != "" || p.Minutes != 7 {
 			t.Errorf("later on that day: %+v", p)
 		}
+	})
+}
+
+// A minute on a large machine counts twice wherever it is counted: in the history, just ended, running, waiting, and sent but not seen.
+func TestCountsAs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(20 * 24 * time.Hour)
+		b := set(t, "prices: { \"*\": 0 } }", "prices: { \"*\": 0 }, counts_as: { \"example-*\": 3, example-4: 2, example-9: 0 } }",
+			"{ place: Example, max_jobs: 2 }", "{ place: Example, max_minutes_per_month: 200 }",
+			"  kinds:\n", "  kinds:\n    large: [{ place: Example, runs_on: example-4 }, { profile: fleet }]\n    small: [{ place: Example, runs_on: example-9 }, { profile: fleet }]\n")
+		b.minutes = []status.Minutes{{Place: "Example", Machine: "example-4", Minutes: 20}, {Place: "Example", Machine: "example-9", Minutes: 900}, {Place: "Example", Machine: "example-1", Minutes: 5}}
+		url := "https://github.com/example/app/actions/runs/1"
+		b.fleet.Elsewhere.Ended = []status.Job{{Place: "Example", Machine: "example-4", Ended: time.Now(), Ran: 5 * time.Minute}}
+		b.fleet.Elsewhere.Current = []status.Current{{Place: "Example", Machine: "example-4", Started: time.Now().Add(-14*time.Minute + 30*time.Second)}, {Place: "Example", Machine: "example-4"}}
+		defer b.start(t)()
+		minutes := func(want float64) {
+			t.Helper()
+			if p := place(b.Status(b.State()), "Example"); p.Minutes != want || !p.Weighted {
+				t.Errorf("%+v, want %v minutes", p, want)
+			}
+		}
+		now := 2.0*20 + 3*5 + 2*5 + 2*15 + 2*10
+		minutes(now)
+		_, labels := b.ask("a: large * 5\nb: small") // 85 minutes are left, so there is room for four with 20 each
+		if fmt.Sprint(labels) != "map[a:[example-4 example-4 example-4 example-4 fleet] b:example-9]" {
+			t.Errorf("sent: %v", labels)
+		}
+		minutes(now + 4*20)
+		s := b.Status(b.State())
+		for _, k := range s.Kinds {
+			if want := map[string]status.Full{"large": status.FullMinutes, "small": ""}; k.Name != "test" && k.Ways[0].Full != want[k.Name] {
+				t.Errorf("%s: %+v", k.Name, k)
+			}
+		}
+		if p := place(s, "Example"); p.Full != "" {
+			t.Errorf("a small one still has room: %+v", p)
+		}
+		b.change(func() { // one of them is seen, and must not count again
+			b.fleet.Elsewhere.Open = map[string]bool{url: true}
+			b.fleet.Elsewhere.Current = append(b.fleet.Elsewhere.Current, status.Current{URL: url, Place: "Example", Machine: "example-4"})
+		})
+		minutes(now + 4*20)
 	})
 }
 
