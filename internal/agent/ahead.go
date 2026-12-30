@@ -36,7 +36,7 @@ var steps = []step{
 		jobFiles + "/usr/bin/docker*", jobFiles + "/usr/bin/containerd*", jobFiles + "/usr/bin/runc", jobFiles + "/usr/bin/bash", jobFiles + "/usr/bin/setpriv",
 		jobFiles + "/usr/sbin/xtables-nft-multi", jobFiles + "/usr/lib/x86_64-linux-gnu/lib[a-z]*.so*", jobFiles + "/home/runner/*.sh", jobFiles + "/home/runner/bin",
 	}, 64, "libLLVM"}, // large, and only for browsers
-	{"first steps of a job", []string{jobFiles + "/home/runner/externals/*/bin", jobFiles + "/usr/bin/git", jobFiles + "/usr/lib/git-core", jobFiles + "/usr/local/bin"}, 64, ""},
+	{"first steps of a job", []string{jobFiles + "/home/runner/externals/node[0-9][0-9]/bin", jobFiles + "/usr/bin/git", jobFiles + "/usr/lib/git-core", jobFiles + "/usr/local/bin"}, 64, ""},
 	// Beside a job that runs already, so with fewer readers.
 	{"rest of the job image", []string{jobFiles}, 16, ""},
 }

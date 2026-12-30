@@ -79,10 +79,11 @@ fi
 systemctl is-enabled runner-fleet-disk
 systemctl is-enabled runner-fleet-ahead
 systemd-analyze verify /etc/systemd/system/runner-fleet-ahead.service
-# Only at AWS. This machine is of another maker, and with its name the same condition holds.
+# It runs only on machines of one maker. GitHub's own machines may be of that one or of another, so the condition is tried with two other names.
 condition=$(sed -n '/^ConditionFirmware=/p' /etc/systemd/system/runner-fleet-ahead.service)
-if systemd-analyze condition "$condition"; then exit 1; fi
+[ "$condition" = 'ConditionFirmware=smbios-field(sys_vendor = "Amazon EC2")' ]
 systemd-analyze condition "${condition/Amazon EC2/$(cat /sys/class/dmi/id/sys_vendor)}"
+if systemd-analyze condition "${condition/Amazon EC2/Nobody}"; then exit 1; fi
 # A VM without a local disk keeps everything on its own one. Some of GitHub's machines have a local disk, so this shows the script none.
 mkdir -p /tmp/no-local-disk
 printf '#!/bin/sh\necho "/dev/nvme0n1 Amazon Elastic Block Store"\n' > /tmp/no-local-disk/lsblk
