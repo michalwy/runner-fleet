@@ -169,6 +169,9 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 			b.value(float64(l.Calls), "owner", l.Owner)
 		}
 	}
+	if f.Route != nil {
+		b.route(f.Route)
+	}
 	if s.Speed != nil {
 		b.speed(s.Speed())
 	}
@@ -190,6 +193,35 @@ func (b *exposition) calls(all []status.Calls) {
 			b.value(float64(c.Left), "repository", c.Repository)
 		}
 	}
+}
+
+// route writes how much the places have that jobs are sent to.
+func (b *exposition) route(r *status.Route) {
+	labels := func(p status.RoutePlace) []string {
+		return []string{"place", p.Name, "fleet", strconv.FormatBool(p.Fleet)}
+	}
+	b.metric("runner_fleet_route_jobs_sent_total", "counter", "Jobs of workflows that asked where to run, by the place that they were sent to.")
+	for _, p := range r.Places {
+		b.value(float64(p.Sent), labels(p)...)
+	}
+	b.metric("runner_fleet_route_failed_answers_total", "counter", "Workflows that asked in a way that has no answer.")
+	b.value(float64(r.Failed))
+	limit := func(name, help string, limited func(status.RoutePlace) bool, of func(status.RoutePlace) float64) {
+		b.metric(name, "gauge", help)
+		for _, p := range r.Places {
+			if limited(p) {
+				b.value(of(p), labels(p)...)
+			}
+		}
+	}
+	jobs := func(p status.RoutePlace) bool { return p.MaxJobs > 0 }
+	minutes := func(p status.RoutePlace) bool { return p.MaxMinutes > 0 }
+	limit("runner_fleet_route_jobs", "Jobs that a place with max_jobs has now.", jobs, func(p status.RoutePlace) float64 { return float64(p.Jobs) })
+	limit("runner_fleet_route_jobs_limit", "The setting max_jobs.", jobs, func(p status.RoutePlace) float64 { return float64(p.MaxJobs) })
+	limit("runner_fleet_route_minutes", "Minutes that a place with max_minutes_per_month has had since the beginning of the month in UTC.", minutes, func(p status.RoutePlace) float64 { return p.Minutes })
+	limit("runner_fleet_route_minutes_limit", "The setting max_minutes_per_month.", minutes, func(p status.RoutePlace) float64 { return p.MaxMinutes })
+	limit("runner_fleet_route_limit_unknown", "Whether a limit cannot be checked now, so that no job is sent there.", func(p status.RoutePlace) bool { return p.Limited },
+		func(p status.RoutePlace) float64 { return number(p.Unknown != "") })
 }
 
 // speed writes how fast the machines have been, if that is known.

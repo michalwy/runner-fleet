@@ -37,6 +37,7 @@ import (
 	"github.com/michalwy/runner-fleet/internal/github"
 	"github.com/michalwy/runner-fleet/internal/history"
 	"github.com/michalwy/runner-fleet/internal/prometheus"
+	"github.com/michalwy/runner-fleet/internal/route"
 	"github.com/michalwy/runner-fleet/internal/status"
 	"github.com/michalwy/runner-fleet/internal/web"
 )
@@ -291,6 +292,10 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		}
 		return f
 	}
+	var router *route.Router
+	if c.Route != nil && to.imagined == nil { // a dry run changes nothing at GitHub
+		router = routes(c, app, to, state, log)
+	}
 	if h := c.History; h != nil && to.imagined == nil { // what is imagined is no history
 		store, err := history.OpenPostgres(ctx, c.Fleet, h.Postgres.URLFile)
 		if err != nil {
@@ -311,6 +316,9 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		defer beside(ctx, recorder.Run)()
 		defer beside(ctx, func(ctx context.Context) { history.Recall(ctx, store, fleet.Remember, log) })()
 		past = store
+		if router != nil {
+			router.Minutes = store.Minutes
+		}
 		if others != nil {
 			others.Recall = func(ctx context.Context) (p elsewhere.Past, err error) {
 				p.Jobs, p.Read, err = store.Elsewhere(ctx, time.Now().Add(-status.Remembered))
@@ -324,9 +332,15 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 	if others != nil {
 		defer beside(ctx, others.Run)()
 	}
+	if router != nil {
+		defer beside(ctx, router.Run)()
+	}
 	if c.Status != nil {
 		server := web.New(func() status.Fleet {
 			f := state()
+			if router != nil {
+				f.Route = router.Status(f)
+			}
 			f.DryRun = to.imagined != nil
 			return f
 		}, lines, version())
@@ -407,6 +421,10 @@ func watch(c *config.Config, app github.App, to outside, leads func() bool, log 
 		}
 	}
 	for _, r := range c.Repositories {
+		ours := r.Profiles
+		if r.Route {
+			ours = append(slices.Clone(ours), c.Route.Label) // those that ask run nowhere
+		}
 		owner := strings.ToLower(path.Dir(r.Name))
 		if !slices.ContainsFunc(w.Fleets, func(a elsewhere.Account) bool { return a.Owner == owner }) {
 			w.Fleets = append(w.Fleets, elsewhere.Account{Owner: owner, Open: sync.OnceValues(func() (*github.Account, error) {
@@ -414,7 +432,7 @@ func watch(c *config.Config, app github.App, to outside, leads func() bool, log 
 			})})
 		}
 		w.Repositories = append(w.Repositories, elsewhere.Repository{
-			Name: r.Name, Profiles: r.Profiles,
+			Name: r.Name, Profiles: ours,
 			Open: func(ctx context.Context) (*github.Reader, error) {
 				if w.Own {
 					a, err := account(r.Name)
@@ -432,6 +450,24 @@ func watch(c *config.Config, app github.App, to outside, leads func() bool, log 
 		})
 	}
 	return w
+}
+
+// routes prepares to tell workflows where their jobs should run.
+func routes(c *config.Config, app github.App, to outside, state func() status.Fleet, log *slog.Logger) *route.Router {
+	r := route.New(c)
+	r.Web, r.State, r.Log = to.github.Web, state, log
+	for _, one := range c.Repositories {
+		if one.Route {
+			r.Repositories = append(r.Repositories, route.Repository{Name: one.Name, Open: func(ctx context.Context) (route.Source, error) {
+				repo, err := github.Open(ctx, to.github, app, one.Name, to.client, log)
+				if err != nil {
+					return nil, err
+				}
+				return repo, nil
+			}})
+		}
+	}
+	return r
 }
 
 // listen shows the state of the fleet until the returned function is called. The fleet goes on without it if it fails later.

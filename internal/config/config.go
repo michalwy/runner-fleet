@@ -35,6 +35,7 @@ type Config struct {
 	Status       *Status            `yaml:"status"`    // nil: the controller listens nowhere
 	History      *History           `yaml:"history"`   // nil: nothing is remembered for longer than a day
 	Elsewhere    *Elsewhere         `yaml:"elsewhere"` // nil: jobs outside the fleet are not looked at
+	Route        *Route             `yaml:"route"`     // nil: every job runs where its workflow says
 }
 
 // GitHub names the GitHub App that the controller acts as.
@@ -286,6 +287,7 @@ type Repository struct {
 	Name     string   `yaml:"name"` // owner/name
 	Profiles []string `yaml:"profiles"`
 	Priority int      `yaml:"priority"` // the higher one goes first when there are not enough slots
+	Route    bool     `yaml:"route"`    // its workflows may ask the controller where their jobs should run
 }
 
 // Status is where the status page, the metrics and the MCP server are.
@@ -320,7 +322,7 @@ type History struct {
 	KeepDays int `yaml:"keep_days"`
 }
 
-// Elsewhere is about the jobs of the repositories that do not run in the fleet. They are only shown.
+// Elsewhere is about the jobs of the repositories that do not run in the fleet. They are only shown, and counted for the limits of Route.
 type Elsewhere struct {
 	MaxCallsPerHour int     `yaml:"max_calls_per_hour"` // to GitHub, for all repositories
 	Places          []Place `yaml:"places"`
@@ -632,6 +634,7 @@ func (c *Config) check() error {
 	if e := c.Elsewhere; e != nil {
 		e.check(&k)
 	}
+	c.checkRoute(&k)
 	return errors.Join(k.errs...)
 }
 

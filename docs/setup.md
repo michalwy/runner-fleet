@@ -185,6 +185,7 @@ jobs:
 ```
 
 With `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}` a variable of the repository switches between the fleet and GitHub's runners.
+The controller can also choose for each job, by order and limits: [Sending jobs where there is room](route.md).
 
 ## Watching it
 

@@ -63,6 +63,9 @@ type Fleet struct {
 	// Elsewhere are the jobs of the same repositories outside the fleet, or nil if nobody looks. Nothing else here counts them.
 	Elsewhere *Elsewhere `json:"elsewhere,omitempty"`
 
+	// Route is where jobs were sent that asked, or nil if none can ask.
+	Route *Route `json:"route,omitempty"`
+
 	// Prices are those of Spot VMs in the last 30 days, without what the configuration adds.
 	Prices map[Machine]PriceLine `json:"-"`
 
@@ -70,6 +73,34 @@ type Fleet struct {
 	// know the latter of the one before.
 	Taken   map[string]time.Time `json:"-"`
 	Refused []Refused            `json:"-"`
+}
+
+// Route is what the controller knows about the places that it sends jobs to.
+type Route struct {
+	Label  string       `json:"label"`
+	Places []RoutePlace `json:"places"`
+	Failed int          `json:"failed_answers"` // questions since the start that could not be answered
+}
+
+// RoutePlace is one of them: a profile of the fleet, or a place elsewhere. How much it has is only counted if it has a limit.
+type RoutePlace struct {
+	Name       string  `json:"name"`
+	Fleet      bool    `json:"fleet,omitempty"` // it is a profile
+	Sent       int     `json:"jobs_sent_since_start"`
+	Limited    bool    `json:"limited"`
+	Jobs       int     `json:"jobs,omitempty"` // that wait or run there, or were sent and are not seen yet
+	MaxJobs    int     `json:"max_jobs,omitempty"`
+	Minutes    float64 `json:"minutes_this_month,omitempty"` // of all jobs there, with an assumption for those that have not ended
+	MaxMinutes float64 `json:"max_minutes_per_month,omitempty"`
+	// Unknown says why a limit cannot be checked now. No job is sent there until then.
+	Unknown string `json:"unknown_because,omitempty"`
+}
+
+// Minutes are those of the jobs elsewhere that ended in a time, by kind.
+type Minutes struct {
+	Place, Machine string
+	Free           bool // as in Job
+	Minutes        float64
 }
 
 // PriceLine is what a kind of Spot VM cost, the oldest first. The first price may be from before the time that somebody asks for.
@@ -105,9 +136,11 @@ type Elsewhere struct {
 	// Places are those of the configuration and GitHub's own runners. A job that fits nowhere has another one.
 	Places []string `json:"-"`
 	// Read says until when all workflow runs of a repository that ended were read.
-	Read  map[string]time.Time `json:"-"`
-	Calls []Calls              `json:"-"` // to GitHub, by repository
-	Left  []Left               `json:"-"` // of the fleet's own App; without those that are not known
+	Read map[string]time.Time `json:"-"`
+	// Open are the addresses of the workflow runs that go on, or whose last jobs are not read yet.
+	Open  map[string]bool `json:"-"`
+	Calls []Calls         `json:"-"` // to GitHub, by repository
+	Left  []Left          `json:"-"` // of the fleet's own App; without those that are not known
 	// Public tells of each repository in which something ran if everybody can see it.
 	Public map[string]bool `json:"-"`
 	// Watched are the repositories that cannot use the fleet. Only looks at them has a meaning: nil if the configuration wants none.

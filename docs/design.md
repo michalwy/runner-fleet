@@ -361,6 +361,38 @@ that. This is for the page, `/metrics` and `/mcp` only: the limit counts the tot
 - An agent without a job and without a sign of the controller for 30 minutes shuts its VM down. The cloud keeps a VM that shut itself
   down, with its disk, until the next controller deletes it.
 
+## 4a. Sending jobs elsewhere: the route job
+
+Other providers and GitHub itself give free minutes each month. With `route` ([manual](route.md)) the controller tells a workflow where each of its jobs should run. It is off by default.
+
+**Why a job that asks.** GitHub never changes `runs-on` of a job that is queued, and a runner of ours cannot hand a job over. A variable of the repository would be the same for all jobs until it changes, so
+many jobs at once would go over a limit. The label of a job may come from the output of an earlier job, though. So the workflow begins with a route job.
+
+**The controller answers it without a machine** (`internal/github/answer.go`). It registers a just-in-time runner and speaks the protocol of GitHub's runner itself: open a session, wait for
+a job, take it, read the input `jobs`, and end it with the output `runs-on`. A real runner in its place would let every workflow run code beside the keys of the controller. This way nothing of a job is ever
+run or even read, except for that input. The labels in the answer come from the configuration only.
+
+- The protocol is not documented. It is that of [actions/runner](https://github.com/actions/runner), and [SuperCI](https://github.com/supercorp-ai/superci) uses it in the same way. If GitHub changes it,
+  route jobs wait or fail, and the rest of the fleet goes on. Workflows that must run have the way out with `label` and `reserve`.
+- It is an ordinary runner of the repository and not a scale set, because that is what was tried. Two of them wait in each repository, so a question is answered at once; when one gets a question,
+  another takes its place. There is no polling, so it costs GitHub's REST API almost nothing. The runners go when the controller ends. After a crash GitHub removes them within a day.
+- GitHub gives no job to runners of an old version, so the version is the one that GitHub offers for the repository at that time.
+- Only a controller whose fleet is active begins to answer. Two of them during an update do no harm: each question gets one answer.
+
+**The choice is a pure function** (`internal/route/choose.go`): kinds, limits, use and questions in, labels out. Each job takes the first place of its kind with room, and counts at once for the next job.
+
+**What a place has** is counted by the controller, because GitHub's own number for a personal account cannot be read by an App, and others have none that is the same everywhere:
+
+- The jobs that run or have ended come from the reader of the jobs elsewhere (section 8), up to a minute late. For the month, the history has those that ended 12 hours ago or earlier, and the reader the later
+  ones. On the first day of a month the history is not needed.
+- A job that was sent counts at once. It stays booked for its workflow run until it is seen there, or until the run has ended, because a job may be skipped. Nobody knows how long a job will take, so
+  it counts 10 minutes at least until it has ended.
+- Bookings are only in memory. After a restart the jobs that already wait or run are seen again; those that still wait for other jobs of their workflow are not, until they are queued.
+- What is not known is no room: without fresh numbers a place with a limit gets nothing. The last place of each kind has no limit, so every job has somewhere to go.
+
+*Seen in a trial with real GitHub, December 2026:* the answer came 1.3 to 1.4 seconds after the job was noticed, GitHub listed no billable minutes for it, jobs ran at GitHub and at another provider as told,
+and repeating the failed jobs kept the labels. *To verify:* runners that wait for hours, many questions at once, and what each provider does when its minutes are used up.
+
 ## 5. Configuration
 
 One YAML file, read at the start and checked completely before anything is done. Secrets are never in it, only the paths of
@@ -433,7 +465,7 @@ choices:                       # where the chosen variants are kept; without it 
   kubernetes: { config_map: runner-fleet-choices }
 repositories:
   - { name: example/app, profiles: [fleet, fleet-release], priority: 10 }
-  - { name: example/api, profiles: [fleet] }
+  - { name: example/api, profiles: [fleet] }    # route: true lets its workflows ask where to run: section 4a
 status:                        # without it the controller listens nowhere
   listen: ":8080"
   password_file: /run/secrets/switch-password    # for the login that is needed to switch a variant on the page
@@ -739,6 +771,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
 - **The status page can change two things: the active variant, and the settings in section 5.** The worst that somebody can do with them is
   to choose another variant from the configuration, to let VMs stay idle, or to let jobs wait, all within the same hard limits. It is off
   until access to it is configured (section 8).
+- **The answers of section 4a** run nothing of a workflow. The job that asks has a token without permissions.
 - **Public repositories are refused** at the start and checked again every hour. If one becomes public, its scale sets are paused, and the
   other repositories go on. A repository that is public from the start gets no scale set. If all are public, the controller ends.
 
@@ -775,7 +808,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
   The waits come from GitHub, together with the jobs that ended. All of that is for the page only. No decision depends on Prometheus or the database, and
   nothing waits for them.
 - **History of more than a day** ([manual](statistics.md)), only with `history` in the configuration: one row for each job and each VM in a PostgreSQL database.
-  It is for people only: for the statistics, for what the machines of each profile did in the last 24 hours, for the cost of this month, and for the rest of these hours after a restart. No decision reads it, nothing waits for it, and a fleet without it, or whose database is down, works the same.
+  It is for people only: for the statistics, for what the machines of each profile did in the last 24 hours, for the cost of this month, and for the rest of these hours after a restart. No decision about VMs reads it, only the limits of section 4a do; nothing waits for it, and a fleet without it, or whose database is down, works the same.
   - **A copy of the status:** twice a minute the controller that leads writes what is new in its own status. The status has the jobs of 24 hours, also after a restart, so whatever
     the database missed for less than a day is added later, without a queue that could be lost.
   - **What is not known does not replace what was known.** A new controller does not know the price or the variant of a VM any more, but the row still has it. The kind of
@@ -799,6 +832,7 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
     read, whichever App it is.
   - **Workflow runs without jobs:** GitHub made the job of a run 11 minutes late once, and the page showed nothing. The reader sees such runs anyway, so the page names those that are `queued` without a job
     for 2 minutes. They are for people only: no decision and no number knows them.
+  - **What section 4a needs of it:** how many jobs and minutes a place has. Decisions about VMs never look at it.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
   - **Places and prices are in the configuration.** The code knows only GitHub's own runners, and that the standard ones are free in a public repository. The list of runs says if it is one. That is
     kept with each job, because a repository can change. A machine of one's own is known by the name of its runner, and its icon is a file of the installation: a page shows it as a picture, in which no
@@ -951,7 +985,8 @@ real VMs. What a real fleet shows is fixed when it shows.
 4. **First tagged release.** Only after a real repository has used it on real VMs and no VM was left behind.
 5. **A second cloud: AWS** (section 6a). *Built and tried once with real VMs, December 2026.*
 6. **A third cloud: Verda** (section 6b). *Built with a pretended one, December 2026.*
-7. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
+7. **Free minutes elsewhere** (section 4a). *Order and limits are built, December 2026.* Later: needs of single jobs, such as a machine of its own.
+8. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
 

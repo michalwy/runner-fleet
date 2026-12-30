@@ -32,6 +32,7 @@ on your VMs, and it refuses them.
 - [A fleet at AWS](docs/aws.md) or [at Verda](docs/verda.md), alone or together with Google
 - [Watching it](docs/watching.md): status page, metrics for Prometheus, MCP server for AI assistants
 - [Jobs outside the fleet](docs/elsewhere.md): those on GitHub's own runners and at other providers, next to those of the fleet
+- [Sending jobs where there is room](docs/route.md): free minutes of GitHub and other providers first, within limits, and then the fleet
 - [Variants](docs/variants.md): a cheap fleet and a fast one, and a switch between them
 - [Choosing VMs by their cost](docs/cost.md): the best kind of VM at the prices of now
 - [Changing settings](docs/settings.md) while the fleet runs

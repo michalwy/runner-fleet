@@ -1,5 +1,5 @@
-// Package elsewhere looks at the jobs of the repositories that do not run in the fleet. They are only shown: no decision depends on them, and the
-// calls to GitHub that the fleet needs come first.
+// Package elsewhere looks at the jobs of the repositories that do not run in the fleet. They are shown, and counted for
+// the limits of the places that jobs are sent to. The calls to GitHub that the fleet needs come first.
 package elsewhere
 
 import (
@@ -175,7 +175,7 @@ func (w *Watcher) Status() *status.Elsewhere {
 	}
 	s.Current, s.Ended, s.Read = append([]status.Current{}, s.Current...), slices.Clone(s.Ended), maps.Clone(s.Read)
 	s.Jobless = slices.Clone(s.Jobless)
-	s.Calls, s.Watched, s.Public = slices.Clone(s.Calls), slices.Clone(s.Watched), maps.Clone(s.Public)
+	s.Calls, s.Watched, s.Public, s.Open = slices.Clone(s.Calls), slices.Clone(s.Watched), maps.Clone(s.Public), maps.Clone(s.Open)
 	s.Left = slices.DeleteFunc(slices.Clone(s.Left), func(l status.Left) bool { return !time.Now().Before(l.Until) })
 	for i, c := range s.Calls {
 		if !time.Now().Before(c.Until) { // GitHub has begun to count anew
@@ -517,7 +517,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 }
 
 func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
-	s := status.Elsewhere{Problem: problem, Left: left, Read: map[string]time.Time{}, Public: map[string]bool{}}
+	s := status.Elsewhere{Problem: problem, Left: left, Read: map[string]time.Time{}, Public: map[string]bool{}, Open: map[string]bool{}}
 	if len(w.Accounts) > 0 {
 		s.Watched = []string{}
 	}
@@ -534,6 +534,9 @@ func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
 		}
 		for id, run := range r.runs {
 			s.Current = append(s.Current, run.current...)
+			if !run.Done() || run.unread() {
+				s.Open[w.url(r, id)] = true
+			}
 			if run.late(now) {
 				s.Jobless = append(s.Jobless, status.Run{Workflow: run.Name, Repository: r.Name, URL: w.url(r, id), Trigger: run.trigger, Since: run.since()})
 			}
@@ -571,9 +574,6 @@ func (w *Watcher) inFleet(r *repo, j github.AnyJob) bool {
 	})
 }
 
-// hosted are the names of GitHub's own runners. A larger one has a name that somebody gave it.
-var hosted = []string{"ubuntu-*", "windows-*", "macos-*"}
-
 // place returns where a job runs and the label that says so.
 func (w *Watcher) place(j github.AnyJob) (name, machine string) {
 	runner := j.Runner
@@ -583,7 +583,7 @@ func (w *Watcher) place(j github.AnyJob) (name, machine string) {
 	if name, machine = find(w.Config.Places, j.Labels, runner); name != "" {
 		return name, machine
 	}
-	l := match(hosted, j.Labels)
+	l := match(config.Hosted, j.Labels)
 	if j.Hosted() || l != "" && !slices.Contains(j.Labels, "self-hosted") {
 		return config.GitHubPlace, cmp.Or(l, first(j.Labels))
 	}

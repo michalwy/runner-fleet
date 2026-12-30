@@ -1,0 +1,54 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestRoute(t *testing.T) {
+	b, err := os.ReadFile("testdata/earlier/all-fields.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	part := func(from, to string) string { // what is between two lines
+		_, rest, _ := strings.Cut(text, "\n"+from)
+		if to != "" {
+			rest, _, _ = strings.Cut(rest, "\n"+to)
+		}
+		return "\n" + from + rest
+	}
+	for name, c := range map[string]struct{ old, new, want string }{
+		"nobody asks":            {", route: true", "", "no repository has route: true"},
+		"no route":               {part("route:", ""), "", "repositories[0].route: it needs route"},
+		"a profile as label":     {"label: fleet-route", "label: fleet-release", "whose jobs need a VM"},
+		"an unknown place":       {"place: Example, max", "place: Elsewhere, max", `elsewhere.places has no "Elsewhere"`},
+		"an unknown profile":     {"profile: fleet, max", "profile: slow, max", `there is no profile "slow"`},
+		"two places at once":     {"profile: fleet, max", "place: GitHub, profile: fleet, max", "exactly one of place and profile"},
+		"twice":                  {"place: Example, max_minutes_per_month: 500", "place: GitHub, max_jobs: 5", "it is there twice"},
+		"nothing":                {"max_minutes_per_month: 500", "max_jobs: 0", "above 0"},
+		"minutes of the fleet":   {"max_jobs: 20", "max_minutes_per_month: 20", "only for a place"},
+		"a limit for the last":   {"      - { profile: fleet }\n      - { profile: fleet-release }", "      - { profile: fleet }", "the last place must have no limit"},
+		"no label":               {"place: Example, runs_on: example-large", "place: Example", "need the label of a runner there"},
+		"a label too many":       {"      - { profile: fleet }", "      - { profile: fleet, runs_on: x }", "a profile is its own label"},
+		"a label of another":     {"runs_on: ubuntu-24.04", "runs_on: example-large", "its limit would not count it"},
+		"a profile not for it":   {"profiles: [fleet, fleet-release], priority", "profiles: [fleet], priority", `"fleet-release", which is not in its profiles`},
+		"minutes and no history": {part("history:", "elsewhere:"), "", "it needs history"},
+		"nobody looks elsewhere": {part("elsewhere:", "route:"), "", "it needs elsewhere"},
+	} {
+		if strings.Count(text, c.old) != 1 {
+			t.Fatalf("%s: %q is there %d times", name, c.old, strings.Count(text, c.old))
+		}
+		if _, err := Parse([]byte(strings.Replace(text, c.old, c.new, 1))); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	c, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := c.Route.Kinds["test"]; len(w) != 3 || w[0].Label() != "ubuntu-24.04" || w[1].Label() != "fleet" || c.Route.Limits[0].MaxMinutes != 2000 || c.Route.Limits[2].MaxJobs != 20 {
+		t.Errorf("%+v", c.Route)
+	}
+}
