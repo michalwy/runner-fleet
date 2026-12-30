@@ -97,7 +97,7 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
 #   repositories: ["example/*"]  # these too, although they cannot use the fleet: owner/name, or owner/* for all that the App can see; default: none
 #   github: { app_id: 654321, private_key_file: /run/secrets/github-app-reader.pem }    # an App that only reads; default: the one above
 #   places:
-#     - { name: Ubicloud, labels: ["ubicloud*"], prices: { ubicloud-standard-2: 0.001 } }    # prices: USD for each minute, only if a cost should be shown
+#     - { name: Ubicloud, labels: ["ubicloud*"], prices: { ubicloud-standard-2: 0.001 }, counts_as: { ubicloud-standard-4: 2 } }    # prices: USD for each minute, only if a cost should be shown; counts_as: how many minutes it counts for one, for the limits of route; default 1
 #     - { name: GitHub, prices: { "ubuntu-*": 0.006 } }    # GitHub's own runners are known without labels
 
 # route:                         # tells workflows that ask where their jobs should run; also needs route: true for their repository: docs/route.md

@@ -390,6 +390,8 @@ The page and the MCP server show the place that the same function would choose n
   ones. On the first day of a month the history is not needed.
 - A job that was sent counts at once. It stays booked for its workflow run until it is seen there, or until the run has ended, because a job may be skipped. Nobody knows how long a job will take, so
   it counts 10 minutes at least until it has ended.
+- A place may count a minute on some machines more than once. `counts_as` at the place says so by label, for everything above: the history keeps minutes of the clock with the label, and they are multiplied when they
+  are read. So a change of the setting holds for the whole month.
 - Bookings are only in memory. After a restart the jobs that already wait or run are seen again; those that still wait for other jobs of their workflow are not, until they are queued.
 - What is not known is no room: without fresh numbers a place with a limit gets nothing. The last place of each kind has no limit, so every job has somewhere to go.
 

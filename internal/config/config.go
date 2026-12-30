@@ -340,6 +340,8 @@ type Place struct {
 	Labels  []string           `yaml:"labels"`  // patterns with *; the job asks for one of them
 	Runners []string           `yaml:"runners"` // or the name of the runner fits one of these patterns
 	Prices  map[string]float64 `yaml:"prices"`  // USD for each minute, by patterns of the label; 0: it costs nothing
+	// CountsAs is how many minutes the place counts for one of the clock, by patterns of the label. Without one it is 1.
+	CountsAs map[string]float64 `yaml:"counts_as"`
 	// What stands for it in lists: one or two signs, or a picture. Without both it is the first letter of the name.
 	Icon     string `yaml:"icon"`
 	IconFile string `yaml:"icon_file"`
@@ -673,6 +675,10 @@ func (e *Elsewhere) check(k *checker) {
 		for _, l := range slices.Sorted(maps.Keys(p.Prices)) {
 			k.that(pattern(l), "%s.prices: need labels like example-* and not %q", at, l)
 			k.that(isPrice(p.Prices[l]), "%s.prices.%s: need USD for each minute, like 0.006", at, l)
+		}
+		for _, l := range slices.Sorted(maps.Keys(p.CountsAs)) {
+			k.that(pattern(l), "%s.counts_as: need labels like example-* and not %q", at, l)
+			k.that(p.CountsAs[l] >= 0 && p.CountsAs[l] <= 1000, "%s.counts_as.%s: need how many minutes the place counts for one, like 2, at most 1000", at, l)
 		}
 	}
 }

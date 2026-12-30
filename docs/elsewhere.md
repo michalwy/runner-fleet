@@ -24,6 +24,7 @@ sends jobs to these places and counts what they have.
   nowhere is `Other`. [Machines of your own](#machines-of-your-own) can be told apart by the name of the runner.
 - **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: free
   minutes and discounts are not in it. Without a price there is no cost, and with the price 0 it is free. The prices above are examples, so look up yours.
+- **`counts_as`:** how many minutes the place counts for one of the clock, by label as in `prices`; default 1. Only the [limits of `route`](route.md#minutes-as-the-provider-counts-them) use it.
 - **Public repositories:** GitHub's standard runners are free there, so their jobs have no cost, whatever the price; when you point at the dash in a list, it says so. Larger runners of GitHub are
   charged also there, and are known by their labels: those with a size like `macos-latest-xlarge`, or with a name of your own. What counts is whether the repository was public when the job ran.
 - **Only the repositories of the fleet** are looked at, unless you name [others](#other-repositories). The GitHub App needs no other permission.

@@ -218,7 +218,7 @@ func (b *exposition) route(r *status.Route) {
 	minutes := func(p status.RoutePlace) bool { return p.MaxMinutes > 0 }
 	limit("runner_fleet_route_jobs", "Jobs that a place with max_jobs has now.", jobs, func(p status.RoutePlace) float64 { return float64(p.Jobs) })
 	limit("runner_fleet_route_jobs_limit", "The setting max_jobs.", jobs, func(p status.RoutePlace) float64 { return float64(p.MaxJobs) })
-	limit("runner_fleet_route_minutes", "Minutes that a place with max_minutes_per_month has had since the beginning of the month in UTC.", minutes, func(p status.RoutePlace) float64 { return p.Minutes })
+	limit("runner_fleet_route_minutes", "Minutes that a place with max_minutes_per_month has had since the beginning of the month in UTC, as the place counts them.", minutes, func(p status.RoutePlace) float64 { return p.Minutes })
 	limit("runner_fleet_route_minutes_limit", "The setting max_minutes_per_month.", minutes, func(p status.RoutePlace) float64 { return p.MaxMinutes })
 	limit("runner_fleet_route_limit_unknown", "Whether a limit cannot be checked now, so that no job is sent there.", func(p status.RoutePlace) bool { return p.Limited },
 		func(p status.RoutePlace) float64 { return number(p.Unknown != "") })

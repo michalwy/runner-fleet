@@ -55,7 +55,7 @@
   <div class="lines">
   {{range $.Routes}}<div><h3 title="Kind of job">{{.Kinds}}</h3>
     <ol>{{range .Steps}}<li>{{range .}}
-      <div{{with .Class}} class="{{.}}"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{.Sent}} {{if eq .Sent 1}}job{{else}}jobs{{end}} sent here since the controller started">
+      <div{{with .Class}} class="{{.}}"{{end}} title="{{with .Unknown}}Not known, because {{.}}. {{end}}{{if and .Weighted .MaxMinutes}}A minute of such a job counts as {{.CountsAs}} there. {{end}}{{.Sent}} {{if eq .Sent 1}}job{{else}}jobs{{end}} sent here since the controller started">
         <p><b>{{if not .Fleet}}{{template "place" .Name}} {{end}}{{.Name}}</b> <span>{{if .Full}}▲ {{else if .Now}}● {{end}}{{.State}}</span></p>
         <p><small>{{.Text}}{{with .Trouble}}, <span class="bad" title="The VM hours are used up, so jobs may wait long">▲ {{.}}</span>{{end}}</small>{{if and .MaxMinutes (not .Unknown)}}<meter max="{{.MaxMinutes}}" value="{{.Minutes}}" aria-hidden="true"></meter>{{else if and .MaxJobs (not .Unknown)}}<meter max="{{.MaxJobs}}" value="{{.Jobs}}" aria-hidden="true"></meter>{{end}}</p></div>
     {{- end}}</li>{{end}}</ol></div>

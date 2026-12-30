@@ -648,17 +648,30 @@ func fits(pattern, label string) bool {
 	return ok
 }
 
-// Price is that of a minute, if there is one. The longest pattern is the most exact one.
+// Price is that of a minute, if there is one.
 func Price(places []config.Place, place, machine string) (usd float64, known bool) {
+	return exact(places, place, machine, func(p config.Place) map[string]float64 { return p.Prices })
+}
+
+// CountsAs is how many minutes a place counts for one of the clock on this machine.
+func CountsAs(places []config.Place, place, machine string) float64 {
+	if n, known := exact(places, place, machine, func(p config.Place) map[string]float64 { return p.CountsAs }); known {
+		return n
+	}
+	return 1
+}
+
+// exact returns what a place says about a machine. The longest pattern is the most exact one.
+func exact(places []config.Place, place, machine string, of func(config.Place) map[string]float64) (value float64, known bool) {
 	by := ""
 	for _, p := range places {
-		for pattern, price := range p.Prices {
+		for pattern, v := range of(p) {
 			if p.Name == place && fits(pattern, machine) && cmp.Or(cmp.Compare(len(pattern), len(by)), cmp.Compare(pattern, by)) > 0 {
-				usd, by = price, pattern
+				value, by = v, pattern
 			}
 		}
 	}
-	return usd, by != ""
+	return value, by != ""
 }
 
 // charged is the price of all minutes that began.

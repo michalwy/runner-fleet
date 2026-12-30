@@ -81,10 +81,11 @@ type Router struct {
 	failed int
 }
 
-// booking are the jobs of a workflow run that were sent to a place.
+// booking are the jobs of a workflow run that were sent to a place and whose minutes count the same there.
 type booking struct {
 	url string
 	Place
+	count float64
 }
 
 type booked struct {
@@ -108,16 +109,20 @@ func New(c *config.Config) *Router {
 		}
 		return Place{t.Place, false}
 	}
-	for name, ways := range c.Route.Kinds {
-		for _, w := range ways {
-			r.Kinds[name] = append(r.Kinds[name], Way{place(w.Target), w.Label(), w.Step})
-		}
-	}
 	for _, l := range c.Route.Limits {
 		r.Limits[place(l.Target)] = Limit{Minutes: float64(l.MaxMinutes), Jobs: l.MaxJobs}
 	}
 	if c.Elsewhere != nil {
 		r.Places = c.Elsewhere.Places
+	}
+	for name, ways := range c.Route.Kinds {
+		for _, w := range ways {
+			way := Way{place(w.Target), w.Label(), w.Step, 1}
+			if !way.Fleet {
+				way.Count = elsewhere.CountsAs(r.Places, way.Name, way.Label)
+			}
+			r.Kinds[name] = append(r.Kinds[name], way)
+		}
 	}
 	return r
 }
@@ -127,7 +132,7 @@ func (r *Router) Run(ctx context.Context) {
 	var all sync.WaitGroup
 	defer all.Wait()
 	if r.Minutes != nil {
-		all.Go(func() { r.count(ctx) })
+		all.Go(func() { r.ask(ctx) })
 	}
 	for _, repo := range r.Repositories {
 		all.Go(func() { r.serve(ctx, repo) })
@@ -263,7 +268,7 @@ func (r *Router) choose(repository string, q github.Question) (map[string]any, m
 		return nil, nil, err
 	}
 	now := time.Now()
-	labels, sent, err := Choose(r.Kinds, r.Limits, r.use(f, repository, now), asks)
+	labels, ways, err := Choose(r.Kinds, r.Limits, r.use(f, repository, now), asks)
 	if err != nil {
 		r.failed++
 		return nil, nil, err
@@ -271,11 +276,15 @@ func (r *Router) choose(repository string, q github.Question) (map[string]any, m
 	if r.booked == nil {
 		r.booked, r.sent = map[booking]*booked{}, map[Place]int{}
 	}
-	seen := seen(f)
+	sent, bookings := map[Place]int{}, map[booking]int{}
 	url := fmt.Sprintf("%s/%s/actions/runs/%d", r.Web, repository, q.Run)
-	for p, n := range sent {
-		r.sent[p] += n
-		b := booking{url, p}
+	for w, n := range ways {
+		sent[w.Place] += n
+		r.sent[w.Place] += n
+		bookings[booking{url, w.Place, w.Count}] += n
+	}
+	seen := r.seen(f)
+	for b, n := range bookings {
 		if had := r.booked[b]; had != nil {
 			n += had.open(seen[b])
 		}
@@ -287,21 +296,24 @@ func (r *Router) choose(repository string, q github.Question) (map[string]any, m
 // open returns how many of the jobs nobody has seen yet. They may still wait for other jobs of their workflow.
 func (b *booked) open(seen int) int { return max(0, b.jobs-max(0, seen-b.before)) }
 
-// seen counts the jobs of the last 24 hours by their run and place.
-func seen(f status.Fleet) map[booking]int {
+// seen counts the jobs of the last 24 hours as they were booked.
+func (r *Router) seen(f status.Fleet) map[booking]int {
 	n := map[booking]int{}
+	there := func(url, place, machine string) {
+		n[booking{url, Place{place, false}, elsewhere.CountsAs(r.Places, place, machine)}]++
+	}
 	for _, j := range f.Current {
-		n[booking{j.URL, Place{j.Profile, true}}]++
+		n[booking{j.URL, Place{j.Profile, true}, 1}]++
 	}
 	for _, j := range f.Ended {
-		n[booking{j.URL, Place{j.Profile, true}}]++
+		n[booking{j.URL, Place{j.Profile, true}, 1}]++
 	}
 	if e := f.Elsewhere; e != nil {
 		for _, j := range e.Current {
-			n[booking{j.URL, Place{j.Place, false}}]++
+			there(j.URL, j.Place, j.Machine)
 		}
 		for _, j := range e.Ended {
-			n[booking{j.URL, Place{j.Place, false}}]++
+			there(j.URL, j.Place, j.Machine)
 		}
 	}
 	return n
@@ -317,7 +329,7 @@ func (r *Router) use(f status.Fleet, repository string, now time.Time) map[Place
 			all[p] = r.useOf(f.Elsewhere, p.Name, limit, repository, now)
 		}
 	}
-	seen := seen(f)
+	seen := r.seen(f)
 	for b, sent := range r.booked {
 		age := now.Sub(sent.at)
 		n := sent.open(seen[b])
@@ -329,7 +341,7 @@ func (r *Router) use(f status.Fleet, repository string, now time.Time) map[Place
 		if u, limited := all[b.Place]; limited {
 			u.Jobs += n
 			if !b.Fleet {
-				u.Minutes += float64(n * Assumed)
+				u.Minutes += float64(n*Assumed) * b.count
 			}
 			all[b.Place] = u
 		}
@@ -360,13 +372,11 @@ func (r *Router) useOf(e *status.Elsewhere, place string, limit Limit, repositor
 			continue
 		}
 		u.Jobs++
-		if r.counts(place, j.Machine, j.Free) {
-			ran := time.Duration(0)
-			if !j.Started.IsZero() {
-				ran = now.Sub(j.Started)
-			}
-			u.Minutes += max(Assumed, math.Ceil(ran.Minutes()))
+		ran := time.Duration(0)
+		if !j.Started.IsZero() {
+			ran = now.Sub(j.Started)
 		}
+		u.Minutes += max(Assumed, math.Ceil(ran.Minutes())) * r.count(place, j.Machine, j.Free)
 	}
 	if limit.Minutes == 0 {
 		return u
@@ -381,8 +391,8 @@ func (r *Router) useOf(e *status.Elsewhere, place string, limit Limit, repositor
 		u.Unknown = "the history does not say how many minutes this month had"
 	}
 	for _, j := range e.Ended {
-		if j.Place == place && !j.Ended.Before(from) && r.counts(place, j.Machine, j.Free) {
-			u.Minutes += math.Ceil(j.Ran.Minutes())
+		if j.Place == place && !j.Ended.Before(from) {
+			u.Minutes += math.Ceil(j.Ran.Minutes()) * r.count(place, j.Machine, j.Free)
 		}
 	}
 	return u
@@ -394,18 +404,19 @@ func monthOf(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// counts tells whether the minutes of a job are taken from those of a place. If it costs nothing by its price, they are. But GitHub does not count
-// its standard runners in public repositories.
-func (r *Router) counts(place, machine string, free bool) bool {
-	if !free {
-		return true
+// count is how many minutes a place counts for one of a job. If it costs nothing by its price, it still counts. But GitHub does not count its standard
+// runners in public repositories.
+func (r *Router) count(place, machine string, free bool) float64 {
+	if free {
+		if usd, known := elsewhere.Price(r.Places, place, machine); !known || usd != 0 {
+			return 0
+		}
 	}
-	usd, known := elsewhere.Price(r.Places, place, machine)
-	return known && usd == 0
+	return elsewhere.CountsAs(r.Places, place, machine)
 }
 
-// count asks the history again and again.
-func (r *Router) count(ctx context.Context) {
+// ask asks the history again and again.
+func (r *Router) ask(ctx context.Context) {
 	fails := false
 	for {
 		now := time.Now()
@@ -426,9 +437,7 @@ func (r *Router) count(ctx context.Context) {
 			default:
 				minutes := map[string]float64{}
 				for _, l := range lines {
-					if r.counts(l.Place, l.Machine, l.Free) {
-						minutes[l.Place] += l.Minutes
-					}
+					minutes[l.Place] += l.Minutes * r.count(l.Place, l.Machine, l.Free)
 				}
 				r.mu.Lock()
 				r.month = counted{from, to, minutes}
@@ -448,11 +457,17 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 	defer r.mu.Unlock()
 	s := &status.Route{Label: r.Label, Failed: r.failed}
 	use := r.use(f, "", time.Now())
-	places := map[Place]bool{}
+	places := map[Place]float64{} // the least that a job counts there
+	weighted := map[Place]bool{}
 	for _, ways := range r.Kinds {
 		for _, w := range ways {
-			places[w.Place] = true
+			if least, known := places[w.Place]; !known || w.Count < least {
+				places[w.Place] = w.Count
+			}
 		}
+	}
+	for _, p := range r.Places {
+		weighted[Place{p.Name, false}] = len(p.CountsAs) > 0
 	}
 	for _, p := range slices.SortedFunc(maps.Keys(places), func(a, b Place) int {
 		return strings.Compare(fmt.Sprint(a.Fleet, a.Name), fmt.Sprint(b.Fleet, b.Name))
@@ -460,7 +475,7 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 		limit, u := r.Limits[p], use[p]
 		s.Places = append(s.Places, status.RoutePlace{
 			Name: p.Name, Fleet: p.Fleet, Sent: r.sent[p], Limited: limit != Limit{}, Jobs: u.Jobs, MaxJobs: limit.Jobs, Minutes: u.Minutes, MaxMinutes: limit.Minutes, Unknown: u.Unknown,
-			Full: limit.full(u),
+			Weighted: weighted[p], Full: limit.full(u, places[p]),
 		})
 	}
 	for _, repo := range r.Repositories {
@@ -469,7 +484,7 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
 		kind := status.RouteKind{Name: name}
 		for _, w := range r.Kinds[name] {
-			kind.Ways = append(kind.Ways, status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label, Step: w.Step + 1})
+			kind.Ways = append(kind.Ways, status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label, Step: w.Step + 1, CountsAs: w.Count, Full: r.Limits[w.Place].full(use[w.Place], w.Count)})
 		}
 		kind.Now = next(r.Kinds[name], r.Limits, use)
 		kind.GoesTo = kind.Ways[kind.Now].Name
