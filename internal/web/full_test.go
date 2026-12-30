@@ -137,6 +137,7 @@ func elsewhere(f status.Fleet) status.Fleet {
 	e := &status.Elsewhere{Priced: true, Current: []status.Current{
 		{Name: "docs / build", Repository: "example/app", Queued: now.Add(-8 * time.Second), Place: "Ubicloud", Machine: "ubicloud-standard-2"},
 		{Name: "dependency review", Repository: "example/app", Queued: now.Add(-24 * time.Second), Started: now.Add(-20 * time.Second), Waited: 4 * time.Second, Place: "GitHub", Machine: "ubuntu-24.04", Runner: "GitHub Actions 1", Cost: 0.006},
+		{Name: "route / route", Repository: "example/app", Queued: now.Add(-6 * time.Second), Place: "Route", Machine: "example-route"},
 	}}
 	for i := range 40 {
 		e.Ended = append(e.Ended, status.Job{ID: int64(i), Name: "storybook", Repository: []string{"example/app", "example/shop-frontend"}[i%2], Place: []string{"Ubicloud", "GitHub", "Other"}[i%3],

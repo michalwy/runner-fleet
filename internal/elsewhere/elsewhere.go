@@ -51,6 +51,9 @@ const (
 // Other is the place of a job that no other place wants.
 const Other = "Other"
 
+// Route is the place of a job that asks where others should run, if the fleet does not answer in its repository.
+const Route = "Route"
+
 // Repository is one to look at.
 type Repository struct {
 	Name     string
@@ -72,6 +75,7 @@ type Watcher struct {
 	Repositories []Repository                        // those of the fleet
 	Accounts     []Account                           // with those of Config.Repositories
 	Fleets       []Account                           // with the repositories of the fleet, as its own App sees them
+	Asks         string                              // the label of the jobs that ask where others should run, or nothing
 	Own          bool                                // the calls are not those of the fleet, because another App asks
 	Leads        func() bool                         // only one controller asks
 	Recall       func(context.Context) (Past, error) // nil: nobody remembers anything
@@ -580,7 +584,7 @@ func (w *Watcher) place(j github.AnyJob) (name, machine string) {
 	if j.Hosted() {
 		runner = "" // GitHub chose the name
 	}
-	if name, machine = find(w.Config.Places, j.Labels, runner); name != "" {
+	if name, machine = find(WithRoute(w.Config.Places, w.Asks), j.Labels, runner); name != "" {
 		return name, machine
 	}
 	l := match(config.Hosted, j.Labels)
@@ -603,6 +607,14 @@ func find(places []config.Place, labels []string, runner string) (name, machine 
 	return "", ""
 }
 
+// WithRoute adds the place of the jobs with a label that ask where others should run. The configured places come first.
+func WithRoute(places []config.Place, label string) []config.Place {
+	if label == "" {
+		return places
+	}
+	return append(slices.Clone(places), config.Place{Name: Route, Labels: []string{label}})
+}
+
 // Find returns the configured place of a job that had none when it ended, or nothing. Only one of its labels is still known.
 func Find(places []config.Place, machine, runner string) string {
 	name, _ := find(places, []string{machine}, runner)
@@ -614,7 +626,7 @@ func (w *Watcher) again(j *status.Job) {
 	if j.Place != Other {
 		return
 	}
-	name := Find(w.Config.Places, j.Machine, j.Runner)
+	name := Find(WithRoute(w.Config.Places, w.Asks), j.Machine, j.Runner)
 	if name == "" {
 		return
 	}
