@@ -30,6 +30,10 @@ func TestRoute(t *testing.T) {
 		"nothing":                {"max_minutes_per_month: 500", "max_jobs: 0", "above 0"},
 		"minutes of the fleet":   {"max_jobs: 20", "max_minutes_per_month: 20", "only for a place"},
 		"a limit for the last":   {"      - { profile: fleet }\n      - { profile: fleet-release }", "      - { profile: fleet }", "the last place must have no limit"},
+		"paid, but not last":     {"{ place: GitHub, runs_on: ubuntu-26.04 }", "{ place: GitHub, runs_on: ubuntu-26.04, paid: true }", "kinds.paid[0].paid: only in the last position"},
+		"last and not paid":      {", paid: true", "", "kinds.paid: the last place must have no limit, or paid: true"},
+		"a paid fleet":           {"{ place: Example, runs_on: example-tiny, paid: true }", "{ profile: fleet, paid: true }", "the fleet has no free minutes"},
+		"paid without minutes":   {"max_minutes_per_month: 500", "max_jobs: 5", "it needs max_minutes_per_month for Example"},
 		"no label":               {"place: Example, runs_on: example-large", "place: Example", "need the label of a runner there"},
 		"a label too many":       {"      - { profile: fleet }", "      - { profile: fleet, runs_on: x }", "a profile is its own label"},
 		"a label of another":     {"runs_on: ubuntu-24.04", "runs_on: example-large", "its limit would not count it"},
@@ -61,6 +65,9 @@ func TestRoute(t *testing.T) {
 	}
 	if w := c.Route.Kinds["test"]; w[0].Step != 0 || w[1].Step != 1 || w[2].Step != 2 {
 		t.Errorf("places in order: %+v", w)
+	}
+	if w := c.Route.Kinds["paid"]; len(w) != 2 || w[0].Paid || !w[1].Paid {
+		t.Errorf("a place that may be paid: %+v", w)
 	}
 	if w := c.Route.Kinds["shared"]; len(w) != 3 || w[0].Step != 0 || w[1].Step != 0 || w[2].Step != 1 || w[1].Label() != "example-small" {
 		t.Errorf("places that share the jobs: %+v", w)

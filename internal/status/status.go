@@ -106,6 +106,9 @@ type RouteWay struct {
 	// CountsAs is how many minutes the place counts for one of the clock with this label.
 	CountsAs float64 `json:"a_minute_counts_as"`
 	Full     Full    `json:"gets_no_job_because,omitempty"` // now; a label that counts more may have no room where another one has
+	// Paid means that jobs of this kind go there also when its limits are reached, if no other place has room.
+	Paid bool `json:"may_be_paid,omitempty"`
+	Past Full `json:"past_its_limits_because,omitempty"` // now, instead of Full if it gets jobs all the same
 }
 
 // Full says why a place gets no job now.

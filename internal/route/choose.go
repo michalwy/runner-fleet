@@ -33,6 +33,7 @@ type Way struct {
 	Label string
 	Step  int     // the position in the order; places with the same one share the jobs
 	Count float64 // how many minutes the place counts for one of the clock with this label; it is 1 in the fleet
+	Paid  bool    // it gets jobs of this kind also when its limits are reached, if no other place has room
 }
 
 // Limit is how much a place may get. 0: there is no such limit.
@@ -82,25 +83,37 @@ func (l Limit) used(u Use) float64 {
 }
 
 // next returns which place gets the next job: the first one with room, or of those that share the jobs with it the one that has used the smallest part
-// of its limit. So they are used up at about the same time. The last place has no limit.
+// of its limit. So they are used up at about the same time.
+//
+// If none has room and the kind may be paid somewhere, nothing is paid while a place has minutes left and only too many jobs at once: the job
+// waits there. After that it is the first one that may be paid. Otherwise it is the last place, which has no limit then.
 func next(ways []Way, limits map[Place]Limit, use map[Place]Use) int {
-	best := -1
-	for i, w := range ways {
-		if best >= 0 && w.Step != ways[best].Step {
-			break
+	first := func(gets func(Way, status.Full) bool) int {
+		best := -1
+		for i, w := range ways {
+			if best >= 0 && w.Step != ways[best].Step {
+				break
+			}
+			limit, u := limits[w.Place], use[w.Place]
+			if gets(w, limit.full(u, w.Count)) && (best < 0 || limit.used(u) < limits[ways[best].Place].used(use[ways[best].Place])) {
+				best = i
+			}
 		}
-		limit, u := limits[w.Place], use[w.Place]
-		if limit.full(u, w.Count) == "" && (best < 0 || limit.used(u) < limits[ways[best].Place].used(use[ways[best].Place])) {
-			best = i
+		return best
+	}
+	if i := first(func(_ Way, full status.Full) bool { return full == "" }); i >= 0 {
+		return i
+	}
+	if slices.ContainsFunc(ways, func(w Way) bool { return w.Paid }) {
+		if i := first(func(w Way, full status.Full) bool { return full == status.FullJobs && limits[w.Place].Minutes > 0 }); i >= 0 {
+			return i
 		}
+		return slices.IndexFunc(ways, func(w Way) bool { return w.Paid })
 	}
-	if best < 0 {
-		return len(ways) - 1
-	}
-	return best
+	return len(ways) - 1
 }
 
-// Choose gives each job the label of the place of its kind that is next, after those before it. The last place of a kind has no limit. It
+// Choose gives each job the label of the place of its kind that is next, after those before it. The last place of a kind has no limit or may be paid. It
 // returns a label or a list of labels for each job, and how many were sent where. It is a pure function.
 func Choose(kinds map[string][]Way, limits map[Place]Limit, use map[Place]Use, asks []Ask) (labels map[string]any, sent map[Way]int, err error) {
 	use = maps.Clone(use)
