@@ -86,6 +86,10 @@ func TestEarlierTables(t *testing.T) {
 			if want := map[bool]int{true: 2}[n >= 6]; err != nil || len(past.Lines[status.Machine{Cloud: "verda", Type: "slow-8", Zone: "FIN-01", Spot: true}]) != want {
 				t.Errorf("prices: %+v, %v", past.Lines, err)
 			}
+			answers, err := p.Answers(t.Context(), now.Add(-7*24*time.Hour))
+			if want := map[bool]int{true: 1}[n >= 8]; err != nil || len(answers) != want || want == 1 && (len(answers[0].Jobs) != 1 || answers[0].Jobs[0].Kind != "test") {
+				t.Errorf("answers: %+v, %v", answers, err)
+			}
 			others, read, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour))
 			if want := map[bool]int{true: 1}[n >= 2]; err != nil || len(others) != want || len(read) != want {
 				t.Errorf("elsewhere: %+v, %v, %v", others, read, err)

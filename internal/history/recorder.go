@@ -13,6 +13,7 @@ const (
 	saveEvery   = 30 * time.Second
 	forgetEvery = time.Hour
 	saveTime    = 30 * time.Second
+	lastTime    = 5 * time.Second  // when the controller ends
 	migrateTime = 10 * time.Minute // a step may have to go through all jobs
 )
 
@@ -26,6 +27,8 @@ type Recorder struct {
 	// Find knows the places outside the fleet. Those without one were saved as Unknown. Nil: there are none.
 	Find    Finder
 	Unknown string
+	// Answers are what workflow runs were told lately about where their jobs run. Nil: none can ask.
+	Answers func() []status.Answer
 
 	saved  map[string]status.Job        // by runner
 	others map[int64]status.Job         // those saved that ran elsewhere
@@ -33,6 +36,7 @@ type Recorder struct {
 	vms    map[string]VM                // that are not saved as they were last
 	gone   map[string]bool              // those saved that were taken or refused
 	prices map[status.Machine]time.Time // up to which change they are saved
+	told   map[string]bool              // the answers that are saved
 	fails  bool
 	forgot time.Time
 	found  bool // the places are in the store
@@ -49,6 +53,7 @@ func (r *Recorder) Run(ctx context.Context) {
 		r.record(ctx)
 		select {
 		case <-ctx.Done():
+			r.last(ctx)
 			return
 		case <-tick.C:
 		}
@@ -100,6 +105,7 @@ func (r *Recorder) record(ctx context.Context) {
 	}
 	taken, refused := r.goneOf(f)
 	prices := r.newPrices(f)
+	answers := r.newAnswers()
 	err := r.migrate(ctx)
 	ctx, cancel := context.WithTimeout(ctx, saveTime)
 	defer cancel()
@@ -110,6 +116,9 @@ func (r *Recorder) record(ctx context.Context) {
 		}
 		if err == nil {
 			err = r.Store.SavePrices(ctx, prices)
+		}
+		if err == nil {
+			err = r.Store.SaveAnswers(ctx, answers)
 		}
 		if err == nil {
 			err = r.Store.SaveElsewhere(ctx, elsewhere, read, public)
@@ -136,6 +145,7 @@ func (r *Recorder) record(ctx context.Context) {
 		for name := range public {
 			r.public[name] = true
 		}
+		r.areSaved(answers)
 		for m, line := range prices {
 			r.prices[m] = line[len(line)-1].At
 		}
@@ -154,6 +164,44 @@ func (r *Recorder) record(ctx context.Context) {
 	case r.fails:
 		r.fails = false
 		r.Log.Info("the history can be written again")
+	}
+}
+
+// last saves the answers since the last time. Everything else can be found out again by the next controller.
+func (r *Recorder) last(ctx context.Context) {
+	answers := r.newAnswers()
+	if !r.ready || len(answers) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastTime)
+	defer cancel()
+	if err := r.Store.SaveAnswers(ctx, answers); err != nil {
+		r.Log.Warn("the last answers to workflows are not in the history; the list of jobs will lack their flow", "error", err)
+	}
+}
+
+func answerKey(a status.Answer) string { return a.URL + " " + a.At.UTC().Format(time.RFC3339Nano) }
+
+// newAnswers returns those that are not saved.
+func (r *Recorder) newAnswers() (answers []status.Answer) {
+	if r.Answers == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, a := range r.Answers() {
+		if k := answerKey(a); r.told[k] {
+			known[k] = true
+		} else {
+			answers = append(answers, a)
+		}
+	}
+	r.told = known
+	return answers
+}
+
+func (r *Recorder) areSaved(answers []status.Answer) {
+	for _, a := range answers {
+		r.told[answerKey(a)] = true
 	}
 }
 

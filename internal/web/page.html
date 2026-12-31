@@ -289,14 +289,14 @@
 {{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
 {{define "jobs"}}
 <div class="wide"><table class="jobs">
-  <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th><th>Repository</th><th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
+  <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th>{{if .Route}}<th title="Which way of “Where new jobs go” the job took, by its kind. Only of workflows that ask">Flow</th>{{end}}<th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
   {{range .Rows}}
   <tr{{with line .Result}} class="{{.}}"{{end}}>{{when .Ended $.Now}}
     <td class="result">{{template "result" .}}</td>
-    <td class="name" title="{{.Name}}">{{template "joblink" $.Link .}}</td>
+    <td class="name" title="{{with .Repository}}{{.}} / {{end}}{{.Name}}">{{template "joblink" $.Link .}}</td>
     <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
-    <td class="repository" title="{{.Repository}}">{{$.Short .Repository}}</td><td class="profile" title="{{or .Place .Profile}}"><span>{{template "where" .}}</span>{{if .Place}}<small>{{.Place}}</small>{{else}}{{.Profile}}{{end}}</td>
+    {{if $.Route}}{{with $.Flow .}}<td class="flow-of" title="{{.Title}}">{{or .Kind "–"}}</td>{{end}}{{end}}<td class="profile" title="{{or .Place .Profile}}"><span>{{template "where" .}}</span>{{if .Place}}<small>{{.Place}}</small>{{else}}{{.Profile}}{{end}}</td>
     <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting") (eq .Result "no jobs yet")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}
   </tbody>
@@ -307,8 +307,9 @@
 {{define "jobcost"}}<td class="n"{{if .Free}} title="{{if eq .Place "GitHub"}}Free: a standard runner of GitHub in a public repository{{else}}Free: its price is 0{{end}}"{{end}}>{{money .Cost}}</td>{{end}}
 {{/* The name leads to the page of the job, and the icon to the run at GitHub. Without a database there are no such pages, and the name leads to GitHub. */}}
 {{define "joblink"}}{{if .Own}}{{with .URL}}<a class="run" href="{{.}}" target="_blank" rel="noopener" title="This run at GitHub"><svg class="cloud" role="img" aria-label="This run at GitHub"><use href="#github"/></svg></a> {{end}}
+  {{- with .Repository}}<span class="repository">{{.}}</span> / {{end}}
   {{- if .Page}}<a href="{{.Page}}">{{.Name}}</a>{{else}}{{template "jobname" .}}{{end}}
-  {{- else if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{template "jobname" .}}</a>{{else}}{{template "jobname" .}}{{end}}{{end}}
+  {{- else}}{{with .Repository}}<span class="repository">{{.}}</span> / {{end}}{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{template "jobname" .}}</a>{{else}}{{template "jobname" .}}{{end}}{{end}}{{end}}
 {{define "jobname"}}{{if .Name}}{{.Name}}{{else}}{{template "unnamed"}}{{end}}{{end}}
 {{define "unnamed"}}<span class="quiet" title="GitHub has not said yet which job it is.">name follows</span>{{end}}
 {{define "result"}}<span{{if .Lost}} title="The VM was taken away{{if .Repeated}}. The job is repeated{{else if .GivenUp}}. Given up: it was lost too often{{end}}"{{end}}>{{if eq .Result "starting"}}<span class="runs" title="A runner has just got one of the jobs that waited, probably this one. GitHub says in a few seconds which."><i class="works"></i> starting</span>{{else if eq .Result "no jobs yet"}}<span class="quiet" title="This workflow run waits at GitHub, which has not made its jobs yet. Until then no runner can take one, in the fleet or elsewhere."><i class="waits"></i> no jobs yet</span>{{else if eq .Result "waiting"}}<span class="quiet"><i class="waits"></i> waiting</span>{{else if eq .Result "running"}}<span class="runs"><i class="works"></i> running</span>{{else if eq .Result "succeeded"}}<span class="good">✓ succeeded</span>{{else if eq .Result "failed"}}<span class="bad">✗ failed</span>{{else if eq .Result "canceled"}}<i class="stopped"></i> cancelled{{else}}<i class="stopped other"></i> {{.Result}}{{end}}

@@ -29,6 +29,7 @@ type memory struct {
 
 	gone      []string
 	prices    []string
+	answers   []status.Answer
 	elsewhere []status.Job
 	read      map[string]time.Time
 }
@@ -79,6 +80,13 @@ func (m *memory) SavePrices(_ context.Context, lines map[status.Machine][]status
 			m.prices = append(m.prices, fmt.Sprintf("%s %g", k.Cloud, c.USD))
 		}
 	}
+	return nil
+}
+
+func (m *memory) SaveAnswers(_ context.Context, answers []status.Answer) error {
+	m.Lock()
+	defer m.Unlock()
+	m.answers = append(m.answers, answers...)
 	return nil
 }
 

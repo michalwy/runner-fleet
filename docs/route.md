@@ -161,6 +161,17 @@ a limit that was set later, or because a job took longer than thought. With `cou
 **Beside it is what is left of the free minutes** of this month, with each place that has `max_minutes_per_month` once, however many kinds of jobs use it. What is left is up to this limit, and not up to what the provider gives, which should be more.
 From the fourth day of the month on, it also says when the minutes will be used up if the rest of the month is like the part that has passed. That is an estimate. It is amber if less than 10 minutes are left, which is too few for a job.
 
+### The flow of a job
+
+The list of jobs has the column "Flow" with the kind of each job, as above its way in "Where new jobs go". Point at it to see the places in order, as they are configured now. GitHub does not say which job has which name in the input `jobs`,
+so the controller looks at where it sent each kind of job of that workflow run:
+
+- Only one kind was sent to the place where the job is: it is that one.
+- Several were: the job has the kind of the line whose name is that of the job, without regard to capital letters, spaces and signs, such as `unit-tests` and "Unit tests". If there is none, the list says `build or test`.
+- There is a dash if the workflow did not ask, if the job is where no job of the answer was sent, or if more jobs are there than were sent, so that some did not ask.
+
+With [`history`](statistics.md) a new controller knows the answers of the one before it. Without it, and for jobs from before the version that saves them, there is a dash.
+
 The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:
 
 | Metric | What it says |

@@ -64,12 +64,12 @@ func TestJobLinks(t *testing.T) {
 	for _, path := range []string{"/", "/jobs"} {
 		_, page := get(t, h, path)
 		for name, want := range map[string]string{"test (1/4)": "test", "same run": "same&#43;run", "known": "known", "storybook": "storybook"} { // the parts of a matrix are one job
-			if line := row(t, page, `title="`+name+`"`); !strings.Contains(line, atGitHub) || !strings.Contains(line, jobPage+want+`">`+name+"</a>") {
+			if line := row(t, page, ` / `+name+`">`); !strings.Contains(line, atGitHub) || !strings.Contains(line, jobPage+want+`">`+name+"</a>") {
 				t.Errorf("%s: the links of %q: %s", path, name, line)
 			}
 		}
 		for _, name := range []string{"two", "new"} { // nobody knows which one it is
-			if line := row(t, page, `title="`+name+`"`); !strings.Contains(line, atGitHub) || strings.Contains(line, "statistics?") {
+			if line := row(t, page, ` / `+name+`">`); !strings.Contains(line, atGitHub) || strings.Contains(line, "statistics?") {
 				t.Errorf("%s: the links of %q: %s", path, name, line)
 			}
 		}
@@ -88,7 +88,7 @@ func TestJobLinks(t *testing.T) {
 	h.Past = nil
 	for _, path := range []string{"/", "/jobs"} {
 		_, page := get(t, h, path)
-		if line := row(t, page, `title="known"`); strings.Contains(page, "statistics?") || strings.Contains(page, `class="run"`) || !strings.Contains(line, `2/job/1" target="_blank" rel="noopener">known</a>`) {
+		if line := row(t, page, ` / known">`); strings.Contains(page, "statistics?") || strings.Contains(page, `class="run"`) || !strings.Contains(line, `2/job/1" target="_blank" rel="noopener">known</a>`) {
 			t.Errorf("%s: without a database there is no page of a job: %s", path, line)
 		}
 	}

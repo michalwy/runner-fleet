@@ -67,6 +67,7 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 | `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
 | `spot_prices` | Change of the price of a kind of Spot VM, only at clouds that do not tell their [earlier prices](cost.md#earlier-prices): cloud, machine, zone, when it was read first, and the price without `extra_price` |
+| `answers` | Workflow run that asked [`route`](route.md): when, and for each name in its question the kind, the place, the label and the number of jobs |
 
 Both tables of jobs have what the job ran for too: GitHub's name of the event, the branch or tag, and the number of the pull request.
 

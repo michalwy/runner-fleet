@@ -316,12 +316,12 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 				return place, nil
 			}
 		}
+		if router != nil {
+			router.Minutes, router.Recall, recorder.Answers = store.Minutes, store.Answers, router.Answers
+		}
 		defer beside(ctx, recorder.Run)()
 		defer beside(ctx, func(ctx context.Context) { history.Recall(ctx, store, fleet.Remember, log) })()
 		past = store
-		if router != nil {
-			router.Minutes = store.Minutes
-		}
 		if others != nil {
 			others.Recall = func(ctx context.Context) (p elsewhere.Past, err error) {
 				p.Jobs, p.Read, err = store.Elsewhere(ctx, time.Now().Add(-status.Remembered))

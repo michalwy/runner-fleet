@@ -189,6 +189,48 @@ func place(s *status.Route, name string) status.RoutePlace {
 	return status.RoutePlace{}
 }
 
+func TestAnswersAreRemembered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t, "      - { place: GitHub, runs_on: ubuntu-24.04 }\n", "")
+		before := status.Answer{URL: "https://github.com/example/app/actions/runs/7", At: time.Now().Add(-time.Hour)}
+		asked := 0
+		b.Recall = func(_ context.Context, since time.Time) ([]status.Answer, error) {
+			if asked++; asked == 1 {
+				return nil, errors.New("no database")
+			}
+			if ago := time.Since(since); ago != status.AnswersFor {
+				t.Errorf("asked for the last %s", ago)
+			}
+			return []status.Answer{before}, nil
+		}
+		stop := b.start(t)
+		defer stop()
+		time.Sleep(time.Minute)
+		if j, _ := b.ask("build: test\ne2e: test * 2"); j.Result != "succeeded" {
+			t.Fatalf("%+v", j)
+		}
+		all := b.Status(b.State()).Answers
+		if asked != 3 || strings.Count(b.log.String(), "lacks their flow") != 1 {
+			t.Errorf("asked %d times, want once more after the failure and once later:\n%s", asked, &b.log)
+		}
+		if len(all) != 2 || all[0].URL != before.URL || !strings.HasPrefix(all[1].URL, "https://github.com/example/app/actions/runs/") {
+			t.Fatalf("answers: %+v", all)
+		}
+		want := []status.Sent{
+			{Name: "build", Kind: "test", Place: "Example", Label: "example-2", Jobs: 1}, {Name: "e2e", Kind: "test", Place: "Example", Label: "example-2", Jobs: 1},
+			{Name: "e2e", Kind: "test", Place: "fleet", Fleet: true, Label: "fleet", Jobs: 1},
+		}
+		if fmt.Sprint(all[1].Jobs) != fmt.Sprint(want) {
+			t.Errorf("sent: %+v, want %+v", all[1].Jobs, want)
+		}
+		time.Sleep(status.AnswersFor)
+		b.ask("build: test")
+		if all := b.Answers(); len(all) != 1 {
+			t.Errorf("%d answers are left, want the new one", len(all))
+		}
+	})
+}
+
 func TestLimits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(29 * 24 * time.Hour) // the clock begins at the first day of a month
