@@ -31,8 +31,9 @@ func TestFlowOfJobs(t *testing.T) {
 		Elsewhere: &status.Elsewhere{
 			Current: []status.Current{{Name: "Unit tests", Repository: "example/app", URL: run(1), Queued: ago(3), Started: ago(2), Waited: time.Minute, Place: "GitHub", Machine: ubuntu}},
 			Ended: []status.Job{
-				at("other label", 1, "GitHub", "ubuntu-latest", 6), at("Integration tests (1)", 2, "GitHub", ubuntu, 7), at("odd name", 2, "GitHub", ubuntu, 7), at("build / image", 2, "GitHub", ubuntu, 7),
+				at("other label", 1, "GitHub", "ubuntu-latest", 6), at("Integration tests (1)", 2, "GitHub", ubuntu, 7), at("one too many", 2, "GitHub", ubuntu, 7), at("build / image", 2, "GitHub", ubuntu, 7),
 				at("Lint", 3, "GitHub", ubuntu, 8), at("static one", 3, "GitHub", ubuntu, 8),
+				at("odd name", 4, "GitHub", ubuntu, 9), at("End-to-end tests", 6, "GitHub", ubuntu, 9), at("the other one", 6, "GitHub", ubuntu, 9),
 			},
 		},
 	})
@@ -44,6 +45,8 @@ func TestFlowOfJobs(t *testing.T) {
 		{URL: run(1), At: ago(30), Jobs: []status.Sent{sent("unit", "test", "GitHub", ubuntu, 1), sent("publish", "release", "fleet", "fleet", 2)}},
 		{URL: run(2), At: ago(30), Jobs: []status.Sent{sent("integration-tests", "test", "GitHub", ubuntu, 2), sent("build", "build", "GitHub", ubuntu, 1)}},
 		{URL: run(3), At: ago(30), Jobs: []status.Sent{sent("lint", "test", "GitHub", ubuntu, 1)}},
+		{URL: run(4), At: ago(30), Jobs: []status.Sent{sent("a", "test", "GitHub", ubuntu, 1), sent("b", "build", "GitHub", ubuntu, 1)}},
+		{URL: run(6), At: ago(30), Jobs: []status.Sent{sent("end_to_end-tests", "test", "GitHub", ubuntu, 1), sent("b", "build", "GitHub", ubuntu, 1)}},
 		{URL: run(5), At: ago(20), Jobs: []status.Sent{sent("x", "release", "fleet", "fleet", 1)}}, // all of its jobs were repeated
 	}
 	h := newServer(func() status.Fleet { return f })
@@ -54,13 +57,15 @@ func TestFlowOfJobs(t *testing.T) {
 	got := map[string]string{}
 	for _, m := range regexp.MustCompile(`(?s)<td class="name" title="example/app / ([^"]*)".*?<td class="flow-of" title="([^"]*)">([^<]*)</td>`).FindAllStringSubmatch(page, -1) {
 		got[m[1]] += m[3] + "|"
-		if want := map[string]string{"Publish it": "release: GitHub, then fleet", "odd name": "build: GitHub, then Ubicloud, then fleet; test: GitHub, then Ubicloud, then fleet. GitHub does not say which of these it is"}[m[1]]; want != "" && m[2] != want {
+		if want := map[string]string{"Publish it": "release: GitHub, then fleet", "odd name": "build: GitHub, then Ubicloud, then fleet; test: GitHub, then Ubicloud, then fleet. To know which one, give its line in the input jobs the name that the job has at GitHub"}[m[1]]; want != "" && m[2] != want {
 			t.Errorf("%s has the hint %q, want %q", m[1], m[2], want)
 		}
 	}
 	for name, want := range map[string]string{
 		"waits": "release|", "Publish it": "release|", "not asked": "–|", "Unit tests": "test|", "other label": "–|",
-		"Integration tests (1)": "test|", "build / image": "build|", "odd name": "build or test|",
+		"Integration tests (1)": "test|", "build / image": "build|", "one too many": "–|", "odd name": "build or test|",
+		"End-to-end tests": "test|", "the other one": "build|", // what is left
+
 		"Lint": "test|", "static one": "–|", // only one job was sent there, and it is the other one
 		"again": "release|gone|",
 	} {

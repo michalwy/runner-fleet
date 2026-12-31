@@ -117,23 +117,41 @@ func (f flows) of(j status.Job) (flow jobFlow) {
 	if !ok {
 		return flow
 	}
-	var kinds, named []string
-	sent := 0
+	var here []status.Sent // what was sent to the place of this job
 	for _, s := range f.answers[at.url][at.answer].Jobs {
-		if s.Place != at.place || s.Fleet != at.fleet || !s.Fleet && s.Label != at.label {
-			continue
-		}
-		sent += s.Jobs
-		kinds = append(kinds, s.Kind)
-		if sameName(s.Name, j.Name) {
-			named = append(named, s.Kind)
+		if s.Place == at.place && s.Fleet == at.fleet && (s.Fleet || s.Label == at.label) {
+			here = append(here, s)
 		}
 	}
-	switch {
-	case len(named) > 0:
-		kinds = named
-	case len(f.names[at]) > sent: // some went there without asking, and this may be one of them
-		return flow
+	var kinds []string
+	for _, s := range here {
+		if sameName(s.Name, j.Name) {
+			kinds = append(kinds, s.Kind)
+		}
+	}
+	if len(kinds) == 0 { // it is one of those whose names are not there
+		left, nameless := 0, 0
+		found := map[string]bool{}
+		for name := range f.names[at] {
+			known := false
+			for _, s := range here {
+				if sameName(s.Name, name) {
+					found[s.Name], known = true, true
+				}
+			}
+			if !known {
+				nameless++
+			}
+		}
+		for _, s := range here {
+			if !found[s.Name] {
+				left += s.Jobs
+				kinds = append(kinds, s.Kind)
+			}
+		}
+		if nameless > left { // some went there without asking, and this may be one of them
+			return flow
+		}
 	}
 	slices.Sort(kinds)
 	if kinds = slices.Compact(kinds); len(kinds) == 0 {
@@ -150,7 +168,7 @@ func (f flows) of(j status.Job) (flow jobFlow) {
 		}
 	}
 	if len(kinds) > 1 {
-		flow.Title += ". GitHub does not say which of these it is"
+		flow.Title += ". To know which one, give its line in the input jobs the name that the job has at GitHub"
 	}
 	return flow
 }

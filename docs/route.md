@@ -109,7 +109,7 @@ jobs:
     steps: [...]
 ```
 
-Each line of `jobs` has a name of your choice and a kind. `* 3` is for a matrix with three parts, which gets a list. A line that has no answer, such as an unknown kind, fails the route job and says why.
+Each line of `jobs` has a name of your choice and a kind. `* 3` is for a matrix with three parts, which gets a list. The name of the job itself is best, because [the page](#the-flow-of-a-job) then knows its kind for sure. A line that has no answer, such as an unknown kind, fails the route job and says why.
 With another `route.label`, give the same one to the workflow as `label`.
 
 **A job has to run at each of its places:** they have other software, other caches and another number of CPUs.
@@ -166,8 +166,9 @@ From the fourth day of the month on, it also says when the minutes will be used 
 The list of jobs has the column "Flow" with the kind of each job, as above its way in "Where new jobs go". Point at it to see the places in order, as they are configured now. GitHub does not say which job has which name in the input `jobs`,
 so the controller looks at where it sent each kind of job of that workflow run:
 
-- Only one kind was sent to the place where the job is: it is that one.
-- Several were: the job has the kind of the line whose name is that of the job, without regard to capital letters, spaces and signs, such as `unit-tests` and "Unit tests". If there is none, the list says `build or test`.
+- **A line with the name of the job settles it,** also if several kinds have the same places. Capital letters, spaces and signs do not matter, so `unit-tests: test` is for "Unit tests". A job without `name` has the name of
+  its key, as in the example above. For a matrix only what is before the brackets counts, and for a reusable workflow what is before the slash.
+- Otherwise it is one of the jobs that were sent to the place where it is, without those that were found by their names. If these have different kinds, the list says `build or test`.
 - There is a dash if the workflow did not ask, if the job is where no job of the answer was sent, or if more jobs are there than were sent, so that some did not ask.
 
 With [`history`](statistics.md) a new controller knows the answers of the one before it. Without it, and for jobs from before the version that saves them, there is a dash.

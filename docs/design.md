@@ -394,7 +394,7 @@ The page and the MCP server show the place that the same function would choose n
   are read. So a change of the setting holds for the whole month.
 - Bookings are only in memory. After a restart the jobs that already wait or run are seen again; those that still wait for other jobs of their workflow are not, until they are queued.
 - Each answer is remembered for 30 hours, and in the history if there is one, only to show the kind of each job in the list. A job has no mark of the answer it came from, and its name need not be the one in the
-  question, so the page derives the kind from the place and the label, and says when several are possible. No decision depends on it.
+  question, so the page looks for the same name first, then derives the kind from the place and the label, and says when several are possible. No decision depends on it.
 - What is not known is no room: without fresh numbers a place with a limit gets nothing. The last place of each kind has no limit, so every job has somewhere to go.
 
 *Seen in a trial with real GitHub, December 2026:* the answer came 1.3 to 1.4 seconds after the job was noticed, GitHub listed no billable minutes for it, jobs ran at GitHub and at another provider as told,
