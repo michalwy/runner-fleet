@@ -212,7 +212,7 @@ From the fourth day of the month on, it also says when the minutes will be used 
 
 ### The flow of a job
 
-The list of jobs has the column "Flow" with the kind of each job, as above its way in "Where new jobs go". Point at it to see the places in order, as they are configured now. GitHub does not say which job has which name in the input `jobs`,
+The list of jobs has the column "Flow" with the kind of each job, as above its way in "Where new jobs go". Point at it, or tap it, to see the places of this flow in order, as they are configured now, with the one where the job went marked. GitHub does not say which job has which name in the input `jobs`,
 so the controller looks at where it sent each kind of job of that workflow run:
 
 - **A line with the name of the job settles it,** also if several kinds have the same places. Capital letters, spaces and signs do not matter, so `unit-tests: test` is for "Unit tests". A job without `name` has the name of

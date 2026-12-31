@@ -14,6 +14,9 @@ import (
 type jobFlow struct {
 	Kind  string // several if it is not known which one, or empty
 	Title string
+	Kinds string // the same as Kind, with commas between them
+	Place string // where it went, as in the template "ways"
+	Note  string // why there are several kinds
 }
 
 // flows finds the way of each job. A workflow names its jobs when it asks, but GitHub does not say which job has got which name. What is known is where
@@ -160,7 +163,10 @@ func (f flows) of(j status.Job) (flow jobFlow) {
 	if kinds = slices.Compact(kinds); len(kinds) == 0 {
 		return flow
 	}
-	flow.Kind, flow.Title = strings.Join(kinds, " or "), ""
+	flow.Kind, flow.Kinds, flow.Title = strings.Join(kinds, " or "), strings.Join(kinds, ", "), ""
+	if flow.Place = at.place; at.fleet {
+		flow.Place = "profile " + at.place
+	}
 	for i, k := range kinds {
 		if i > 0 {
 			flow.Title += "; "
@@ -171,7 +177,8 @@ func (f flows) of(j status.Job) (flow jobFlow) {
 		}
 	}
 	if len(kinds) > 1 {
-		flow.Title += ". To know which one, give its line in the input jobs the name that the job has at GitHub"
+		flow.Note = "To know which one, give its line in the input jobs the name that the job has at GitHub"
+		flow.Title += ". " + flow.Note
 	}
 	return flow
 }
