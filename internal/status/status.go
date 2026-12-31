@@ -85,6 +85,8 @@ type Route struct {
 	Repositories []string `json:"repositories"`
 	// Starting means that the controller has just started, so it is normal that a use is not known yet.
 	Starting bool `json:"starting,omitempty"`
+	// Answers are what workflow runs were told in the last AnswersFor, the oldest first.
+	Answers []Answer `json:"-"`
 }
 
 // RouteKind is a kind of job with its places in order.

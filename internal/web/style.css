@@ -260,11 +260,12 @@ time { font-variant-numeric: tabular-nums; }
 .jobs .dim td:not(.name) :is(.cloud, .letter, .emoji, .picture) { opacity: .6; }
 .jobs .for { max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
 .jobs .profile > span { display: inline-block; min-width: 22px; } /* the names stand below each other, with a cloud or without */
+.jobs .name .repository { color: var(--quiet); }
 .jobs .name { width: 100%; min-width: 136px; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 1100px) { /* beside another block: the list keeps all its columns in sight */
   main .pair .jobs :is(th, td) { padding-right: 10px; }
   main .pair .jobs .for { max-width: 90px; }
-  main .pair .jobs :is(.repository, .profile) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  main .pair .jobs :is(.flow-of, .profile) { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
   main .pair .jobs th.n { min-width: 60px; }
   main .pair .jobs .name { min-width: 100px; }
 }
@@ -273,7 +274,8 @@ time { font-variant-numeric: tabular-nums; }
 @media (min-width: 1100px) and (max-width: 2400px) { main .pair .jobs .result small { display: none; } } /* pointing at the state says it, and the list of all jobs */
 @media (min-width: 1100px) and (max-width: 1800px) {
   main .pair .jobs :is(th, td) { padding-right: 6px; }
-  main .pair .jobs :is(.for, .repository) { max-width: 78px; }
+  main .pair .jobs :is(.for, .flow-of) { max-width: 78px; }
+  main .pair .jobs .repository { display: inline-block; max-width: 64px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } /* the job is more important */
   main .pair .jobs .profile { max-width: 116px; }
   main .pair .jobs th.n { min-width: 54px; }
   main .pair .jobs .name { min-width: 80px; }

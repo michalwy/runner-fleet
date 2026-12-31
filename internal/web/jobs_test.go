@@ -33,7 +33,7 @@ func TestFilterJobs(t *testing.T) {
 	}
 	h := web.New(func() status.Fleet { return f }, nil, "test")
 	names := func(page string) (all []string) {
-		for _, m := range regexp.MustCompile(`<td class="name" title="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		for _, m := range regexp.MustCompile(`<td class="name" title="example/[a-z]+ / ([^"]*)"`).FindAllStringSubmatch(page, -1) {
 			all = append(all, m[1])
 		}
 		return all
@@ -131,7 +131,7 @@ func TestJobsOfProfiles(t *testing.T) {
 		`<th>Profile</th>`, `<small>Ubicloud</small></td>`, `<td title="Not known yet">–</td>`, `title="The VM was taken away. The job is repeated"`,
 		`name follows</span></td>
     <td class="for"><span title=""></span></td>
-    <td class="repository" title="example/app">app</td><td class="profile" title="fleet-large"><span></span>fleet-large</td>
+    <td class="profile" title="fleet-large"><span></span>fleet-large</td>
     <td class="n">3s</td><td class="n">–</td>`,
 	} {
 		if !strings.Contains(untimed(page), want) {

@@ -70,6 +70,7 @@ type Router struct {
 	Repositories []Repository
 	State        func() status.Fleet                                                     // with the jobs elsewhere
 	Minutes      func(ctx context.Context, from, to time.Time) ([]status.Minutes, error) // nil: no limit needs them
+	Recall       func(ctx context.Context, since time.Time) ([]status.Answer, error)     // what was told before this start; nil: nobody remembers it
 	Log          *slog.Logger
 
 	mu     sync.Mutex
@@ -78,6 +79,8 @@ type Router struct {
 	month  elsewhere.Month
 	sent   map[Place]int
 	failed int
+	// answers are what workflows were told lately, the oldest first.
+	answers []status.Answer
 }
 
 // booking are the jobs of a workflow run that were sent to a place and whose minutes count the same there.
@@ -130,6 +133,9 @@ func (r *Router) Run(ctx context.Context) {
 	if r.Minutes != nil {
 		r.month.Places, r.month.Minutes, r.month.Log = r.Places, r.Minutes, r.Log
 		all.Go(func() { r.month.Run(ctx) })
+	}
+	if r.Recall != nil {
+		all.Go(func() { r.recall(ctx) })
 	}
 	for _, repo := range r.Repositories {
 		all.Go(func() { r.serve(ctx, repo) })
@@ -287,6 +293,9 @@ func (r *Router) choose(repository string, q github.Question) (map[string]any, m
 		}
 		r.booked[b] = &booked{jobs: n, before: seen[b], at: now}
 	}
+	if q.Run != 0 {
+		r.remember(now, status.Answer{URL: url, At: now.UTC().Truncate(time.Microsecond), Jobs: told(r.Kinds, asks, labels)}) // as exact as the history
+	}
 	return labels, sent, nil
 }
 
@@ -396,7 +405,7 @@ func (r *Router) useOf(e *status.Elsewhere, place string, limit Limit, repositor
 func (r *Router) Status(f status.Fleet) *status.Route {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := &status.Route{Label: r.Label, Failed: r.failed, Starting: time.Since(r.began) < starting}
+	s := &status.Route{Label: r.Label, Failed: r.failed, Answers: slices.Clone(r.answers), Starting: time.Since(r.began) < starting}
 	use := r.use(f, "", time.Now())
 	places := map[Place]float64{} // the least that a job counts there
 	weighted := map[Place]bool{}

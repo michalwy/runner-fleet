@@ -564,6 +564,8 @@ type jobRows struct {
 	Rows []status.Job // Ended is since when they wait or run, if they have not ended
 	More string       // what is missing
 	Used bool         // show what they used
+
+	flows flows
 }
 
 // AllJobs lists the jobs that wait, run or have ended, in this order, and of each the newest first.
@@ -573,7 +575,7 @@ func (o overview) AllJobs() jobRows { return o.jobs(math.MaxInt, math.MaxInt, ma
 func (o overview) LastJobs() jobRows { return o.jobs(listed, waiting, running) }
 
 func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
-	rows := jobRows{overview: o}
+	rows := jobRows{overview: o, flows: o.flows()}
 	n, unknown := map[string]int{}, o.Waiting()
 	current, ended := o.Current, o.Ended
 	e := o.Outer()

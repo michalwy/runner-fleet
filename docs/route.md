@@ -109,7 +109,7 @@ jobs:
     steps: [...]
 ```
 
-Each line of `jobs` has a name of your choice and a kind. `* 3` is for a matrix with three parts, which gets a list. A line that has no answer, such as an unknown kind, fails the route job and says why.
+Each line of `jobs` has a name of your choice and a kind. `* 3` is for a matrix with three parts, which gets a list. The name of the job itself is best, because [the page](#the-flow-of-a-job) then knows its kind for sure. A line that has no answer, such as an unknown kind, fails the route job and says why.
 With another `route.label`, give the same one to the workflow as `label`.
 
 **A job has to run at each of its places:** they have other software, other caches and another number of CPUs.
@@ -160,6 +160,18 @@ a limit that was set later, or because a job took longer than thought. With `cou
 
 **Beside it is what is left of the free minutes** of this month, with each place that has `max_minutes_per_month` once, however many kinds of jobs use it. What is left is up to this limit, and not up to what the provider gives, which should be more.
 From the fourth day of the month on, it also says when the minutes will be used up if the rest of the month is like the part that has passed. That is an estimate. It is amber if less than 10 minutes are left, which is too few for a job.
+
+### The flow of a job
+
+The list of jobs has the column "Flow" with the kind of each job, as above its way in "Where new jobs go". Point at it to see the places in order, as they are configured now. GitHub does not say which job has which name in the input `jobs`,
+so the controller looks at where it sent each kind of job of that workflow run:
+
+- **A line with the name of the job settles it,** also if several kinds have the same places. Capital letters, spaces and signs do not matter, so `unit-tests: test` is for "Unit tests". A job without `name` has the name of
+  its key, as in the example above. For a matrix only what is before the brackets counts, and for a reusable workflow what is before the slash.
+- Otherwise it is one of the jobs that were sent to the place where it is, without those that were found by their names. If these have different kinds, the list says `build or test`.
+- There is a dash if the workflow did not ask, if the job is where no job of the answer was sent, or if more jobs are there than were sent, so that some did not ask.
+
+With [`history`](statistics.md) a new controller knows the answers of the one before it. Without it, and for jobs from before the version that saves them, there is a dash.
 
 The log has a line for each answer. The tool `get_fleet` of the [MCP server](watching.md#an-ai-assistant) has the places in `route` too, and where the next job of each kind goes, and these [metrics](watching.md#metrics) are there only with `route`:
 

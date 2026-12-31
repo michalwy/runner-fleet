@@ -21,6 +21,8 @@ type Store interface {
 	SaveGone(ctx context.Context, taken map[string]time.Time, refused []status.Refused) error
 	// SavePrices adds what Spot VMs cost. A price that is there already, or that is the same as the one before it, changes nothing.
 	SavePrices(ctx context.Context, lines map[status.Machine][]status.PriceChange) error
+	// SaveAnswers adds what workflow runs were told about where their jobs run. One that is there already changes nothing.
+	SaveAnswers(ctx context.Context, answers []status.Answer) error
 	// SaveElsewhere adds jobs that did not run in the fleet, and until when each repository was read. All or nothing.
 	// Public corrects the jobs of a repository that an earlier version has saved without a look whether they were free.
 	SaveElsewhere(ctx context.Context, jobs []status.Job, read map[string]time.Time, public map[string]bool) error

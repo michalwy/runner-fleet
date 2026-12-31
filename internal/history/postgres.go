@@ -281,6 +281,9 @@ func (p *Postgres) Forget(ctx context.Context, before time.Time) error {
 	if _, err := p.pool.Exec(ctx, "DELETE FROM refused WHERE fleet = $1 AND at < $2", p.fleet, before); err != nil {
 		return p.written(err)
 	}
+	if _, err := p.pool.Exec(ctx, "DELETE FROM answers WHERE fleet = $1 AND at < $2", p.fleet, before); err != nil {
+		return p.written(err)
+	}
 	// The last price before that time still holds after it.
 	if _, err := p.pool.Exec(ctx, `DELETE FROM spot_prices old WHERE fleet = $1 AND at < $2
     AND EXISTS (SELECT FROM spot_prices WHERE (fleet, cloud, type, zone) = (old.fleet, old.cloud, old.type, old.zone) AND at > old.at AND at < $2)`, p.fleet, before); err != nil {

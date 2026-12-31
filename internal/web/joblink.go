@@ -12,10 +12,11 @@ import (
 
 // jobLink is the name of a job in a list: it leads to the page of the job, and a small icon beside it to the run at GitHub.
 type jobLink struct {
-	Name string // empty: GitHub has not said it yet
-	URL  string // of the run at GitHub, or empty
-	Page string // of the job, or empty if it is not known which one it is
-	Own  bool   // there are such pages; without a database the name itself leads to GitHub
+	Name       string // empty: GitHub has not said it yet
+	URL        string // of the run at GitHub, or empty
+	Page       string // of the job, or empty if it is not known which one it is
+	Repository string // before the name, or empty
+	Own        bool   // there are such pages; without a database the name itself leads to GitHub
 }
 
 // workflows finds the workflow of a job that GitHub has not told yet: from another job of the same run, or from earlier runs of the job.

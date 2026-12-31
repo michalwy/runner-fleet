@@ -105,6 +105,10 @@ The column "For" says **what a job runs for**: the branch or tag of a push such 
 see the branch too. GitHub tells the number of a pull request only as long as it is open. The controller remembers it, and with a [database](statistics.md) the next one knows it too. Otherwise the list
 says only `PR`, with a link that searches for it by its branch.
 
+The name of a job begins with its repository.
+
+The column "Flow" is there only with [`route`](route.md#the-flow-of-a-job). It says which way of "Where new jobs go" a job took.
+
 The column "Profile" says which profile a job belongs to, with the icon of the cloud where it runs or ran. A job outside the fleet has no profile, so the name of its place stands there.
 
 ### What a job used
