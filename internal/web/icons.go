@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"crypto/sha256"
+	"embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -19,6 +20,12 @@ import (
 
 // largest is what the file of an icon may have. It is shown 16 pixels wide.
 const largest = 200 << 10
+
+// logos are the pictures of providers that the program brings, for a place of that name without an icon of its own. They are their marks, from
+// www.ubicloud.com (the icon of the site) and sengi.run (the animal of the logo, on a white tile so that it shows on a dark page too).
+//
+//go:embed logos
+var logos embed.FS
 
 // Icon stands for a place outside the fleet: a text or a picture.
 type Icon struct {
@@ -42,24 +49,38 @@ func (i Icon) Plain() bool {
 	return i.Text != "" && !strings.ContainsFunc(i.Text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
-// Icons reads those that the configuration has. An icon that cannot be read is no reason to stop: the place gets its first letter.
+// Icons reads those that the configuration has, and adds the logos of the providers that the program knows. An icon that cannot be read is no reason to stop.
 func Icons(places []config.Place, log *slog.Logger) map[string]Icon {
 	all := map[string]Icon{}
 	for _, p := range places {
 		if p.Icon != "" {
 			all[p.Name] = Icon{Text: p.Icon}
-		}
-		if p.IconFile == "" {
 			continue
 		}
-		icon, err := readIcon(p.IconFile)
-		if err != nil {
-			log.Warn("the icon of a place outside the fleet cannot be shown; it gets its first letter", "place", p.Name, "error", err)
-			continue
+		if p.IconFile != "" {
+			icon, err := readIcon(p.IconFile)
+			if err == nil {
+				all[p.Name] = icon
+				continue
+			}
+			log.Warn("the icon of a place outside the fleet cannot be shown; it gets its logo or first letter", "place", p.Name, "error", err)
 		}
-		all[p.Name] = icon
+		if icon, ok := logo(p.Name); ok {
+			all[p.Name] = icon
+		}
 	}
 	return all
+}
+
+// logo is the picture that the program brings for a place of this name, in any case of letters.
+func logo(place string) (Icon, bool) {
+	name := "logos/" + strings.ToLower(place) + ".png"
+	data, err := logos.ReadFile(name)
+	if err != nil {
+		return Icon{}, false
+	}
+	icon, err := picture(name, data)
+	return icon, err == nil
 }
 
 func readIcon(file string) (Icon, error) {
@@ -75,6 +96,11 @@ func readIcon(file string) (Icon, error) {
 	if len(data) > largest {
 		return Icon{}, fmt.Errorf("%s has more than %d KB", file, largest>>10)
 	}
+	return picture(file, data)
+}
+
+// picture is the icon of what a file has.
+func picture(file string, data []byte) (Icon, error) {
 	kind := http.DetectContentType(data)
 	switch {
 	case kind == "image/png", kind == "image/webp":

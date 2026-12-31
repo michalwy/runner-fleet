@@ -46,8 +46,9 @@ elsewhere:
   Jobs of the fleet and those on GitHub's own runners never count, whatever the pattern.
 - **`prices`:** with `"*": 0` the lists have a dash and say that it is free. Without `prices` the cost is not known, and the page says so.
 - **`icon_file`:** an SVG, PNG or WebP picture of at most 200 KB, square if possible, that you give to the controller, for example from a ConfigMap. It is shown 16 pixels wide on light and on dark
-  ground. It is read at the start. If that fails, the log says why, and the place has its first letter as without an icon. Scripts in it do not run.
+  ground. It is read at the start. If that fails, the log says why, and the place looks as without an icon. Scripts in it do not run.
 - **`icon`** is the short way, instead of a file: one emoji, or one or two letters.
+- **Without both,** a place named `Ubicloud` or `Sengi` has the logo of that provider, and every other place the first letter of its name.
 - **Earlier jobs:** those that were `Other` get the new place after the start, also in the [database](statistics.md), with its price if they had none. The name of the runner is still known for each
   of them, but only one of the labels: the first one that is not `self-hosted`. Jobs that had another place keep it.
 
