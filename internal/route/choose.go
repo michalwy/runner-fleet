@@ -69,15 +69,16 @@ func (l Limit) full(u Use, count float64) status.Full {
 	return ""
 }
 
-// used is the part of the limit that is used, of the two the larger one.
-func (l Limit) used(u Use) (part float64) {
-	if l.Minutes > 0 {
-		part = u.Minutes / l.Minutes
+// used is the part of the limit that is used. If minutes are limited they count alone: otherwise a place with a low limit of jobs would get few of them
+// at the beginning of a month, when nothing else is used.
+func (l Limit) used(u Use) float64 {
+	switch {
+	case l.Minutes > 0:
+		return u.Minutes / l.Minutes
+	case l.Jobs > 0:
+		return float64(u.Jobs) / float64(l.Jobs)
 	}
-	if l.Jobs > 0 {
-		part = max(part, float64(u.Jobs)/float64(l.Jobs))
-	}
-	return part
+	return 0
 }
 
 // next returns which place gets the next job: the first one with room, or of those that share the jobs with it the one that has used the smallest part
