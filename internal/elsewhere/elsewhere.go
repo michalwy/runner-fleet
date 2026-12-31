@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"math"
 	"path"
 	"regexp"
 	"slices"
@@ -79,8 +78,11 @@ type Watcher struct {
 	Own          bool                                // the calls are not those of the fleet, because another App asks
 	Leads        func() bool                         // only one controller asks
 	Recall       func(context.Context) (Past, error) // nil: nobody remembers anything
-	Log          *slog.Logger
+	// Minutes are those of the history, for the places with free minutes. Nil: nobody knows how many were used.
+	Minutes func(ctx context.Context, from, to time.Time) ([]status.Minutes, error)
+	Log     *slog.Logger
 
+	month *Month
 	repos []*repo
 	past  Past
 	found map[string]*found // by account
@@ -100,8 +102,8 @@ type repo struct {
 	asked   time.Time
 	reader  *github.Reader
 	runs    map[int64]*run
-	ended   map[int64]status.Job
-	listed  time.Time // all of a day
+	ended   map[int64]status.Job // with the cost by the price list, also of those on free minutes
+	listed  time.Time            // all of a day
 	read    time.Time
 	calls   status.Calls
 }
@@ -138,6 +140,12 @@ func (w *Watcher) Run(ctx context.Context) {
 	w.fails, w.found = map[string]bool{}, map[string]*found{}
 	for _, r := range w.Repositories {
 		w.repos = append(w.repos, newRepo(r))
+	}
+	if w.Minutes != nil && slices.ContainsFunc(w.Config.Places, func(p config.Place) bool { return p.FreeMinutes.Counted() }) {
+		w.month = &Month{Places: w.Config.Places, Minutes: w.Minutes, Log: w.Log}
+		var asks sync.WaitGroup
+		asks.Go(func() { w.month.Run(ctx) })
+		defer asks.Wait()
 	}
 	w.calls, w.since = float64(w.Config.MaxCallsPerHour), time.Now()
 	tick := time.NewTicker(every)
@@ -198,7 +206,9 @@ func (w *Watcher) recall(ctx context.Context) {
 	defer cancel()
 	past, err := w.Recall(call)
 	for i := range past.Jobs {
-		w.again(&past.Jobs[i])
+		j := &past.Jobs[i]
+		j.Cost, j.Saved = j.Cost+j.Saved, 0
+		w.again(j)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
@@ -508,6 +518,7 @@ func (w *Watcher) look(ctx context.Context, r *repo, run *run, now time.Time) er
 			r.ended[j.ID] = status.Job{
 				ID: j.ID, Name: j.Name, Workflow: j.Workflow, Repository: r.Name, Runner: j.Runner, URL: url, Trigger: trigger.Or(r.ended[j.ID].Trigger), Result: github.Result(j.Conclusion), Ended: j.Completed,
 				Waited: j.Waited(), Ran: j.Ran(), Place: place, Machine: machine, Cost: cost(j.Ran()), Free: free, Unsure: r.public == nil && !gratis,
+				Included: r.ended[j.ID].Included && !free,
 			}
 		}
 	}
@@ -526,6 +537,18 @@ func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
 		s.Watched = []string{}
 	}
 	for _, r := range w.repos {
+		for _, run := range r.runs {
+			s.Current = append(s.Current, run.current...)
+		}
+	}
+	slices.SortFunc(s.Current, func(a, b status.Current) int {
+		if a.Started.IsZero() != b.Started.IsZero() {
+			return map[bool]int{true: -1, false: 1}[a.Started.IsZero()]
+		}
+		return cmp.Or(b.Started.Compare(a.Started), b.Queued.Compare(a.Queued), cmp.Compare(a.Name, b.Name))
+	})
+	w.include(now, s.Current)
+	for _, r := range w.repos {
 		if r.watched {
 			s.Watched = append(s.Watched, r.Name)
 		}
@@ -537,7 +560,6 @@ func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
 			s.Read[r.Name] = r.read
 		}
 		for id, run := range r.runs {
-			s.Current = append(s.Current, run.current...)
 			if !run.Done() || run.unread() {
 				s.Open[w.url(r, id)] = true
 			}
@@ -553,17 +575,14 @@ func (w *Watcher) publish(now time.Time, problem string, left []status.Left) {
 				delete(r.ended, id)
 				continue
 			}
+			if j.Included {
+				j.Cost, j.Saved = 0, j.Cost
+			}
 			s.Ended = append(s.Ended, j)
 		}
 	}
 	slices.SortFunc(s.Ended, func(a, b status.Job) int { return cmp.Or(b.Ended.Compare(a.Ended), cmp.Compare(a.ID, b.ID)) })
 	slices.SortFunc(s.Jobless, func(a, b status.Run) int { return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(a.URL, b.URL)) })
-	slices.SortFunc(s.Current, func(a, b status.Current) int {
-		if a.Started.IsZero() != b.Started.IsZero() {
-			return map[bool]int{true: -1, false: 1}[a.Started.IsZero()]
-		}
-		return cmp.Or(b.Started.Compare(a.Started), b.Queued.Compare(a.Queued), cmp.Compare(a.Name, b.Name))
-	})
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.result = s
@@ -687,4 +706,4 @@ func exact(places []config.Place, place, machine string, of func(config.Place) m
 }
 
 // charged is the price of all minutes that began.
-func charged(usd float64, ran time.Duration) float64 { return usd * math.Ceil(ran.Minutes()) }
+func charged(usd float64, ran time.Duration) float64 { return usd * began(ran) }

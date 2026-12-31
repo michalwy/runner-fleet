@@ -839,6 +839,9 @@ The audit log of Verda (`GET /v1/audit/log`) knows the reason of each end, but o
     read, whichever App it is.
   - **Workflow runs without jobs:** GitHub made the job of a run 11 minutes late once, and the page showed nothing. The reader sees such runs anyway, so the page names those that are `queued` without a job
     for 2 minutes. They are for people only: no decision and no number knows them.
+  - **Free minutes** are decided for each job and kept with it, so that a changed number does not rewrite the past. The history has the sum of the month, and the jobs of the last 24 hours are known without it: they are
+    put in the order of their ends, and those within the number are free. The row keeps the price of the list, which is then what was saved. While the history does not answer, nothing changes for jobs that are decided,
+    and new ones have their price until it does.
   - **What section 4a needs of it:** how many jobs and minutes a place has. Decisions about VMs never look at it.
   - **After a restart** the database says until when every workflow run was read, so only later ones cost a call. Without a database those of 24 hours are read again.
   - **Places and prices are in the configuration.** The code knows only GitHub's own runners, and that the standard ones are free in a public repository. The list of runs says if it is one. That is

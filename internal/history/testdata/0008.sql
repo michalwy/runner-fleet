@@ -1,4 +1,4 @@
--- What a controller with step 8 wrote: answers of the route job.
+-- What a controller with step 8 wrote: jobs on free minutes.
 INSERT INTO vms (fleet, name, profile, variant, cloud, type, zone, spot, slots, price, job_time, created, seen) VALUES
     ('example', 'example-1', 'fleet', 'cheap', 'google', 'slow-8', 'europe-west1-b', true, 2, 1, 1, '2026-11-30 10:00Z', '2026-11-30 12:00Z');
 INSERT INTO jobs (fleet, runner, vm, repository, workflow, name, job, url, profile, cloud, result, ended, waited, ran, lost, repeated, given_up, event, branch, pull_request) VALUES
@@ -11,4 +11,5 @@ UPDATE vms SET taken = '2026-11-30 11:55Z' WHERE name = 'example-1';
 INSERT INTO refused (fleet, vm, profile, variant, cloud, type, zone, spot, at) VALUES ('example', 'example-3', 'fleet', 'cheap', 'google', 'slow-8', 'europe-west1-b', true, '2026-11-30 09:59Z');
 INSERT INTO spot_prices (fleet, cloud, type, zone, at, price) VALUES ('example', 'verda', 'slow-8', 'FIN-01', '2026-11-29 09:00Z', 0.1), ('example', 'verda', 'slow-8', 'FIN-01', '2026-11-30 09:00Z', 0.2);
 UPDATE jobs SET cpu = 5400, cpu_wait = 60, memory = 3000000000, memory_processes = 2500000000, memory_files = 1000000000, memory_with_cache = 6000000000, disk_written = 4000000 WHERE runner = 'example-1-ab';
-INSERT INTO answers (fleet, url, at, jobs) VALUES ('example', 'https://github.com/example/app/actions/runs/1', '2026-11-30 10:00Z', '[{"name": "docs", "kind": "test", "place": "GitHub", "label": "ubuntu-24.04", "jobs": 1}]');
+INSERT INTO elsewhere (fleet, id, repository, workflow, name, job, url, place, machine, runner, result, ended, waited, ran, cost, free, included) VALUES
+    ('example', 8, 'example/app', 'CI', 'links', 'links', 'https://github.com/example/app/actions/runs/1', 'Example', 'example-2', 'x1', 'succeeded', '2026-11-30 11:20Z', 5, 61, 0.002, false, true);

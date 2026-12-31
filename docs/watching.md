@@ -239,8 +239,8 @@ restart the unused part is missing until GitHub has said which jobs ended before
   unused part too large, and the page says so too.
 - **After a restart** the clouds say when there were VMs, and GitHub which jobs ran on them. Only the prices of VMs that are gone have to come from
   the [database or Prometheus](#the-last-24-hours). Without them their hours are among those of unknown price for a day.
-- **[Jobs outside the fleet](elsewhere.md)** have lines of their own in the table of the costs, one for each place, if one of them has a price: what their minutes cost by the configured list price. Free minutes
-  and discounts are not in it, and the page says how many jobs have no price. "Fleet" is the sum of the clouds, and "All" that of everything. All other costs on this page, the figure at the top
+- **[Jobs outside the fleet](elsewhere.md)** have lines of their own in the table of the costs, one for each place, if one of them has a price: what their minutes cost by the configured list price, without
+  discounts. The page says how many jobs have no price. Jobs on [free minutes](elsewhere.md#free-minutes) are called free if the configuration says how many of these there are: they are in no cost, and beside it is what they saved. "Fleet" is the sum of the clouds, and "All" that of everything. All other costs on this page, the figure at the top
   and the chart too, are those of the fleet only.
 - **The table begins with what cost most.** A click on the title of a column sorts by it, as in the table of repositories (`/?costs=hours`, and `costs_dir=up` for the smallest first). The clouds
   are sorted apart from the places outside the fleet, so "Fleet" stays the sum of the lines above it.

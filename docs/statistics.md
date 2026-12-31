@@ -48,6 +48,7 @@ A dry run writes nothing.
 | CPUs, memory | [What a job used](watching.md#what-a-job-used), only if it is known. In the table by job: the middle value of the processors that a run kept busy, and the memory that one of twenty runs exceeds. Only runs that succeeded count |
 | VM lost | The VM was taken away while the job ran. This is also a result to choose |
 | Cost | An estimate, not the bill: [how](watching.md#what-it-costs) |
+| Saved | What the jobs on [free minutes](elsewhere.md#free-minutes) of a place outside the fleet would have cost. It is in no cost. Only there if the configuration has such minutes |
 | Unused | What the VMs cost beyond the jobs: empty slots, and the time before, between and after jobs. Not shown for a part of the jobs, because VMs belong to all of them |
 | Job time | Of a machine: how long the same jobs take on it, compared with the machine of the fleet that has most jobs. Next to it is `job_time` from the configuration. If they differ much, change it: [choice by cost](cost.md) |
 
@@ -64,7 +65,7 @@ Days are those of UTC. The page is new every minute, or as often as you choose a
 | `jobs` | Job that ended: repository, workflow, name, link, result, when it ended, how long it waited and ran, whether its VM was lost, whether it was repeated, and [what it used](watching.md#what-a-job-used) |
 | `vms` | VM: profile, variant, cloud, machine, zone, slots, price for an hour, when it was created and when it was last there, and when the cloud took it back |
 | `refused` | VM that was wanted, but the cloud had no capacity: profile, variant, cloud, machine, zone and when |
-| `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, and whether it was free |
+| `elsewhere` | Job that ended [outside the fleet](elsewhere.md), if the controller looks at them: the same, its place, its label, what it cost by the price list, whether it was free, and whether it ran on free minutes. In both cases its cost is what it would have been |
 | `elsewhere_read` | Repository: until when its workflow runs were read |
 | `spot_prices` | Change of the price of a kind of Spot VM, only at clouds that do not tell their [earlier prices](cost.md#earlier-prices): cloud, machine, zone, when it was read first, and the price without `extra_price` |
 | `answers` | Workflow run that asked [`route`](route.md): when, and for each name in its question the kind, the place, the label and the number of jobs |

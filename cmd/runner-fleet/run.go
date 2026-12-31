@@ -323,6 +323,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 		defer beside(ctx, func(ctx context.Context) { history.Recall(ctx, store, fleet.Remember, log) })()
 		past = store
 		if others != nil {
+			others.Minutes = store.Minutes
 			others.Recall = func(ctx context.Context) (p elsewhere.Past, err error) {
 				p.Jobs, p.Read, err = store.Elsewhere(ctx, time.Now().Add(-status.Remembered))
 				return p, err

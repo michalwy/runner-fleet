@@ -381,6 +381,7 @@ var columns = map[string]func(a, b history.Group) int{
 	"memory":     func(a, b history.Group) int { return cmp.Compare(a.HighMemory, b.HighMemory) },
 	"each":       func(a, b history.Group) int { return cmp.Compare(a.Each(), b.Each()) },
 	"cost":       func(a, b history.Group) int { return cmp.Compare(a.Cost, b.Cost) },
+	"saved":      func(a, b history.Group) int { return cmp.Compare(a.Saved, b.Saved) },
 }
 
 func spots(g history.Group) string {
@@ -441,6 +442,9 @@ func (p statistics) Columns() []column {
 	if p.Now.Priced > 0 {
 		all = append(all, column{Name: "each", Title: "Cost each", Help: "Estimated, of a job on average: its part of the VM, for the time that it ran"},
 			column{Name: "cost", Title: "Cost", Help: "Estimated, of all these jobs, without unused slots"})
+	}
+	if p.Now.Saved > 0 {
+		all = append(all, column{Name: "saved", Title: "Saved", Help: "What the jobs on free minutes would have cost by the price list. It is in no cost"})
 	}
 	switch history.By(p.View.By) {
 	case history.ByMachine:
@@ -757,7 +761,7 @@ func (p statistics) IdlePart() float64 { return p.Idle() / max(p.VMCost, 1e-9) }
 func (p statistics) CostGap() string {
 	now := p.Now
 	var all []string
-	if unknown := now.Jobs - now.Priced - now.Free; now.Priced > 0 && unknown > 0 {
+	if unknown := now.Jobs - now.Priced - now.Free - now.Included; now.Priced > 0 && unknown > 0 {
 		all = append(all, fmt.Sprintf("Without the cost of %d jobs, which is not known.", unknown))
 	}
 	if p.VMCost > 0 && p.Unpriced > 0 {

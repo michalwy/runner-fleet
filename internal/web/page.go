@@ -387,8 +387,10 @@ func (o overview) OutsideGap() string {
 type placeCost struct {
 	Name     string
 	USD      float64
-	Unpriced int // jobs without a price; they are not in USD
-	Free     int // jobs that cost nothing
+	Unpriced int     // jobs without a price; they are not in USD
+	Free     int     // jobs that cost nothing
+	Included int     // jobs on free minutes; they are not in USD either
+	Saved    float64 // what those would have cost
 }
 
 // PlaceCosts has a line for each configured place and for GitHub's own runners, also without a job, and for others only if they had one. They are in the
@@ -398,26 +400,30 @@ func (o overview) PlaceCosts() []placeCost {
 	for _, name := range o.Elsewhere.Places {
 		all = append(all, placeCost{Name: name})
 	}
-	add := func(place string, usd float64, free bool) {
+	add := func(place string, usd, saved float64, free, included bool) {
 		i := slices.IndexFunc(all, func(p placeCost) bool { return p.Name == place })
 		if i < 0 {
 			i, all = len(all), append(all, placeCost{Name: place})
 		}
 		all[i].USD += usd
-		if free {
+		all[i].Saved += saved
+		switch {
+		case included:
+			all[i].Included++
+		case free:
 			all[i].Free++
-		} else if usd <= 0 {
+		case usd <= 0:
 			all[i].Unpriced++
 		}
 	}
 	for _, j := range o.Elsewhere.Current {
 		if !j.Started.IsZero() {
-			add(j.Place, j.Cost, j.Free)
+			add(j.Place, j.Cost, j.Saved, j.Free, j.Included)
 		}
 	}
 	for _, j := range o.Elsewhere.Ended {
 		if j.Ran > 0 || j.Cost > 0 {
-			add(j.Place, j.Cost, j.Free)
+			add(j.Place, j.Cost, j.Saved, j.Free, j.Included)
 		}
 	}
 	return sortCosts(o, all, func(p placeCost) status.CloudCost { return status.CloudCost{Cloud: p.Name, USD: p.USD} })
@@ -428,6 +434,14 @@ func (o overview) AllCosts() float64 {
 	usd := o.Costs.Sum().USD
 	for _, p := range o.PlaceCosts() {
 		usd += p.USD
+	}
+	return usd
+}
+
+// AllSaved is what all jobs on free minutes would have cost.
+func (o overview) AllSaved() (usd float64) {
+	for _, p := range o.PlaceCosts() {
+		usd += p.Saved
 	}
 	return usd
 }
@@ -528,7 +542,7 @@ func (o overview) outside(of func(repository string) bool) *outside {
 
 // OutsidePriced tells whether anything outside the fleet has a known cost.
 func (o overview) OutsidePriced() bool {
-	return o.Elsewhere != nil && (o.Elsewhere.Priced || slices.ContainsFunc(o.Elsewhere.Ended, func(j status.Job) bool { return j.Cost > 0 }))
+	return o.Elsewhere != nil && (o.Elsewhere.Priced || slices.ContainsFunc(o.Elsewhere.Ended, func(j status.Job) bool { return j.Cost+j.Saved > 0 }))
 }
 
 // The states of jobs that have no result yet.
@@ -581,7 +595,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	}
 	for _, j := range current {
 		one := status.Job{
-			Name: j.Name, Workflow: j.Workflow, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Place: j.Place, Machine: j.Machine, Trigger: j.Trigger,
+			Name: j.Name, Workflow: j.Workflow, Repository: j.Repository, Profile: j.Profile, Runner: j.Runner, Cloud: j.Cloud, URL: j.URL, Cost: j.Cost, Free: j.Free, Included: j.Included, Saved: j.Saved, Place: j.Place, Machine: j.Machine, Trigger: j.Trigger,
 			Result: jobRuns, Ended: j.Started, Waited: j.Waited,
 		}
 		one.Ran = max(1, o.Now.Sub(j.Started))

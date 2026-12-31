@@ -241,6 +241,20 @@ runner_fleet_github_fleet_calls_left{owner="example"} 4900
 			t.Errorf("%s has not %d workflow runs without jobs", path, n)
 		}
 	}
+	f.Elsewhere.Ended[0].Included, f.Elsewhere.Ended[0].Cost, f.Elsewhere.Ended[0].Saved = true, 0, 0.004
+	f.Elsewhere.Current[1].Included, f.Elsewhere.Current[1].Cost, f.Elsewhere.Current[1].Saved = true, 0, 0.006
+	_, saved := get(t, h, "/")
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		_ = os.WriteFile(dir+"/saved.html", []byte(saved), 0o600)
+	}
+	for _, want := range []string{
+		`title="Free minutes of Ubicloud. Without them it would have cost $0.004">free</span>`, `title="Free minutes of GitHub. Without them it would cost $0.006">free</span>`,
+		"$0.004 saved <small>by free minutes</small>", "$0.006 saved <small>by free minutes</small>", `<td colspan="4" class="n">$0.010 saved</td>`,
+	} {
+		if !strings.Contains(saved, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
 	f.Elsewhere.Problem, f.Elsewhere.Unread = "GitHub refused to answer", 3
 	if _, page := get(t, h, "/"); !strings.Contains(page, "of 3 workflow runs that are still to be read, news from outside the fleet, because GitHub refused to answer.") {
 		t.Error("the page does not say what is missing")

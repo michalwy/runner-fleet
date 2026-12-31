@@ -170,9 +170,9 @@
     {{end}}
     {{- if gt (len .CloudCosts) 1}}<tr class="sum"><td>{{if .OutsidePriced}}Fleet{{else}}All{{end}}</td>{{template "cost" .Costs.Sum}}</tr>{{end}}
     {{- if .OutsidePriced}}{{range .PlaceCosts}}
-    <tr>{{$place := .Name}}<td colspan="2">{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td class="n now-n"{{with .Free}} title="{{.}} free{{if eq $place "GitHub"}}: standard runners of GitHub in public repositories{{end}}"{{end}}>{{money .USD}}</td><td colspan="4"></td></tr>
+    <tr>{{$place := .Name}}<td colspan="2">{{template "place" .Name}} {{.Name}}{{with .Unpriced}} <small title="Their label has no price in the configuration, so they are not in the cost">{{.}} {{if eq . 1}}job{{else}}jobs{{end}} without a price</small>{{end}}</td><td class="n now-n"{{with .Free}} title="{{.}} free{{if eq $place "GitHub"}}: standard runners of GitHub in public repositories{{end}}"{{end}}>{{money .USD}}</td><td colspan="4" class="n">{{template "saved" .}}</td></tr>
     {{- end}}
-    <tr class="sum"><td>All</td><td></td><td class="n">{{money .AllCosts}}</td><td colspan="4"></td></tr>{{end}}
+    <tr class="sum"><td>All</td><td></td><td class="n">{{money .AllCosts}}</td><td colspan="4" class="n">{{with .AllSaved}}{{money .}} saved{{end}}</td></tr>{{end}}
     </tbody>
   </table></div>
 </section>
@@ -269,7 +269,7 @@
 
 {{define "estimate"}}VM time at the known prices, without traffic, storage and snapshots.{{end}}
 {{define "forecast"}}<p class="forecast" title="{{.Why}}">{{if .Text}}{{.Text}}{{if .Rough}}, rough<span> forecast</span>{{else}}<span>, forecast</span>{{end}}{{else}}No forecast yet{{end}}</p>{{end}}
-{{define "list"}}Outside the fleet: the configured price for each minute that began, without free minutes and discounts. GitHub's standard runners are free in public repositories.{{end}}
+{{define "list"}}Outside the fleet: the configured price for each minute that began, without discounts, and without free minutes that are not in the configuration. GitHub's standard runners are free in public repositories.{{end}}
 {{define "cost"}}<td class="n">{{hours .Hours}}</td><td class="n now-n">{{money .USD}}</td><td class="n">{{money .Jobs}}</td><td class="n">{{money .Empty}}</td><td class="n">{{money .Idle}}</td><td class="n">{{if .USD}}{{part .Unused}}{{else}}–{{end}}</td>{{end}}
 
 {{/* The script shows it while a new controller starts, and keeps what the one before said. */}}
@@ -304,7 +304,8 @@
 {{end}}
 {{define "usedhead"}}<th class="n used" title="How many processors the job kept busy on average">CPUs</th><th class="n used" title="The most memory that it needed: processes and files in memory, without copies of files on the disk">Memory</th>{{end}}
 {{define "used"}}{{with used .}}<td class="n used" title="{{.CPUHelp}}">{{.CPU}}</td><td class="n used" title="{{.MemoryHelp}}">{{.Memory}}</td>{{end}}{{end}}
-{{define "jobcost"}}<td class="n"{{if .Free}} title="{{if eq .Place "GitHub"}}Free: a standard runner of GitHub in a public repository{{else}}Free: its price is 0{{end}}"{{end}}>{{money .Cost}}</td>{{end}}
+{{define "saved"}}{{if .Included}}<span title="{{.Included}} {{if eq .Included 1}}job{{else}}jobs{{end}} on free minutes. They are not in the cost, and this is what they would have cost by the price list">{{if .Saved}}{{money .Saved}} saved{{else}}saved, price not known{{end}} <small>by free minutes</small></span>{{end}}{{end}}
+{{define "jobcost"}}{{if .Included}}<td class="n"><span class="quiet" title="Free minutes of {{.Place}}.{{with .Saved}} Without them it would {{if eq $.Result "running"}}cost{{else}}have cost{{end}} {{money .}}{{end}}">free</span></td>{{else}}<td class="n"{{if .Free}} title="{{if eq .Place "GitHub"}}Free: a standard runner of GitHub in a public repository{{else}}Free: its price is 0{{end}}"{{end}}>{{money .Cost}}</td>{{end}}{{end}}
 {{/* The name leads to the page of the job, and the icon to the run at GitHub. Without a database there are no such pages, and the name leads to GitHub. */}}
 {{define "joblink"}}{{if .Own}}{{with .URL}}<a class="run" href="{{.}}" target="_blank" rel="noopener" title="This run at GitHub"><svg class="cloud" role="img" aria-label="This run at GitHub"><use href="#github"/></svg></a> {{end}}
   {{- with .Repository}}<span class="repository">{{.}}</span> / {{end}}

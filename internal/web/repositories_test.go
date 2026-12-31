@@ -124,7 +124,7 @@ func TestCostsElsewhere(t *testing.T) {
 	for _, want := range []string{
 		`<td>Fleet</td>`, `Ubicloud <small title="Their label has no price in the configuration, so they are not in the cost">1 job without a price</small></td><td class="n now-n">$1.54</td>`,
 		`GitHub</td><td class="n now-n">$0.058</td>`, `Quiet</td><td class="n now-n">–</td>`, `13 jobs without a price</small></td><td class="n now-n">–</td>`,
-		fmt.Sprintf(`<td>All</td><td></td><td class="n">$%.2f</td>`, fleet.Costs.Sum().USD+sum), "without free minutes and discounts.",
+		fmt.Sprintf(`<td>All</td><td></td><td class="n">$%.2f</td>`, fleet.Costs.Sum().USD+sum), "without free minutes that are not in the configuration.",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the table lacks %q", want)
