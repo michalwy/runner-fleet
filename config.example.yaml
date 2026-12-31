@@ -106,5 +106,6 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
 #     test:
 #       - { place: GitHub, runs_on: ubuntu-24.04 }    # GitHub, or one of elsewhere.places
 #       - { profile: fleet }
+#     release: { repositories: [example/app], places: [{ profile: fleet }] }    # a kind that only these may use; default: all with route: true
 #   limits:                      # for a place these need elsewhere
 #     - { place: GitHub, max_minutes_per_month: 1600, max_jobs: 10 }    # the minutes need history too; default: no limit

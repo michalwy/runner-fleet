@@ -12,6 +12,7 @@ import (
 // routeFlow is one or more kinds of jobs that have the same places in the same order.
 type routeFlow struct {
 	Kinds string
+	Only  string // which of them are not for all repositories
 	Steps []routeStep
 }
 
@@ -47,11 +48,12 @@ func (o overview) Routes() (flows []routeFlow) {
 			for j := range flows {
 				if name, _, _ := strings.Cut(flows[j].Kinds, ", "); name == first {
 					flows[j].Kinds += ", " + k.Name
+					flows[j].Only += onlyFor(k)
 				}
 			}
 			continue
 		}
-		flow := routeFlow{Kinds: k.Name}
+		flow := routeFlow{Kinds: k.Name, Only: onlyFor(k)}
 		for n, w := range k.Ways {
 			for _, p := range o.Route.Places {
 				if p.Name != w.Name || p.Fleet != w.Fleet {
@@ -92,6 +94,14 @@ func (o overview) Routes() (flows []routeFlow) {
 		flows = append(flows, flow)
 	}
 	return flows
+}
+
+// onlyFor says whose workflows may ask with a kind, if not all.
+func onlyFor(k status.RouteKind) string {
+	if len(k.Repositories) == 0 {
+		return ""
+	}
+	return ". " + k.Name + " is only for " + strings.Join(k.Repositories, ", ")
 }
 
 func (o overview) routePlace(p status.RoutePlace) routePlace {

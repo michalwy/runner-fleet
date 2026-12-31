@@ -87,7 +87,7 @@ profiles:
 choices:
   kubernetes: { config_map: runner-fleet-choices }
 repositories:
-  - { name: example/app, profiles: [fleet, fleet-release], priority: 10, route: true }
+  - { name: example/app, profiles: [fleet, fleet-release, fleet-fresh], priority: 10, route: true }
   - { name: example/api, profiles: [fleet] }
 status:
   listen: ":8080"
@@ -126,3 +126,7 @@ route:
     paid:
       - { place: GitHub, runs_on: ubuntu-26.04 }
       - { place: Example, runs_on: example-tiny, paid: true }
+    large:
+      repositories: [example/app]
+      places:
+        - { profile: fleet-fresh }

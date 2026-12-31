@@ -65,6 +65,7 @@ type Router struct {
 	Web          string // the address of GitHub's pages
 	Label        string
 	Kinds        map[string][]Way
+	Only         map[string][]string // the repositories that may ask with a kind; one that is not here is for all
 	Limits       map[Place]Limit
 	Places       []config.Place // elsewhere, for their prices
 	Repositories []Repository
@@ -98,7 +99,7 @@ type booked struct {
 
 // New takes the settings from the configuration.
 func New(c *config.Config) *Router {
-	r := &Router{Fleet: c.Fleet, Label: c.Route.Label, Kinds: map[string][]Way{}, Limits: map[Place]Limit{}}
+	r := &Router{Fleet: c.Fleet, Label: c.Route.Label, Kinds: map[string][]Way{}, Only: map[string][]string{}, Limits: map[Place]Limit{}}
 	place := func(t config.Target) Place {
 		if t.Profile != "" {
 			return Place{t.Profile, true}
@@ -111,8 +112,11 @@ func New(c *config.Config) *Router {
 	if c.Elsewhere != nil {
 		r.Places = c.Elsewhere.Places
 	}
-	for name, ways := range c.Route.Kinds {
-		for _, w := range ways {
+	for name, kind := range c.Route.Kinds {
+		if kind.Repositories != nil {
+			r.Only[name] = kind.Repositories
+		}
+		for _, w := range kind.Places {
 			way := Way{place(w.Target), w.Label(), w.Step, 1, w.Paid}
 			if !way.Fleet {
 				way.Count = elsewhere.CountsAs(r.Places, way.Name, way.Label)
@@ -260,9 +264,28 @@ func (r *Router) reply(repository string, q github.Question) github.Reply {
 	return github.Reply{Outputs: map[string]string{"runs-on": string(text)}, Note: note}
 }
 
+// kindsFor returns the kinds that a repository may use, or an error if it asks with another one that is there.
+func (r *Router) kindsFor(repository string, asks []Ask) (map[string][]Way, error) {
+	kinds := maps.Clone(r.Kinds)
+	maps.DeleteFunc(kinds, func(name string, _ []Way) bool {
+		only, some := r.Only[name]
+		return some && !slices.Contains(only, repository)
+	})
+	for _, a := range asks {
+		if len(r.Kinds[a.Kind]) > 0 && len(kinds[a.Kind]) == 0 {
+			return nil, fmt.Errorf("job %q: %s may not use the kind %q, only %s", a.Name, repository, a.Kind, strings.Join(slices.Sorted(maps.Keys(kinds)), ", "))
+		}
+	}
+	return kinds, nil
+}
+
 func (r *Router) choose(repository string, q github.Question) (map[string]any, map[Place]int, error) {
 	text, _ := q.Inputs["jobs"].(string)
 	asks, err := Parse(text)
+	var kinds map[string][]Way
+	if err == nil {
+		kinds, err = r.kindsFor(repository, asks)
+	}
 	f := r.State()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -271,7 +294,7 @@ func (r *Router) choose(repository string, q github.Question) (map[string]any, m
 		return nil, nil, err
 	}
 	now := time.Now()
-	labels, ways, err := Choose(r.Kinds, r.Limits, r.use(f, repository, now), asks)
+	labels, ways, err := Choose(kinds, r.Limits, r.use(f, repository, now), asks)
 	if err != nil {
 		r.failed++
 		return nil, nil, err
@@ -432,7 +455,7 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 		s.Repositories = append(s.Repositories, repo.Name)
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
-		kind := status.RouteKind{Name: name}
+		kind := status.RouteKind{Name: name, Repositories: r.Only[name]}
 		for _, w := range r.Kinds[name] {
 			way := status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label, Step: w.Step + 1, CountsAs: w.Count, Paid: w.Paid}
 			if full := r.Limits[w.Place].full(use[w.Place], w.Count); w.Paid {
