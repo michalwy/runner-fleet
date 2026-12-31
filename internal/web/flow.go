@@ -53,6 +53,9 @@ func (o overview) flows() flows {
 				text += ", then "
 			}
 			text += w.Name
+			if w.Paid {
+				text += " (also paid)"
+			}
 		}
 		f.ways[k.Name] = text
 	}

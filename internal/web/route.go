@@ -28,6 +28,7 @@ type routeStep struct {
 type routePlace struct {
 	status.RoutePlace
 	CountsAs    float64 // with the label of this kind of job
+	Paid        bool    // these jobs go there also when the limits are reached
 	Text        string  // the most important number, or why it gets no job
 	All         string  // its use of all its limits
 	Counting    bool    // the controller has just started and does not know the use yet
@@ -40,7 +41,7 @@ func (o overview) Routes() (flows []routeFlow) {
 	for _, k := range o.Route.Kinds {
 		i := slices.IndexFunc(o.Route.Kinds, func(other status.RouteKind) bool {
 			return slices.EqualFunc(k.Ways, other.Ways, func(a, b status.RouteWay) bool {
-				return a.Name == b.Name && a.Fleet == b.Fleet && a.Step == b.Step && a.CountsAs == b.CountsAs
+				return a.Name == b.Name && a.Fleet == b.Fleet && a.Step == b.Step && a.CountsAs == b.CountsAs && a.Paid == b.Paid
 			})
 		})
 		if first := o.Route.Kinds[i].Name; first != k.Name { // the same places in the same order are one flow
@@ -64,6 +65,9 @@ func (o overview) Routes() (flows []routeFlow) {
 				last := &flow.Steps[len(flow.Steps)-1]
 				p.Full = w.Full
 				one := o.routePlace(p)
+				if w.Paid || w.Past != "" {
+					one = o.placePast(p, w.Paid, w.Past)
+				}
 				one.CountsAs = w.CountsAs
 				last.Places = append(last.Places, one)
 			}
@@ -141,6 +145,26 @@ func (o overview) routePlace(p status.RoutePlace) routePlace {
 	}
 	if p.Fleet && o.HoursUsed() {
 		one.Trouble = "no new VMs"
+	}
+	return one
+}
+
+// placePast is a place that gets jobs also when its limits are reached. The minutes of the provider may last longer than our limit, so nobody
+// knows here whether a job is paid.
+func (o overview) placePast(p status.RoutePlace, paid bool, past status.Full) routePlace {
+	p.Full = past
+	one := o.routePlace(p)
+	one.Paid, one.Full = paid, ""
+	switch {
+	case one.Counting:
+	case past == status.FullUnknown:
+		one.Text += ", may be paid"
+	case past == status.FullMinutes:
+		one.Text = thousands(int(p.Minutes)) + " min, may be paid"
+	case past == status.FullJobs:
+		one.Text += ", more may wait"
+	default:
+		one.Text += ", then paid"
 	}
 	return one
 }

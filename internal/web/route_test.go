@@ -128,3 +128,36 @@ func TestRoutePage(t *testing.T) {
 	f.Route.Places[1].Full, k.Now = status.FullMinutes, 2
 	count(block("none"), map[string]int{now: 1, meter: 0, "<small>full until 1 Jan</small>": 2})
 }
+
+func TestRoutePaid(t *testing.T) {
+	f, log := full()
+	f = routed(f)
+	h := web.New(func() status.Fleet { return f }, log, "test")
+	k := &f.Route.Kinds[1]
+	k.Name = "sensitive"
+	k.Ways = []status.RouteWay{{Name: "GitHub", Label: "ubuntu-24.04", Step: 1, Full: status.FullMinutes}, {Name: "Ubicloud", Label: "ubicloud-standard-2", Step: 2, Paid: true}}
+	k.Now, k.GoesTo = 1, "Ubicloud"
+	place := &f.Route.Places[1]
+	check := func(name string, want ...string) {
+		t.Helper()
+		_, page := get(t, h, "/")
+		if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+			_ = os.WriteFile(dir+"/paid-"+name+".html", []byte(page), 0o600)
+		}
+		_, page, _ = strings.Cut(page, `class="routes"`)
+		page, _, _ = strings.Cut(page, `id="section-jobs"`)
+		for _, w := range want {
+			if !strings.Contains(page, w) {
+				t.Errorf("%s: the blocks lack %q:\n%s", name, w, page)
+			}
+		}
+	}
+	const now = `<li class="now"><p>● Jobs go here now</p>`
+	check("before", now, "<small>412 of 1,000 min, then paid</small>", "such jobs still go here and may cost money")
+	place.Minutes, place.Full, k.Ways[1].Past = 1204, status.FullMinutes, status.FullMinutes
+	check("after", now, "<small>1,204 min, may be paid</small>", "used up, may be paid for sensitive</small>")
+	k.Now, k.GoesTo, k.Ways[0].Full, k.Ways[0].Past, f.Route.Places[0].Jobs, f.Route.Places[0].Minutes = 0, "GitHub", "", status.FullJobs, 10, 700
+	check("waits", now, "<small>10 of 10 jobs, more may wait</small>")
+	place.Unknown, k.Ways[1].Past = "nobody knows", status.FullUnknown
+	check("unknown", "<small>use not known, may be paid</small>")
+}

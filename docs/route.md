@@ -33,7 +33,7 @@ history: # keeps the minutes of the month
   postgres: { url_file: /run/secrets/database-url }
 ```
 
-- **A kind** is a list of places. A job goes to the first one that has room. The last one must have no limit, because the jobs go there when all others are full. `profile` is one of the fleet, and
+- **A kind** is a list of places. A job goes to the first one that has room. The last one must have no limit, because the jobs go there when all others are full, or [`paid: true`](#paid-minutes-when-the-free-ones-are-used-up). `profile` is one of the fleet, and
   `place` is one of [`elsewhere.places`](elsewhere.md), or `GitHub`.
 - **`max_minutes_per_month`** is for all jobs at that place that the controller can see, whoever sent them, also in the repositories of `elsewhere.repositories`. A minute that began counts, as the
   providers count it, and [some count for more](#minutes-as-the-provider-counts-them). The month begins on its first day in UTC. It needs `elsewhere` and `history`.
@@ -82,6 +82,29 @@ compared by it. Each of these places needs a limit.
 what other repositories of your account use. The hard limit is the budget at the
 provider: set it so that nothing is paid that you do not want.
 
+### Paid minutes when the free ones are used up
+
+Some jobs must stay at one provider, for example because they have keys that no other one may see. With `paid: true` a place gets jobs of this kind also when its `max_minutes_per_month` is reached. It is off by default,
+and only the configuration can allow it: a workflow names a kind and cannot ask for paid minutes.
+
+```yaml
+    sensitive:
+      - { place: GitHub, runs_on: ubuntu-24.04 }
+      - { place: Ubicloud, runs_on: ubicloud-standard-2, paid: true }
+```
+
+**All free minutes go first.** These jobs run at GitHub, then on the free minutes of Ubicloud, and are paid at Ubicloud only when both are used up. To use Ubicloud's free minutes before GitHub's, name it twice: first without
+`paid`, and last with it.
+
+- It is only for the last position of a kind, because no job would get to those behind it. The place needs `max_minutes_per_month`, and a profile cannot have it.
+- **`max_jobs` does not lead to paid minutes.** If a place has minutes left and only too many jobs at the moment, a kind with `paid` sends the job there all the same, and it may wait there for a runner. For this kind `max_jobs`
+  is then not kept. Kinds without `paid` go on to the next place, as always. A limit with `max_jobs` alone, such as that of a profile, says nothing about free minutes, so what is too much there goes on to the next place.
+- **If the use is not known,** such as in the first minutes after a start, these jobs go to the place with `paid`. They may then be paid although free minutes are left.
+- **The other kinds stay on free minutes.** All jobs at a place count for its one limit, the paid ones too. So when it is reached, only kinds with `paid` still go there, and what they use before that is not left for the others.
+- **Past the limit does not yet mean paid,** because the limit should be below what is really free. The page says "may be paid". Which jobs were paid is in the costs, if you set
+  [`free_minutes_per_month`](elsewhere.md#free-minutes).
+- Nothing here limits what is paid. The budget at the provider does.
+
 ### Minutes as the provider counts them
 
 Many providers count a minute on a larger machine more than once, or count the minutes of each CPU. Say so once at the place, and it holds for all kinds of jobs and for all jobs there:
@@ -103,7 +126,7 @@ elsewhere:
 **In the first month the count is too low,** because the controller knows only the jobs since `elsewhere` and `history` are on. If free minutes were used before that, set `max_minutes_per_month: 1` until the month
 ends. Then no job goes there, because each needs room for 10 minutes.
 
-**If the use is not known, a place with a limit gets no job,** and the next one does: right after a start, when GitHub did not let the controller read the jobs for 30 minutes, or when the history did
+**If the use is not known, a place with a limit gets no job**, unless it has `paid: true`, and the next one does: right after a start, when GitHub did not let the controller read the jobs for 30 minutes, or when the history did
 not answer for most of a day.
 
 ## Workflow
@@ -177,6 +200,9 @@ A place shows the minutes that all jobs there used this month, or the jobs that 
 - `full until 1 Jan`: `max_minutes_per_month` has no room for 10 more minutes. The month begins anew on that day in UTC.
 - `10 of 10 jobs`: it has `max_jobs` jobs.
 - `use not known`: see "Skipped".
+
+At a place with [`paid: true`](#paid-minutes-when-the-free-ones-are-used-up) it says `then paid` while its limits have room, and `may be paid` after that. `more may wait` means that it has `max_jobs` jobs and gets more all the same, because
+free minutes are left. "Free minutes" names the kinds of jobs that still go to a place that is used up.
 
 "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see the use of all its limits, and how many jobs were sent there since the controller started. The minutes can be above
 a limit that was set later, or because a job took longer than thought. With `counts_as` they are not those of the clock. Point at the title to see whose workflows may ask, and at the name of a kind to see if it is only for some of them. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.

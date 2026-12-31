@@ -431,3 +431,39 @@ func TestKindForSome(t *testing.T) {
 		}
 	})
 }
+
+func TestPaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t, "{ place: GitHub, max_minutes_per_month: 100 }", "{ place: GitHub, max_minutes_per_month: 100, max_jobs: 1 }",
+			"{ place: Example, max_jobs: 2 }", "{ place: Example, max_minutes_per_month: 50 }", "      - { profile: fleet }\n", "      - { profile: fleet }\n    keys:\n      - { place: GitHub, runs_on: ubuntu-24.04 }\n      - { place: Example, runs_on: example-2, paid: true }\n")
+		b.Minutes = nil
+		now := func(github, example float64, jobs int) status.RouteKind {
+			t.Helper()
+			e := &status.Elsewhere{Read: map[string]time.Time{"example/app": time.Now()}}
+			for place, minutes := range map[string]float64{"GitHub": github, "Example": example} {
+				e.Ended = append(e.Ended, status.Job{Place: place, Ended: time.Now(), Ran: time.Duration(minutes) * time.Minute})
+			}
+			for range jobs {
+				e.Current = append(e.Current, status.Current{Place: "GitHub", Machine: "ubuntu-24.04", Started: time.Now()})
+			}
+			b.change(func() { b.fleet.Elsewhere = e })
+			s := b.Status(b.State())
+			if k := s.Kinds[1]; k.Name != "test" || k.Ways[1].Paid || k.Ways[1].Past != "" {
+				t.Errorf("the other kind: %+v", k)
+			}
+			return s.Kinds[0]
+		}
+		if k := now(0, 50, 0); k.GoesTo != "GitHub" || !k.Ways[1].Paid || k.Ways[1].Past != status.FullMinutes || k.Ways[1].Full != "" {
+			t.Errorf("free minutes at GitHub only: %+v", k)
+		}
+		if k := now(0, 50, 1); k.GoesTo != "GitHub" || k.Ways[0].Past != status.FullJobs || k.Ways[0].Full != "" {
+			t.Errorf("too many jobs at GitHub: %+v", k)
+		}
+		if k := now(100, 0, 0); k.GoesTo != "Example" || k.Ways[1].Past != "" || k.Ways[0].Full != status.FullMinutes {
+			t.Errorf("free minutes at the other place: %+v", k)
+		}
+		if k := now(100, 50, 0); k.GoesTo != "Example" || k.Ways[1].Past != status.FullMinutes {
+			t.Errorf("none are left: %+v", k)
+		}
+	})
+}

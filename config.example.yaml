@@ -102,7 +102,7 @@ status:                          # status page, /metrics for Prometheus, /mcp fo
 
 # route:                         # tells workflows that ask where their jobs should run; also needs route: true for their repository: docs/route.md
 #   label: fleet-route           # in runs-on of the job that asks
-#   kinds:                       # of jobs; each goes to the first place that has room, and the last place must have no limit; [{...}, {...}] are places that share the jobs
+#   kinds:                       # of jobs; each goes to the first place that has room, and the last place must have no limit, or paid: true, so that it also gets jobs when its minutes are used up; [{...}, {...}] are places that share the jobs
 #     test:
 #       - { place: GitHub, runs_on: ubuntu-24.04 }    # GitHub, or one of elsewhere.places
 #       - { profile: fleet }

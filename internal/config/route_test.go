@@ -51,6 +51,10 @@ func TestRoute(t *testing.T) {
 		"not a label":             {"counts_as: { example-large: 2 }", `counts_as: { "[": 2 }`, "elsewhere.places[0].counts_as: need labels"},
 		"minutes and no history":  {part("history:", "elsewhere:"), "", "it needs history"},
 		"nobody looks elsewhere":  {part("elsewhere:", "route:"), "", "it needs elsewhere"},
+		"paid, but not last":      {"{ place: GitHub, runs_on: ubuntu-26.04 }", "{ place: GitHub, runs_on: ubuntu-26.04, paid: true }", "kinds.paid[0].paid: only in the last position"},
+		"last and not paid":       {", paid: true", "", "kinds.paid: the last place must have no limit, or paid: true"},
+		"a paid fleet":            {"{ place: Example, runs_on: example-tiny, paid: true }", "{ profile: fleet, paid: true }", "the fleet has no free minutes"},
+		"paid without minutes":    {"max_minutes_per_month: 500", "max_jobs: 5", "it needs max_minutes_per_month for Example"},
 	} {
 		if strings.Count(text, c.old) != 1 {
 			t.Fatalf("%s: %q is there %d times", name, c.old, strings.Count(text, c.old))
@@ -68,6 +72,9 @@ func TestRoute(t *testing.T) {
 	}
 	if w := c.Route.Kinds["test"].Places; w[0].Step != 0 || w[1].Step != 1 || w[2].Step != 2 {
 		t.Errorf("places in order: %+v", w)
+	}
+	if w := c.Route.Kinds["paid"].Places; len(w) != 2 || w[0].Paid || !w[1].Paid {
+		t.Errorf("a place that may be paid: %+v", w)
 	}
 	if w := c.Route.Kinds["shared"].Places; len(w) != 3 || w[0].Step != 0 || w[1].Step != 0 || w[2].Step != 1 || w[1].Label() != "example-small" {
 		t.Errorf("places that share the jobs: %+v", w)

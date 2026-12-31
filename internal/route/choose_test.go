@@ -10,9 +10,13 @@ var (
 	free  = Place{"GitHub", false}
 	other = Place{"Example", false}
 	fleet = Place{"fleet", true}
-	kinds = map[string][]Way{"test": {{free, "ubuntu-24.04", 0, 1}, {other, "example-2", 1, 1}, {fleet, "fleet", 2, 1}}, "own": {{fleet, "fleet", 0, 1}},
-		"big":    {{free, "large", 0, 0}, {other, "example-4", 1, 2}, {fleet, "fleet", 2, 1}},
-		"shared": {{free, "ubuntu-24.04", 0, 1}, {other, "example-2", 0, 1}, {fleet, "fleet", 1, 1}}}
+	kinds = map[string][]Way{"test": {{free, "ubuntu-24.04", 0, 1, false}, {other, "example-2", 1, 1, false}, {fleet, "fleet", 2, 1, false}}, "own": {{fleet, "fleet", 0, 1, false}},
+		"big":    {{free, "large", 0, 0, false}, {other, "example-4", 1, 2, false}, {fleet, "fleet", 2, 1, false}},
+		"shared": {{free, "ubuntu-24.04", 0, 1, false}, {other, "example-2", 0, 1, false}, {fleet, "fleet", 1, 1, false}},
+		"keys":   {{free, "ubuntu-24.04", 0, 1, false}, {other, "example-2", 1, 1, true}},
+		"over":   {{fleet, "fleet", 0, 1, false}, {other, "example-2", 1, 1, true}},
+		"thrice": {{other, "example-2", 0, 1, false}, {free, "ubuntu-24.04", 1, 1, false}, {other, "example-2", 2, 1, true}},
+		"either": {{free, "ubuntu-24.04", 0, 1, true}, {other, "example-2", 0, 1, true}}}
 )
 
 func TestChoose(t *testing.T) {
@@ -37,6 +41,23 @@ func TestChoose(t *testing.T) {
 		"a minute counts twice": {limits: map[Place]Limit{free: {Minutes: 1, Jobs: 1}, other: {Minutes: 50}}, use: map[Place]Use{free: {Minutes: 5}}, asks: "a: big * 4\nb: test\nc: test",
 			want: map[string]any{"a": []string{"large", "example-4", "example-4", "fleet"}, "b": "example-2", "c": "fleet"}, sent: map[Place]int{free: 1, other: 3, fleet: 2}},
 		"shared, one unknown": {limits: map[Place]Limit{free: {Minutes: 200}, other: {Minutes: 100}}, use: map[Place]Use{free: {Unknown: "no answer"}, other: {Minutes: 90}}, asks: "a: shared * 2", want: map[string]any{"a": []string{"example-2", "fleet"}}, sent: map[Place]int{other: 1, fleet: 1}},
+		// Only the kind that may be paid goes on past a limit, and what it uses counts for the others.
+		"paid": {limits: map[Place]Limit{free: {Minutes: 10}, other: {Minutes: 20}}, asks: "a: keys * 4\nb: test", want: map[string]any{"a": []string{"ubuntu-24.04", "example-2", "example-2", "example-2"}, "b": "fleet"},
+			sent: map[Place]int{free: 1, other: 3, fleet: 1}},
+		"paid, too many at once": {limits: map[Place]Limit{free: {Minutes: 1}, other: {Minutes: 100, Jobs: 1}}, asks: "a: keys * 2", want: map[string]any{"a": []string{"example-2", "example-2"}}, sent: map[Place]int{other: 2}},
+		"paid, unknown": {limits: map[Place]Limit{free: {Minutes: 100}, other: {Minutes: 100}}, use: map[Place]Use{free: {Unknown: "no answer"}, other: {Unknown: "no answer"}}, asks: "a: keys", want: map[string]any{"a": "example-2"},
+			sent: map[Place]int{other: 1}},
+		"paid, two places": {limits: map[Place]Limit{free: {Minutes: 1, Jobs: 1}, other: {Minutes: 10}}, asks: "a: either * 3", want: map[string]any{"a": []string{"example-2", "ubuntu-24.04", "ubuntu-24.04"}}, sent: map[Place]int{free: 2, other: 1}},
+		// Free at one place, then free at the other, and only when both are used up paid at that one, in either order.
+		"paid last": {limits: map[Place]Limit{free: {Minutes: 20}, other: {Minutes: 20}}, asks: "a: keys * 5", want: map[string]any{"a": []string{"ubuntu-24.04", "ubuntu-24.04", "example-2", "example-2", "example-2"}},
+			sent: map[Place]int{free: 2, other: 3}},
+		"paid last, only its own minutes are used up": {limits: map[Place]Limit{free: {Minutes: 20}, other: {Minutes: 20}}, use: map[Place]Use{other: {Minutes: 20}}, asks: "a: thrice * 3\nb: keys",
+			want: map[string]any{"a": []string{"ubuntu-24.04", "ubuntu-24.04", "example-2"}, "b": "example-2"}, sent: map[Place]int{free: 2, other: 2}},
+		"paid last, the same place twice": {limits: map[Place]Limit{free: {Minutes: 10}, other: {Minutes: 10}}, asks: "a: thrice * 3", want: map[string]any{"a": []string{"example-2", "ubuntu-24.04", "example-2"}},
+			sent: map[Place]int{free: 1, other: 2}},
+		"not paid while minutes are left": {limits: map[Place]Limit{free: {Minutes: 30, Jobs: 1}, other: {Minutes: 10}}, asks: "a: keys * 5\nb: test",
+			want: map[string]any{"a": []string{"ubuntu-24.04", "example-2", "ubuntu-24.04", "ubuntu-24.04", "example-2"}, "b": "fleet"}, sent: map[Place]int{free: 3, other: 2, fleet: 1}},
+		"paid when the fleet has too many": {limits: map[Place]Limit{fleet: {Jobs: 1}, other: {Minutes: 10}}, asks: "a: over * 3", want: map[string]any{"a": []string{"fleet", "example-2", "example-2"}}, sent: map[Place]int{fleet: 1, other: 2}},
 	} {
 		asks, err := Parse(c.asks)
 		if err != nil {
@@ -55,7 +76,7 @@ func TestChoose(t *testing.T) {
 			t.Errorf("%s: what was given has changed", name)
 		}
 	}
-	if _, _, err := Choose(kinds, nil, nil, []Ask{{Name: "a", Kind: "huge"}}); err == nil || !strings.Contains(err.Error(), "big, own, shared, test") {
+	if _, _, err := Choose(kinds, nil, nil, []Ask{{Name: "a", Kind: "huge"}}); err == nil || !strings.Contains(err.Error(), "big, either, keys, over, own, shared, test") {
 		t.Errorf("an unknown kind: %v", err)
 	}
 }

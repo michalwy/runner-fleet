@@ -117,7 +117,7 @@ func New(c *config.Config) *Router {
 			r.Only[name] = kind.Repositories
 		}
 		for _, w := range kind.Places {
-			way := Way{place(w.Target), w.Label(), w.Step, 1}
+			way := Way{place(w.Target), w.Label(), w.Step, 1, w.Paid}
 			if !way.Fleet {
 				way.Count = elsewhere.CountsAs(r.Places, way.Name, way.Label)
 			}
@@ -457,9 +457,18 @@ func (r *Router) Status(f status.Fleet) *status.Route {
 	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
 		kind := status.RouteKind{Name: name, Repositories: r.Only[name]}
 		for _, w := range r.Kinds[name] {
-			kind.Ways = append(kind.Ways, status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label, Step: w.Step + 1, CountsAs: w.Count, Full: r.Limits[w.Place].full(use[w.Place], w.Count)})
+			way := status.RouteWay{Name: w.Name, Fleet: w.Fleet, Label: w.Label, Step: w.Step + 1, CountsAs: w.Count, Paid: w.Paid}
+			if full := r.Limits[w.Place].full(use[w.Place], w.Count); w.Paid {
+				way.Past = full
+			} else {
+				way.Full = full
+			}
+			kind.Ways = append(kind.Ways, way)
 		}
 		kind.Now = next(r.Kinds[name], r.Limits, use)
+		if to := &kind.Ways[kind.Now]; to.Full != "" { // it gets jobs all the same, before any is paid
+			to.Full, to.Past = "", to.Full
+		}
 		kind.GoesTo = kind.Ways[kind.Now].Name
 		s.Kinds = append(s.Kinds, kind)
 	}
