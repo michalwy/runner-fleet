@@ -1,6 +1,8 @@
 package web
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/michalwy/runner-fleet/internal/status"
@@ -56,12 +58,26 @@ func (o overview) Budget() *budget {
 			one.Used = thousands(int(p.Minutes)) + " used, limit " + limit
 		}
 		one.Pace = lasts(p, month, next, now, one.Out)
+		if kinds := o.paidAt(p.Name); one.Out && kinds != "" {
+			one.Pace += ", may be paid for " + kinds
+		}
 		b.Places = append(b.Places, one)
 	}
 	if len(b.Places) == 0 {
 		return nil
 	}
 	return b
+}
+
+// paidAt names the kinds of jobs that still go to a place when its minutes are used up.
+func (o overview) paidAt(place string) string {
+	var kinds []string
+	for _, k := range o.Route.Kinds {
+		if slices.ContainsFunc(k.Ways, func(w status.RouteWay) bool { return w.Paid && !w.Fleet && w.Name == place }) {
+			kinds = append(kinds, k.Name)
+		}
+	}
+	return strings.Join(kinds, ", ")
 }
 
 // lasts says how long the minutes last if the rest of the month is like the part that has passed.

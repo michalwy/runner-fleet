@@ -382,6 +382,10 @@ run or even read, except for that input. The labels in the answer come from the 
 **The choice is a pure function** (`internal/route/choose.go`): kinds, limits, use and questions in, labels out. Each job takes the first place of its kind with room, and counts at once for the next job.
 Several places can have the same position in the order. Of these the one with room is taken that has used the smallest part of its limit, of its minutes, or of its jobs if it has no limit of minutes. So all free minutes are used up
 at about the same time, without a draw and without memory. That needs a limit for each of them. The configuration has a list inside the list for it, as for tiers of VMs, so an order without one means what it always meant.
+**A place that may be paid.** `paid: true` belongs to a place of a kind, not to the limit and not to the question: one kind may go on at a provider that the others must leave, the provider stays one place with one count of
+minutes, and no workflow can decide to spend money. It is allowed only in the last position, so all free minutes go first whatever the order. Too many jobs at once at a place with minutes left does not lead to paying: the
+job waits there, because cost comes before waiting. If the use is not known the job goes to the place that may be paid, because another one might refuse it.
+
 The page and the MCP server show the place that the same function would choose now, and why the others get nothing.
 
 **What a place has** is counted by the controller, because GitHub's own number for a personal account cannot be read by an App, and others have none that is the same everywhere:

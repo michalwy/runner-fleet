@@ -35,6 +35,7 @@ type RouteLimit struct {
 type Way struct {
 	Target `yaml:",inline"`
 	RunsOn string `yaml:"runs_on"` // the label there; for a profile it is the name of that
+	Paid   bool   `yaml:"paid"`    // jobs of this kind go there also when its limits are reached, so they may cost money
 	Step   int    `yaml:"-"`       // the position in the order, from 0; places with the same one share the jobs
 }
 
@@ -70,6 +71,9 @@ func (s *step) UnmarshalYAML(n *yaml.Node) error {
 	return n.Load(&(*s)[0], yaml.WithKnownFields())
 }
 
+// last tells whether a place is in the last position of the order.
+func (w Ways) last(i int) bool { return w[i].Step == w[len(w)-1].Step }
+
 // shared tells whether another place has the same position in the order.
 func (w Ways) shared(i int) bool {
 	return i > 0 && w[i-1].Step == w[i].Step || i+1 < len(w) && w[i+1].Step == w[i].Step
@@ -97,13 +101,14 @@ func (c *Config) checkRoute(k *checker) {
 	k.that(profileName.MatchString(r.Label), "route.label: need a label of lowercase letters, digits and dashes, at most 40 long")
 	_, taken := c.Profiles[r.Label]
 	k.that(!taken, "route.label: %q is a profile, whose jobs need a VM", r.Label)
-	limited := map[Target]bool{}
+	limited, minutes := map[Target]bool{}, map[Target]bool{}
 	for i, l := range r.Limits {
 		at := fmt.Sprintf("route.limits[%d]", i)
 		c.checkTarget(k, at, l.Target)
 		_, twice := limited[l.Target]
 		k.that(!twice, "%s: it is there twice", at)
 		limited[l.Target] = true
+		minutes[l.Target] = minutes[l.Target] || l.MaxMinutes > 0
 		k.that(l.MaxMinutes >= 0 && l.MaxJobs >= 0 && l.MaxMinutes+l.MaxJobs > 0, "%s: need max_minutes_per_month, max_jobs or both, above 0", at)
 		k.that(l.Profile == "" || l.MaxMinutes == 0, "%s.max_minutes_per_month: only for a place; limits has those of the fleet", at)
 		k.that(l.Place == "" || c.Elsewhere != nil, "%s: it needs elsewhere, which counts the jobs there", at)
@@ -116,10 +121,17 @@ func (c *Config) checkRoute(k *checker) {
 		k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
 		ways := r.Kinds[name]
 		k.that(len(ways) > 0, "%s: need at least one place", at)
+		end := false // whether jobs can always go to the last position
 		for i, w := range ways {
+			end = end || ways.last(i) && (w.Paid || !limited[w.Target])
 			at := fmt.Sprintf("%s[%d]", at, i)
 			c.checkTarget(k, at, w.Target)
 			k.that(!ways.shared(i) || limited[w.Target], "%s: places that share the jobs need a limit each, because the one that has used less of its limit gets the next job", at)
+			if w.Paid {
+				k.that(w.Profile == "", "%s.paid: only for a place; the fleet has no free minutes", at)
+				k.that(w.Profile != "" || minutes[w.Target], "%s.paid: it needs max_minutes_per_month for %s in route.limits; without that jobs go there anyway", at, w.Place)
+				k.that(ways.last(i), "%s.paid: only in the last position, because no job would get to those behind it", at)
+			}
 			if w.Profile != "" {
 				profiles[w.Profile] = true
 				k.that(w.RunsOn == "", "%s.runs_on: only for a place; a profile is its own label", at)
@@ -130,7 +142,7 @@ func (c *Config) checkRoute(k *checker) {
 			}
 		}
 		if len(ways) > 0 {
-			k.that(!limited[ways[len(ways)-1].Target], "%s: the last place must have no limit, because the jobs go there when all others are full", at)
+			k.that(end, "%s: the last place must have no limit, or paid: true, because the jobs go there when all others are full", at)
 		}
 	}
 	some := false

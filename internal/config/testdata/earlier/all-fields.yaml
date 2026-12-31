@@ -123,3 +123,6 @@ route:
     shared:
       - [{ place: GitHub, runs_on: ubuntu-22.04 }, { place: Example, runs_on: example-small }]
       - { profile: fleet-release }
+    paid:
+      - { place: GitHub, runs_on: ubuntu-26.04 }
+      - { place: Example, runs_on: example-tiny, paid: true }
