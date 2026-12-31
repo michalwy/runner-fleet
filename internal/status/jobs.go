@@ -42,6 +42,9 @@ type Job struct {
 	Free   bool // it cost nothing, whatever the price
 	Unsure bool // an earlier version did not look whether it was free
 
+	Included bool    // it ran on free minutes of the place, which it took from those of the month. Then Cost is 0
+	Saved    float64 // USD that it would have cost without them
+
 	Usage Usage // only of a job of the fleet
 
 	Machine string // the kind of VM, or elsewhere the label that it asked for; only the history knows that of the fleet

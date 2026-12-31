@@ -42,10 +42,6 @@ const (
 	starting = 5 * time.Minute
 	// tooOld is how long ago the jobs elsewhere may have been read so that the limits can be checked.
 	tooOld = 30 * time.Minute
-	// The minutes of a month come from the history up to a time, and after it from the jobs of the last 24 hours, which are known without it.
-	countEvery = time.Hour
-	overlap    = 12 * time.Hour
-	kept       = 20 * time.Hour
 )
 
 var errPublic = errors.New("public repository; runner-fleet serves private ones only")
@@ -79,7 +75,7 @@ type Router struct {
 	mu     sync.Mutex
 	began  time.Time
 	booked map[booking]*booked
-	month  counted
+	month  elsewhere.Month
 	sent   map[Place]int
 	failed int
 }
@@ -95,12 +91,6 @@ type booked struct {
 	jobs   int // sent
 	before int // that had been there earlier, from another attempt
 	at     time.Time
-}
-
-// counted are the minutes of a month that the history knows.
-type counted struct {
-	from, to time.Time
-	minutes  map[string]float64 // by place
 }
 
 // New takes the settings from the configuration.
@@ -138,7 +128,8 @@ func (r *Router) Run(ctx context.Context) {
 	var all sync.WaitGroup
 	defer all.Wait()
 	if r.Minutes != nil {
-		all.Go(func() { r.ask(ctx) })
+		r.month.Places, r.month.Minutes, r.month.Log = r.Places, r.Minutes, r.Log
+		all.Go(func() { r.month.Run(ctx) })
 	}
 	for _, repo := range r.Repositories {
 		all.Go(func() { r.serve(ctx, repo) })
@@ -382,79 +373,23 @@ func (r *Router) useOf(e *status.Elsewhere, place string, limit Limit, repositor
 		if !j.Started.IsZero() {
 			ran = now.Sub(j.Started)
 		}
-		u.Minutes += max(Assumed, math.Ceil(ran.Minutes())) * r.count(place, j.Machine, j.Free)
+		u.Minutes += max(Assumed, math.Ceil(ran.Minutes())) * elsewhere.Counts(r.Places, place, j.Machine, j.Free)
 	}
 	if limit.Minutes == 0 {
 		return u
 	}
-	month := monthOf(now)
-	from := month // since when the jobs that are known without the history count
-	switch {
-	case r.month.from.Equal(month) && now.Sub(r.month.to) < kept:
-		u.Minutes += r.month.minutes[place]
-		from = r.month.to
-	case now.Sub(month) >= kept:
-		u.Unknown = "the history does not say how many minutes this month had"
+	month := elsewhere.MonthOf(now)
+	minutes, from, known := r.month.Before(month, now, place)
+	if !known {
+		u.Unknown, from = "the history does not say how many minutes this month had", month
 	}
+	u.Minutes += minutes
 	for _, j := range e.Ended {
 		if j.Place == place && !j.Ended.Before(from) {
-			u.Minutes += math.Ceil(j.Ran.Minutes()) * r.count(place, j.Machine, j.Free)
+			u.Minutes += math.Ceil(j.Ran.Minutes()) * elsewhere.Counts(r.Places, place, j.Machine, j.Free)
 		}
 	}
 	return u
-}
-
-// monthOf returns the beginning of a month. The free minutes of the places begin anew in UTC.
-func monthOf(t time.Time) time.Time {
-	t = t.UTC()
-	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
-}
-
-// count is how many minutes a place counts for one of a job. If it costs nothing by its price, it still counts. But GitHub does not count its standard
-// runners in public repositories.
-func (r *Router) count(place, machine string, free bool) float64 {
-	if free {
-		if usd, known := elsewhere.Price(r.Places, place, machine); !known || usd != 0 {
-			return 0
-		}
-	}
-	return elsewhere.CountsAs(r.Places, place, machine)
-}
-
-// ask asks the history again and again.
-func (r *Router) ask(ctx context.Context) {
-	fails := false
-	for {
-		now := time.Now()
-		from, to := monthOf(now), now.Add(-overlap)
-		next := countEvery
-		if to.After(from) {
-			call, stop := context.WithTimeout(ctx, callTime)
-			lines, err := r.Minutes(call, from, to)
-			stop()
-			switch {
-			case ctx.Err() != nil:
-				return
-			case err != nil:
-				next = time.Minute
-				if !fails {
-					r.Log.Warn("the history does not say how many minutes this month had", "error", err)
-				}
-			default:
-				minutes := map[string]float64{}
-				for _, l := range lines {
-					minutes[l.Place] += l.Minutes * r.count(l.Place, l.Machine, l.Free)
-				}
-				r.mu.Lock()
-				r.month = counted{from, to, minutes}
-				r.mu.Unlock()
-			}
-			fails = err != nil
-		}
-		if !pause(ctx, next) {
-			return
-		}
-	}
 }
 
 // Status returns what is known about the places. It needs the state of the fleet with the jobs elsewhere.

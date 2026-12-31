@@ -39,6 +39,8 @@ func TestRoute(t *testing.T) {
 		"a misspelled field":     {"runs_on: example-small", "run_on: example-small", "run_on"},
 		"counted backwards":      {"counts_as: { example-large: 2 }", "counts_as: { example-large: -2 }", "elsewhere.places[0].counts_as.example-large"},
 		"not a number":           {"counts_as: { example-large: 2 }", "counts_as: { example-large: .nan }", "elsewhere.places[0].counts_as.example-large"},
+		"no free minutes":        {"free_minutes_per_month: 1250", "free_minutes_per_month: -1", "elsewhere.places[0].free_minutes_per_month: need a number"},
+		"free without a number":  {"free_minutes_per_month: 1250", "free_minutes_per_month: some", "some"},
 		"not a label":            {"counts_as: { example-large: 2 }", `counts_as: { "[": 2 }`, "elsewhere.places[0].counts_as: need labels"},
 		"minutes and no history": {part("history:", "elsewhere:"), "", "it needs history"},
 		"nobody looks elsewhere": {part("elsewhere:", "route:"), "", "it needs elsewhere"},

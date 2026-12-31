@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -342,6 +343,8 @@ type Place struct {
 	Prices  map[string]float64 `yaml:"prices"`  // USD for each minute, by patterns of the label; 0: it costs nothing
 	// CountsAs is how many minutes the place counts for one of the clock, by patterns of the label. Without one it is 1.
 	CountsAs map[string]float64 `yaml:"counts_as"`
+	// FreeMinutes are those of a month that the place gives for nothing, as it counts them. Jobs on them have no cost.
+	FreeMinutes FreeMinutes `yaml:"free_minutes_per_month"`
 	// What stands for it in lists: one or two signs, or a picture. Without both it is the first letter of the name.
 	Icon     string `yaml:"icon"`
 	IconFile string `yaml:"icon_file"`
@@ -635,9 +638,27 @@ func (c *Config) check() error {
 	}
 	if e := c.Elsewhere; e != nil {
 		e.check(&k)
+		for i, p := range e.Places {
+			k.that(!p.FreeMinutes.Counted() || c.History != nil, "elsewhere.places[%d].free_minutes_per_month: it needs history, where the minutes of the month are kept", i)
+		}
 	}
 	c.checkRoute(&k)
 	return errors.Join(k.errs...)
+}
+
+// FreeMinutes is a number, or all if the place never costs anything. 0: none are known.
+type FreeMinutes float64
+
+// Counted tells whether they can be used up.
+func (m FreeMinutes) Counted() bool { return m > 0 && !math.IsInf(float64(m), 1) }
+
+// UnmarshalYAML reads either.
+func (m *FreeMinutes) UnmarshalYAML(n *yaml.Node) error {
+	if n.Value == "all" {
+		*m = FreeMinutes(math.Inf(1))
+		return nil
+	}
+	return n.Load((*float64)(m))
 }
 
 func (e *Elsewhere) check(k *checker) {
@@ -676,6 +697,7 @@ func (e *Elsewhere) check(k *checker) {
 			k.that(pattern(l), "%s.prices: need labels like example-* and not %q", at, l)
 			k.that(isPrice(p.Prices[l]), "%s.prices.%s: need USD for each minute, like 0.006", at, l)
 		}
+		k.that(p.FreeMinutes >= 0, "%s.free_minutes_per_month: need a number of minutes, or all", at)
 		for _, l := range slices.Sorted(maps.Keys(p.CountsAs)) {
 			k.that(pattern(l), "%s.counts_as: need labels like example-* and not %q", at, l)
 			k.that(p.CountsAs[l] >= 0 && p.CountsAs[l] <= 1000, "%s.counts_as.%s: need how many minutes the place counts for one, like 2, at most 1000", at, l)

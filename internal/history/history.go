@@ -113,8 +113,10 @@ type Numbers struct {
 	// The middle value, and what one of ten exceeds. Only jobs that succeeded count for Ran. 0 if nothing is known.
 	Waited, LongWait, Ran, LongRun float64
 	Cost                           float64
-	Priced                         int // jobs that cost something, if it is known how much
-	Free                           int // jobs that cost nothing
+	Priced                         int     // jobs that cost something, if it is known how much
+	Free                           int     // jobs that cost nothing
+	Included                       int     // jobs on free minutes of their place; they are neither in Priced nor in Free
+	Saved                          float64 // what those would have cost
 
 	// Those that did not run in the fleet are in the numbers above too.
 	Elsewhere     int

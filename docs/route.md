@@ -55,7 +55,7 @@ The next job goes to the one that has used the smaller part of its limit, so bot
 other, the other one gets the jobs until they are even, or until it has its `max_jobs`. `max_jobs` does not change the shares, but a place without `max_minutes_per_month` is
 compared by it. Each of these places needs a limit.
 
-**Set the limits below what is free,** for example at 80 %. A job counts as 10 minutes until it has ended, or as long as it has run if that is more. So long jobs can go over a limit, and nobody else knows
+**Set the limits below what is free,** for example at 80 %. What is really free is [`free_minutes_per_month`](elsewhere.md#free-minutes), which is only for the costs that are shown. A job counts as 10 minutes until it has ended, or as long as it has run if that is more. So long jobs can go over a limit, and nobody else knows
 what other repositories of your account use. The hard limit is the budget at the
 provider: set it so that nothing is paid that you do not want.
 
@@ -75,7 +75,7 @@ elsewhere:
 - **Minutes of a CPU:** give each label its number of CPUs, such as `{ "*-2": 2, "*-4": 4 }`, and the limit in minutes of a CPU.
 - **Credit in money:** take the cheapest machine as 1, the others by their price, and divide the credit by the price of the cheapest one.
 - With `0` a machine takes nothing from the free minutes and does not stop at the limit. Do not use it for one that is always paid: a job there costs money however much is free.
-- A more exact pattern wins, as in `prices`. The setting also counts for the jobs of this month that ended before you set it. It changes neither the costs nor the statistics.
+- A more exact pattern wins, as in `prices`. The setting also counts for the jobs of this month that ended before you set it. Costs and statistics know it only for the [free minutes](elsewhere.md#free-minutes).
 
 **In the first month the count is too low,** because the controller knows only the jobs since `elsewhere` and `history` are on. If free minutes were used before that, set `max_minutes_per_month: 1` until the month
 ends. Then no job goes there, because each needs room for 10 minutes.

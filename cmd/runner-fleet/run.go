@@ -323,6 +323,7 @@ func serve(ctx context.Context, c *config.Config, key []byte, to outside, log *s
 			router.Minutes = store.Minutes
 		}
 		if others != nil {
+			others.Minutes = store.Minutes
 			others.Recall = func(ctx context.Context) (p elsewhere.Past, err error) {
 				p.Jobs, p.Read, err = store.Elsewhere(ctx, time.Now().Add(-status.Remembered))
 				return p, err

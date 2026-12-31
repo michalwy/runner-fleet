@@ -102,8 +102,8 @@ elsewhere:
   repositories: ["example/*", other-example/tool]
   github: { app_id: 654321, private_key_file: /run/secrets/github-app-reader.pem }
   places:
-    - { name: Example, labels: ["example-*"], prices: { example-large: 0.002, "example-*": 0.001 }, counts_as: { example-large: 2 } }
-    - { name: Workshop, labels: [bench], runners: ["bench-*"], prices: { "*": 0 }, icon: W }
+    - { name: Example, labels: ["example-*"], prices: { example-large: 0.002, "example-*": 0.001 }, counts_as: { example-large: 2 }, free_minutes_per_month: 1250 }
+    - { name: Workshop, labels: [bench], runners: ["bench-*"], prices: { "*": 0 }, icon: W, free_minutes_per_month: all }
     - { name: Lab, runners: ["lab-*"], icon_file: /etc/runner-fleet/icons/lab.svg }
     - { name: GitHub, prices: { ubuntu-24.04: 0.006 } }
 route:
