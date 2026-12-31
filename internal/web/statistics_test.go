@@ -78,7 +78,7 @@ func (p *past) Report(_ context.Context, q history.Query) (*history.Report, erro
 	}
 	if p.mixed {
 		r.Places = []string{"GitHub", "Ubicloud"}
-		r.Now.Elsewhere, r.Now.ElsewhereCost, r.Now.FleetWaited = 312, 2.5, 61
+		r.Now.Elsewhere, r.Now.ElsewhereCost, r.Now.FleetWaited, r.Now.Included, r.Now.Saved = 312, 2.5, 61, 40, 0.42
 		for i := range r.Steps {
 			r.Steps[i].Elsewhere, r.Steps[i].ElsewhereCost = r.Steps[i].Jobs/4, r.Steps[i].Cost/5
 		}
@@ -205,7 +205,7 @@ func TestStatisticsElsewhere(t *testing.T) {
 	for path, want := range map[string][]string{
 		"/statistics": {
 			`<option value="fleet">Fleet</option><option value="GitHub">GitHub</option><option value="Ubicloud">Ubicloud</option>`, "312 elsewhere", "$2.50 elsewhere", "fleet: 1m01s",
-			`<span class="key second">Elsewhere</span>`, `aria-label="Ubicloud"`, `<use href="#github"/>`, "ubuntu-24.04", "52 % of the fleet", `<td class="n">–</td>`,
+			`<span class="key second">Elsewhere</span>`, `<h2>Saved, free minutes</h2><p>$0.42</p><small>40 jobs</small>`, "sort=saved", `aria-label="Ubicloud"`, `<use href="#github"/>`, "ubuntu-24.04", "52 % of the fleet", `<td class="n">–</td>`,
 		},
 		"/statistics?by=place":   {`<a href="statistics?where=fleet">Fleet</a>`, `<a href="statistics?where=Ubicloud">Ubicloud</a>`},
 		"/statistics?by=machine": {`<a href="statistics?machine=ubicloud-standard-4&amp;where=Ubicloud">ubicloud-standard-4</a>`},

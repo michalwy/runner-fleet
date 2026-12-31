@@ -52,6 +52,7 @@
   <div><h2>Cost of a job</h2><p>{{money $now.Each}}</p><small>{{.Against $now.Each $before.Each false}}</small></div>
   {{if .VMCost}}<div title="Empty slots, and VMs while they had no job"><h2>Unused</h2><p>{{money .Idle}}</p><small>{{part .IdlePart}} {{if .Split}}of the fleet{{else}}of {{money .VMCost}} in all{{end}}</small></div>{{end}}
   {{end}}
+  {{if $now.Saved}}<div title="What the jobs on free minutes would have cost by the price list. It is in no cost"><h2>Saved, free minutes</h2><p>{{money $now.Saved}}</p><small>{{$now.Included}} {{if eq $now.Included 1}}job{{else}}jobs{{end}}</small></div>{{end}}
 </section>
 <section><div class="charts">{{range .Charts}}{{template "chart" .}}{{end}}</div></section>
 {{if .Job.Name}}
@@ -94,6 +95,7 @@
         {{- else if eq .Name "memory"}}{{amount $g.HighMemory}}
         {{- else if eq .Name "change"}}{{changed $g.Change false}}
         {{- else if eq .Name "each"}}{{money $g.Each}}
+        {{- else if eq .Name "saved"}}{{money $g.Saved}}
         {{- else}}{{money $g.Cost}}{{end}}</td>
       {{- end}}{{end}}<td class="spark"><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true" data-values="{{$.Trend $g}}"><path class="line first" d="{{$.Spark $g}}"/></svg></td></tr>
     {{end}}

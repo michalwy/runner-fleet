@@ -10,6 +10,7 @@ elsewhere:
     - name: Ubicloud
       labels: ["ubicloud*"]
       prices: { ubicloud-standard-2: 0.001, ubicloud-standard-4: 0.002 }
+      free_minutes_per_month: 1250
     - name: GitHub
       prices: { "ubuntu-*": 0.006 }
 ```
@@ -22,12 +23,28 @@ sends jobs to these places and counts what they have.
 - **`places`:** where a job runs is known by its label. In a pattern `*` stands for anything, and the first place that fits counts. GitHub's own runners are known without labels: by what GitHub
   says about the runner, and before the job has one by `ubuntu-*`, `windows-*` and `macos-*`. Give a larger runner of GitHub that has another name to `GitHub` with `labels`. What fits
   nowhere is `Other`. A job that asks [`route`](route.md) where others should run is `Route`, in a repository without `route: true`: nobody answers it there. [Machines of your own](#machines-of-your-own) can be told apart by the name of the runner.
-- **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: free
-  minutes and discounts are not in it. Without a price there is no cost, and with the price 0 it is free. The prices above are examples, so look up yours.
-- **`counts_as`:** how many minutes the place counts for one of the clock, by label as in `prices`; default 1. Only the [limits of `route`](route.md#minutes-as-the-provider-counts-them) use it.
+- **`prices`:** USD for each minute, by label. A more exact pattern wins. Each job pays for all minutes that it began, as GitHub and others count. It is a price from a list: discounts
+  are not in it, and [free minutes](#free-minutes) only if you say how many there are. Without a price there is no cost, and with the price 0 it is free. The prices above are examples, so look up yours.
+- **`counts_as`:** how many minutes the place counts for one of the clock, by label as in `prices`; default 1. The [limits of `route`](route.md#minutes-as-the-provider-counts-them) and the [free minutes](#free-minutes) use it.
 - **Public repositories:** GitHub's standard runners are free there, so their jobs have no cost, whatever the price; when you point at the dash in a list, it says so. Larger runners of GitHub are
   charged also there, and are known by their labels: those with a size like `macos-latest-xlarge`, or with a name of your own. What counts is whether the repository was public when the job ran.
 - **Only the repositories of the fleet** are looked at, unless you name [others](#other-repositories). The GitHub App needs no other permission.
+
+## Free minutes
+
+Many providers give some minutes of each month for nothing. With `free_minutes_per_month` at a place, the jobs on these minutes are shown as **free**, and they are in no cost and no sum. What they would have cost by
+`prices` is shown apart, as saved: in the table of the costs on the page about now, and in the statistics.
+
+- **The number is what the provider really gives,** in its own minutes, so with [`counts_as`](route.md#minutes-as-the-provider-counts-them) if a larger machine counts more. It is not `max_minutes_per_month` of `route`, which
+  should be lower: passing that does not mean that a job was paid. It needs [`history`](statistics.md), where the minutes of the month are kept.
+- **`all`** is for a place that never charges anything, for example because it has no card of yours and lets jobs wait when its minutes are used up. It needs no `history`.
+- **Which jobs are free:** all jobs there that the controller can see, in the order in which they ended, until the minutes of the month are used up. The job that passes the limit is the first one that is
+  paid, with its whole price. The month begins on its first day in UTC. A machine with `counts_as: 0` takes nothing from the free minutes, so its jobs are paid.
+- **It is an estimate.** Nobody knows here what other repositories of your account use, and jobs from before the controller looked are not counted. So in the month in which you begin to look, a job may be called
+  free that was paid. Then set the number only when the next month begins.
+- **Earlier jobs:** the setting counts for those of the last 24 hours and for all later ones. What was decided for a job stays, also when you change the number. GitHub's free jobs in public repositories take no minutes and are not
+  among those saved.
+- It changes only what is shown. `route` still sends jobs by its own limits.
 
 ## Machines of your own
 

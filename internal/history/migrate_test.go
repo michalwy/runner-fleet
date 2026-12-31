@@ -87,10 +87,17 @@ func TestEarlierTables(t *testing.T) {
 				t.Errorf("prices: %+v, %v", past.Lines, err)
 			}
 			others, read, err := p.Elsewhere(t.Context(), now.Add(-7*24*time.Hour))
-			if want := map[bool]int{true: 1}[n >= 2]; err != nil || len(others) != want || len(read) != want {
+			want := map[bool]int{true: 1}[n >= 2]
+			if err != nil || len(others) != want+map[bool]int{true: 1}[n >= 8] || len(read) != want {
 				t.Errorf("elsewhere: %+v, %v, %v", others, read, err)
 			}
 			for _, j := range others {
+				if j.Included != (j.ID == 8) {
+					t.Errorf("free minutes: %+v", j)
+				}
+				if j.Included {
+					continue
+				}
 				if j.Unsure != (n < 3) || j.Free != (n >= 3) {
 					t.Errorf("free: %+v", j)
 				}

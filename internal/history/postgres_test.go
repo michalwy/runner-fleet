@@ -510,3 +510,36 @@ func TestMinutes(t *testing.T) {
 		}
 	}
 }
+
+// Jobs on free minutes are in no cost, and what they saved is known also after a restart.
+func TestIncluded(t *testing.T) {
+	p := open(t, "example", database(t))
+	migrate(t, p)
+	job := func(id int64, cost, saved float64) status.Job {
+		return status.Job{ID: id, Name: "a", Repository: "example/app", Runner: fmt.Sprint(id), Result: "succeeded", Ended: now.Add(-time.Duration(id) * time.Minute), Ran: time.Minute, Place: "Example",
+			Machine: "example-2", Cost: cost, Saved: saved, Included: saved > 0}
+	}
+	save := func(jobs ...status.Job) {
+		t.Helper()
+		if err := p.SaveElsewhere(t.Context(), jobs, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(job(1, 0.01, 0), job(2, 0, 0.02), job(3, 0.04, 0))
+	save(job(3, 0, 0.04)) // that was not known at first
+	r := report(t, p, month())
+	near(t, "cost", r.Now.Cost, 0.01)
+	near(t, "cost elsewhere", r.Now.ElsewhereCost, 0.01)
+	near(t, "saved", r.Now.Saved, 0.06)
+	if r.Now.Included != 2 || r.Now.Priced != 1 || r.Now.Free != 0 || !r.Last[1].Included || r.Last[1].Cost != 0 || r.Last[1].Saved != 0.02 {
+		t.Errorf("%+v, %+v", r.Now, r.Last)
+	}
+	jobs, _, err := p.Elsewhere(t.Context(), now.Add(-time.Hour))
+	if err != nil || len(jobs) != 3 || jobs[0].Included || jobs[0].Cost != 0.01 || !jobs[2].Included || jobs[2].Cost != 0 || jobs[2].Saved != 0.04 {
+		t.Errorf("%+v, %v", jobs, err)
+	}
+	// The place still counts them.
+	if all, err := p.Minutes(t.Context(), now.Add(-time.Hour), now); err != nil || len(all) != 1 || all[0].Free || all[0].Minutes != 3 {
+		t.Errorf("%+v, %v", all, err)
+	}
+}

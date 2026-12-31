@@ -298,6 +298,9 @@ type Current struct {
 	Place   string `json:"place,omitempty"`
 	Machine string `json:"machine,omitempty"`
 	Free    bool   `json:"free,omitempty"` // it costs nothing, whatever the price
+	// Included and Saved are as in Job.
+	Included bool    `json:"on_free_minutes,omitempty"`
+	Saved    float64 `json:"saved_usd,omitempty"`
 }
 
 // Totals count since the start of the controller.
