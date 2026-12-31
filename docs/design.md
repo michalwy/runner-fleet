@@ -380,7 +380,7 @@ run or even read, except for that input. The labels in the answer come from the 
 - Only a controller whose fleet is active begins to answer. Two of them during an update do no harm: each question gets one answer.
 
 **The choice is a pure function** (`internal/route/choose.go`): kinds, limits, use and questions in, labels out. Each job takes the first place of its kind with room, and counts at once for the next job.
-Several places can have the same position in the order. Of these the one with room is taken that has used the smallest part of its limit, of its minutes or its jobs, whichever is used more. So all free minutes are used up
+Several places can have the same position in the order. Of these the one with room is taken that has used the smallest part of its limit, of its minutes, or of its jobs if it has no limit of minutes. So all free minutes are used up
 at about the same time, without a draw and without memory. That needs a limit for each of them. The configuration has a list inside the list for it, as for tiers of VMs, so an order without one means what it always meant.
 The page and the MCP server show the place that the same function would choose now, and why the others get nothing.
 

@@ -51,8 +51,9 @@ tiers of VMs in `vms`:
       - { profile: fleet }
 ```
 
-The next job goes to the one that has used the smaller part of its limit, so both are used up at about the same time. With 1600 and 1000 minutes, and without `max_jobs`, GitHub gets about 8 of 13 jobs. If one of them has used much more than the
-other, the other one gets the jobs until they are even, or until it has its `max_jobs`. Of the minutes and `max_jobs` the one counts that is used more. Each of these places needs a limit.
+The next job goes to the one that has used the smaller part of its limit, so both are used up at about the same time. With 1600 and 1000 minutes GitHub gets about 8 of 13 jobs. If one of them has used much more than the
+other, the other one gets the jobs until they are even, or until it has its `max_jobs`. `max_jobs` does not change the shares, but a place without `max_minutes_per_month` is
+compared by it. Each of these places needs a limit.
 
 **Set the limits below what is free,** for example at 80 %. A job counts as 10 minutes until it has ended, or as long as it has run if that is more. So long jobs can go over a limit, and nobody else knows
 what other repositories of your account use. The hard limit is the budget at the
