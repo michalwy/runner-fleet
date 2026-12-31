@@ -98,6 +98,9 @@ func TestRoutePage(t *testing.T) {
 		`<meter max="1000" value="412" aria-hidden="true"></meter><small>412 of 1,000 min</small>`, "1 job sent here", "<li><p>When it is full</p>", "<small>31 jobs, no limit</small>")
 	count(block("minutes"), map[string]int{`<div class="flow"`: 2, now: 2, `<li class="closed"><p>▲ Full</p>`: 2, `<li class="full"`: 2, meter: 1})
 
+	f.Route.Kinds[2].Repositories = []string{"example/app"}
+	check("for some", `title="These jobs have the same places in the same order. test is only for example/app">build, test</h3>`)
+
 	f.Route.Places[0].Full, f.Route.Places[0].Jobs = status.FullJobs, 10
 	f.Route.Places[1].Full, f.Route.Places[1].Unknown = status.FullUnknown, "the jobs of example/app were not read lately"
 	f.Route.Kinds[0].Now, f.Route.Kinds[2].Now, f.VMHours = 2, 2, 40

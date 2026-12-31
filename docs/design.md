@@ -384,6 +384,9 @@ Several places can have the same position in the order. Of these the one with ro
 at about the same time, without a draw and without memory. That needs a limit for each of them. The configuration has a list inside the list for it, as for tiers of VMs, so an order without one means what it always meant.
 The page and the MCP server show the place that the same function would choose now, and why the others get nothing.
 
+**A kind can be for some repositories only.** Each repository then needs only the profiles of the kinds that it may use, so a profile for releases stays closed for the others. The list decides about the answer alone. What keeps
+a workflow from naming the label itself is the list of profiles of its repository, and for other providers nothing here.
+
 **What a place has** is counted by the controller, because GitHub's own number for a personal account cannot be read by an App, and others have none that is the same everywhere:
 
 - The jobs that run or have ended come from the reader of the jobs elsewhere (section 8), up to a minute late. For the month, the history has those that ended 12 hours ago or earlier, and the reader the later

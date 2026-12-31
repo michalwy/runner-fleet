@@ -15,7 +15,35 @@ import (
 type Route struct {
 	Label  string          `yaml:"label"` // in runs-on of the job that asks
 	Limits []RouteLimit    `yaml:"limits"`
-	Kinds  map[string]Ways `yaml:"kinds"` // of jobs, each with its places in order
+	Kinds  map[string]Kind `yaml:"kinds"` // of jobs
+}
+
+// Kind is a kind of job. In the file it is a list of places, or a mapping if it has more than these.
+type Kind struct {
+	Places       Ways     `yaml:"places"`       // in order
+	Repositories []string `yaml:"repositories"` // whose workflows may ask with it; nil: those of all that have route: true
+}
+
+// UnmarshalYAML reads either.
+func (k *Kind) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return n.Load(&k.Places, yaml.WithKnownFields())
+	}
+	type plain Kind
+	if err := n.Load((*plain)(k), yaml.WithKnownFields()); err != nil {
+		return err
+	}
+	for i := 0; i < len(n.Content); i += 2 {
+		if n.Content[i].Value == "repositories" && len(k.Repositories) == 0 { // it must not open the kind to all
+			return fmt.Errorf("line %d: repositories is empty; leave it out if all may use this kind of job", n.Content[i].Line)
+		}
+	}
+	return nil
+}
+
+// For tells whether workflows of a repository may ask with this kind.
+func (k Kind) For(repository string) bool {
+	return k.Repositories == nil || slices.Contains(k.Repositories, repository)
 }
 
 // Target is a place that jobs can be sent to. Exactly one is set.
@@ -110,18 +138,19 @@ func (c *Config) checkRoute(k *checker) {
 		k.that(l.MaxMinutes == 0 || c.History != nil, "%s.max_minutes_per_month: it needs history, where the minutes of the month are kept", at)
 	}
 	k.that(len(r.Kinds) > 0, "route.kinds: need at least one")
-	profiles := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(r.Kinds)) {
 		at := "route.kinds." + name
 		k.that(profileName.MatchString(name), "%s: need a name of lowercase letters, digits and dashes, at most 40 long", at)
-		ways := r.Kinds[name]
+		for _, one := range r.Kinds[name].Repositories {
+			k.that(slices.ContainsFunc(c.Repositories, func(r Repository) bool { return r.Name == one && r.Route }), "%s.repositories: %q is not one of repositories with route: true", at, one)
+		}
+		ways := r.Kinds[name].Places
 		k.that(len(ways) > 0, "%s: need at least one place", at)
 		for i, w := range ways {
 			at := fmt.Sprintf("%s[%d]", at, i)
 			c.checkTarget(k, at, w.Target)
 			k.that(!ways.shared(i) || limited[w.Target], "%s: places that share the jobs need a limit each, because the one that has used less of its limit gets the next job", at)
 			if w.Profile != "" {
-				profiles[w.Profile] = true
 				k.that(w.RunsOn == "", "%s.runs_on: only for a place; a profile is its own label", at)
 			} else {
 				k.that(w.RunsOn != "" && w.RunsOn == strings.TrimSpace(w.RunsOn), "%s.runs_on: need the label of a runner there", at)
@@ -136,10 +165,24 @@ func (c *Config) checkRoute(k *checker) {
 	some := false
 	for i, repo := range c.Repositories {
 		some = some || repo.Route
-		if repo.Route {
-			for _, p := range slices.Sorted(maps.Keys(profiles)) {
-				k.that(slices.Contains(repo.Profiles, p), "repositories[%d].route: jobs may be sent to %q, which is not in its profiles", i, p)
+		if !repo.Route {
+			continue
+		}
+		profiles, usable := map[string]bool{}, len(r.Kinds) == 0
+		for _, kind := range r.Kinds {
+			if !kind.For(repo.Name) {
+				continue
 			}
+			usable = true
+			for _, w := range kind.Places {
+				if w.Profile != "" {
+					profiles[w.Profile] = true
+				}
+			}
+		}
+		k.that(usable, "repositories[%d].route: there is no kind of job that it may use", i)
+		for _, p := range slices.Sorted(maps.Keys(profiles)) {
+			k.that(slices.Contains(repo.Profiles, p), "repositories[%d].route: jobs may be sent to %q, which is not in its profiles", i, p)
 		}
 	}
 	k.that(some, "route: no repository has route: true")

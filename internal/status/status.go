@@ -95,6 +95,8 @@ type RouteKind struct {
 	Ways   []RouteWay `json:"places"`
 	GoesTo string     `json:"next_job_goes_to"` // as things are now
 	Now    int        `json:"-"`                // which of Ways that is
+	// Repositories are the only ones whose workflows may ask with it. Empty: all that may ask.
+	Repositories []string `json:"only_for,omitempty"`
 }
 
 // RouteWay is one of them.

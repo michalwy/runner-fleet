@@ -40,6 +40,29 @@ history: # keeps the minutes of the month
 - **`max_jobs`** is how many jobs may wait and run there at once. It needs `elsewhere`. For a profile it needs nothing, so with the fleet first and `max_jobs` for it only what is too much goes elsewhere.
 - The GitHub App needs [no other permission](setup.md#3-github-app).
 
+### A kind for some repositories only
+
+Every repository with `route: true` may use every kind, so it needs the profiles of all of them. A kind for releases or for large machines can be for some repositories only. It is then a mapping, with its places below `places`:
+
+```yaml
+repositories:
+  - { name: example/app, profiles: [fleet, fleet-release], route: true }
+  - { name: example/api, profiles: [fleet], route: true } # fleet-release stays closed for it
+
+route:
+  kinds:
+    test: [{ profile: fleet }]
+    release:
+      repositories: [example/app] # default: all with route: true
+      places: [{ profile: fleet-release }]
+```
+
+- **A repository needs the profiles of the kinds that it may use,** and no others.
+- **If another one asks with this kind, its route job fails at once** and says so, as with an unknown kind. None of the jobs in that question gets a label.
+- **The list decides about the answer, and not about where a workflow can run.** A workflow can still write a label into `runs-on` without asking. What protects a profile is that it is not in the `profiles` of the repository: then the fleet
+  takes no jobs with this label from there. A label of GitHub or of another provider works wherever that provider serves the repository, whatever stands here. And everybody who can
+  change the workflows of a repository in the list can use the kind.
+
 ### Places side by side
 
 A list inside the list is one position in the order. Its places share the jobs, and the next position gets one only when none of them has room. So each kind says for itself which places are equal, in the same form as
@@ -109,7 +132,7 @@ jobs:
     steps: [...]
 ```
 
-Each line of `jobs` has a name of your choice and a kind. `* 3` is for a matrix with three parts, which gets a list. The name of the job itself is best, because [the page](#the-flow-of-a-job) then knows its kind for sure. A line that has no answer, such as an unknown kind, fails the route job and says why.
+Each line of `jobs` has a name of your choice and a kind. `* 3` is for a matrix with three parts, which gets a list. The name of the job itself is best, because [the page](#the-flow-of-a-job) then knows its kind for sure. A line that has no answer, such as one with an unknown kind or with one that is [not for this repository](#a-kind-for-some-repositories-only), fails the route job and says why.
 With another `route.label`, give the same one to the workflow as `label`.
 
 **A job has to run at each of its places:** they have other software, other caches and another number of CPUs.
@@ -156,7 +179,7 @@ A place shows the minutes that all jobs there used this month, or the jobs that 
 - `use not known`: see "Skipped".
 
 "No new VMs" at a profile means that jobs still go there, but the VM hours of the day are used up, so they may wait long. Point at a place to see the use of all its limits, and how many jobs were sent there since the controller started. The minutes can be above
-a limit that was set later, or because a job took longer than thought. With `counts_as` they are not those of the clock. Point at the title to see whose workflows may ask. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
+a limit that was set later, or because a job took longer than thought. With `counts_as` they are not those of the clock. Point at the title to see whose workflows may ask, and at the name of a kind to see if it is only for some of them. The jobs of all other workflows go where their own `runs-on` says, whatever stands here.
 
 **Beside it is what is left of the free minutes** of this month, with each place that has `max_minutes_per_month` once, however many kinds of jobs use it. What is left is up to this limit, and not up to what the provider gives, which should be more.
 From the fourth day of the month on, it also says when the minutes will be used up if the rest of the month is like the part that has passed. That is an estimate. It is amber if less than 10 minutes are left, which is too few for a job.

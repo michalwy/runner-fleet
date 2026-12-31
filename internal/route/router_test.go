@@ -402,3 +402,32 @@ func TestTrouble(t *testing.T) {
 		}
 	})
 }
+
+// A question with a kind that is not for the repository fails as a whole, and nothing of it counts.
+func TestKindForSome(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := set(t, "  kinds:\n", "  kinds:\n    own: { repositories: [example/app], places: [{ profile: fleet }] }\n    big: [{ profile: fleet }]\n")
+		b.Only["big"] = []string{"example/other"} // the configuration above has no second repository
+		defer b.start(t)()
+		if j, labels := b.ask("build: own\ne2e: test"); j.Result != "succeeded" || labels["build"] != "fleet" {
+			t.Errorf("its own kind: %s with %v, %q", j.Result, labels, j.Note)
+		}
+		before := place(b.Status(b.State()), "GitHub").Minutes
+		j, labels := b.ask("e2e: test\nbuild: big")
+		if j.Result != "failed" || labels != nil || j.Note != `job "build": example/app may not use the kind "big", only own, test` {
+			t.Errorf("a kind of others: %s with %v, %q", j.Result, labels, j.Note)
+		}
+		if j, _ := b.ask("build: huge"); j.Result != "failed" || !strings.HasSuffix(j.Note, `there is no kind "huge", only own, test`) {
+			t.Errorf("an unknown kind: %s, %q", j.Result, j.Note)
+		}
+		s := b.Status(b.State())
+		if after := place(s, "GitHub").Minutes; after != before || s.Failed != 2 {
+			t.Errorf("%g minutes at GitHub after %g, %d failed", after, before, s.Failed)
+		}
+		for _, k := range s.Kinds {
+			if want := map[string]string{"own": "[example/app]", "big": "[example/other]", "test": "[]"}[k.Name]; fmt.Sprint(k.Repositories) != want {
+				t.Errorf("%s is for %v, want %s", k.Name, k.Repositories, want)
+			}
+		}
+	})
+}
