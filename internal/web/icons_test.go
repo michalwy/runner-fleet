@@ -76,3 +76,27 @@ func TestIcons(t *testing.T) {
 		}
 	}
 }
+
+// A provider that the program knows has its logo, unless the configuration says otherwise.
+func TestLogos(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	places := []config.Place{{Name: "Ubicloud"}, {Name: "sengi"}, {Name: "Elsewhere else"}}
+	icons := web.Icons(places, log)
+	if len(icons) != 2 || !icons["Ubicloud"].Picture() || !icons["sengi"].Picture() {
+		t.Errorf("icons: %v", icons)
+	}
+	f, lines := full()
+	h := web.New(func() status.Fleet { return f }, lines, "test")
+	h.Icons = icons
+	for _, p := range places[:2] {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/"+icons[p.Name].Link(p.Name), nil))
+		if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("%s: status %d, %v", p.Name, w.Code, w.Header())
+		}
+	}
+	own := web.Icons([]config.Place{{Name: "Ubicloud", Icon: "U"}}, log)
+	if own["Ubicloud"].Text != "U" || own["Ubicloud"].Picture() {
+		t.Errorf("the icon of the configuration does not win: %v", own)
+	}
+}
