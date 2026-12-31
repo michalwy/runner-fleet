@@ -287,7 +287,12 @@
 {{define "count"}}{{if .}}{{.}}{{else}}<span class="zero">0</span>{{end}}{{end}}
 
 {{define "filter"}}<label>{{.Title}}<select id="filter-{{.Name}}" name="{{.Name}}"{{if .Set}} class="set"{{end}}><option value="">All</option>{{range .Choices}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>{{end}}
+{{/* The places of each kind of job in order. The script shows them at the name of a flow, with the place of the job. */}}
+{{define "ways"}}<template id="ways">{{range .Routes}}<div class="flow" data-kinds="{{.Kinds}}"><h3></h3><ol>
+  {{- range .Steps}}<li><ul>{{range .Places}}<li data-place="{{if .Fleet}}profile {{end}}{{.Name}}"><b>{{if not .Fleet}}{{template "place" .Name}} {{end}}{{.Name}}</b></li>{{end}}</ul></li>{{end}}</ol></div>
+{{end}}</template>{{end}}
 {{define "jobs"}}
+{{if .Route}}{{template "ways" .}}{{end}}
 <div class="wide"><table class="jobs">
   <thead><tr><th>When (UTC)</th><th>State</th><th>Job</th><th>For</th>{{if .Route}}<th title="Which way of “Where new jobs go” the job took, by its kind. Only of workflows that ask">Flow</th>{{end}}<th>Profile</th><th class="n">Waited</th><th class="n">Ran</th>{{if .Used}}{{template "usedhead"}}{{end}}{{if .Priced}}<th class="n" title="Estimated: its part of the VM, for the time that it ran">Cost</th>{{end}}</tr></thead>
   <tbody>
@@ -296,7 +301,7 @@
     <td class="result">{{template "result" .}}</td>
     <td class="name" title="{{with .Repository}}{{.}} / {{end}}{{.Name}}">{{template "joblink" $.Link .}}</td>
     <td class="for">{{with purpose .Trigger .URL}}{{if .Link}}<a href="{{.Link}}" title="{{.Title}}" target="_blank" rel="noopener">{{.Text}}</a>{{else}}<span title="{{.Title}}">{{.Text}}</span>{{end}}{{end}}</td>
-    {{if $.Route}}{{with $.Flow .}}<td class="flow-of" title="{{.Title}}">{{or .Kind "–"}}</td>{{end}}{{end}}<td class="profile" title="{{or .Place .Profile}}"><span>{{template "where" .}}</span>{{if .Place}}<small>{{.Place}}</small>{{else}}{{.Profile}}{{end}}</td>
+    {{if $.Route}}{{with $.Flow .}}<td class="flow-of" title="{{.Title}}"{{if .Kinds}} data-kinds="{{.Kinds}}" data-place="{{.Place}}"{{with .Note}} data-note="{{.}}"{{end}}{{end}}>{{or .Kind "–"}}</td>{{end}}{{end}}<td class="profile" title="{{or .Place .Profile}}"><span>{{template "where" .}}</span>{{if .Place}}<small>{{.Place}}</small>{{else}}{{.Profile}}{{end}}</td>
     <td class="n">{{if or (eq .Result "waiting") (eq .Result "starting") (eq .Result "no jobs yet")}}{{live .Ended $.Now}}{{else}}{{duration .Waited}}{{end}}</td><td class="n">{{if eq .Result "running"}}{{live .Ended $.Now}}{{else}}{{duration .Ran}}{{end}}</td>{{if $.Used}}{{template "used" .}}{{end}}{{if $.Priced}}{{template "jobcost" .}}{{end}}</tr>
   {{end}}
   </tbody>

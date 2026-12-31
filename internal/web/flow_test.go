@@ -55,7 +55,7 @@ func TestFlowOfJobs(t *testing.T) {
 		_ = os.WriteFile(dir+"/flow.html", []byte(page), 0o600)
 	}
 	got := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?s)<td class="name" title="example/app / ([^"]*)".*?<td class="flow-of" title="([^"]*)">([^<]*)</td>`).FindAllStringSubmatch(page, -1) {
+	for _, m := range regexp.MustCompile(`(?s)<td class="name" title="example/app / ([^"]*)".*?<td class="flow-of" title="([^"]*)"[^>]*>([^<]*)</td>`).FindAllStringSubmatch(page, -1) {
 		got[m[1]] += m[3] + "|"
 		if want := map[string]string{"Publish it": "release: GitHub, then fleet", "odd name": "build: GitHub, then Ubicloud, then fleet; test: GitHub, then Ubicloud, then fleet. To know which one, give its line in the input jobs the name that the job has at GitHub"}[m[1]]; want != "" && m[2] != want {
 			t.Errorf("%s has the hint %q, want %q", m[1], m[2], want)
@@ -73,11 +73,22 @@ func TestFlowOfJobs(t *testing.T) {
 			t.Errorf("%s has the flow %q, want %q", name, got[name], want)
 		}
 	}
+	for _, want := range []string{
+		`<div class="flow" data-kinds="build, test"><h3></h3><ol><li><ul><li data-place="GitHub">`, `<li data-place="profile fleet"><b>fleet</b></li>`, // for the script
+		`title="release: GitHub, then fleet" data-kinds="release" data-place="profile fleet">release</td>`, `data-kinds="build, test" data-place="GitHub" data-note="To know which one`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if strings.Count(page, `id="ways"`) != 1 || strings.Count(page, "data-place=") != 5+11 {
+		t.Errorf("%d places, want those of the two flows once and one for each job with a flow", strings.Count(page, "data-place="))
+	}
 	if !strings.Contains(page, `<span class="repository">app</span> / <a href=`) || strings.Contains(page, "<th>Repository</th>") {
 		t.Error("the repository should be before the name of the job, without a column of its own")
 	}
 	f.Route = nil
-	if _, page := get(t, h, "/jobs"); strings.Contains(page, ">Flow</th>") || strings.Contains(page, "flow-of") {
+	if _, page := get(t, h, "/jobs"); strings.Contains(page, ">Flow</th>") || strings.Contains(page, `class="flow-of"`) || strings.Contains(page, `id="ways"`) {
 		t.Error("there is a column about flows without the setting")
 	}
 }

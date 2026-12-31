@@ -170,6 +170,7 @@
   numbers.className = "numbers";
   numbers.setAttribute("aria-hidden", "true");
   function label() {
+    way();
     document.querySelector(".spot.at")?.classList.remove("at");
     const area = pointer && document.elementFromPoint(...pointer)?.closest(".chart, .spark");
     const text = area && (area.matches(".spark") ? small(area) : large(area));
@@ -193,6 +194,50 @@
     const [x, y] = pointer, away = 14, { offsetWidth: wide, offsetHeight: high } = numbers;
     numbers.style.left = `${x + away + wide < document.documentElement.clientWidth ? x + away : Math.max(0, x - away - wide)}px`;
     numbers.style.top = `${y + away + high < innerHeight ? y + away : Math.max(0, y - away - high)}px`;
+  }
+
+  // The places of a flow in order stand at its name in the list, and the one where the job went is marked. Without this script the title says the order in words.
+  const ways = document.createElement("div");
+  let wayOf = null; // the cell
+  ways.className = "ways";
+  ways.setAttribute("aria-hidden", "true");
+  function way() {
+    const cell = (pointer && document.elementFromPoint(...pointer)?.closest(".flow-of[data-kinds]")) || null;
+    if (cell !== wayOf || (cell && !ways.isConnected)) {
+      wayOf = cell;
+      ways.remove();
+      if (!cell) {
+        return;
+      }
+      const { place, note } = cell.dataset, kinds = cell.dataset.kinds.split(", ");
+      const flows = [...document.getElementById("ways").content.children].flatMap((e) => {
+        const own = e.dataset.kinds.split(", ").filter((kind) => kinds.includes(kind));
+        if (!own.length) {
+          return [];
+        }
+        const flow = document.importNode(e, true), at = [...flow.querySelectorAll("[data-place]")].find((e) => e.dataset.place === place);
+        flow.querySelector("h3").textContent = own.join(" or ");
+        if (at) {
+          at.className = "at";
+          at.closest("ol > li").className = "now";
+          at.closest("ul").before(row("● The job went here"));
+        } else {
+          flow.append(row(`The job went to ${place.replace("profile ", "")}, which is not in this flow any more.`));
+        }
+        return [flow];
+      });
+      if (!flows.length) {
+        return; // it is not in the configuration any more, and the title says so much
+      }
+      cell.removeAttribute("title"); // or the browser would show that too
+      ways.replaceChildren(...flows, ...(note ? [row(`${note}.`)] : []));
+      (document.getElementById("large") ?? document.body).append(ways); // nothing else is above the large view
+    }
+    if (ways.isConnected) {
+      const { left, top, bottom } = cell.getBoundingClientRect(), { offsetWidth: wide, offsetHeight: high } = ways, gap = 4, edge = 8;
+      ways.style.left = `${Math.max(edge, Math.min(left - edge, document.documentElement.clientWidth - wide - edge))}px`;
+      ways.style.top = `${bottom + gap + high < innerHeight ? bottom + gap : Math.max(edge, top - gap - high)}px`;
+    }
   }
 
   function row(...parts) {
