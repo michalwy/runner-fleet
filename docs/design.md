@@ -1012,7 +1012,8 @@ real VMs. What a real fleet shows is fixed when it shows.
 4. **First tagged release.** Only after a real repository has used it on real VMs and no VM was left behind.
 5. **A second cloud: AWS** (section 6a). *Built and tried once with real VMs, December 2026.*
 6. **A third cloud: Verda** (section 6b). *Built with a pretended one, December 2026.*
-7. **Free minutes elsewhere** (section 4a). *Order and limits are built, December 2026.* Later: needs of single jobs, such as a machine of its own.
+7. **Free minutes elsewhere** (section 4a). *Order and limits are built, December 2026.* Needs of single jobs get no setting of their own: a kind of job
+   covers them, and for a machine of its own its last place is a profile with `reuse: false`.
 8. **Later, only if somebody needs it:** arm64, sizes per job instead of slots, VMs shared by profiles.
 
 ## 12. Open questions
