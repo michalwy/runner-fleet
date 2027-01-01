@@ -132,6 +132,9 @@ another block leaves them out in a window from 1,100 to 1,600 pixels, and the on
 The page `/jobs` has **filters** for the state, for where a job runs or ran (a cloud, or a place [outside the fleet](elsewhere.md)), for what it runs, for the repository, for the profile if there are several, and for a part of the job's name, in capital letters or not.
 A job has to fit all of them, and the page says how many do. They are in the address (`/jobs?state=failed&name=test`), so a link keeps them. The page is new every 30 seconds, or as often as you choose.
 
+With [`elsewhere`](elsewhere.md) the list of jobs on "Now" and the page `/jobs` have **two choices above them**, which count together: "All" or "Fleet", and "All repos", "Private" or "Public". The second one is `repos=private` or `repos=public` in the address.
+GitHub says with the workflow runs whether a repository is public. Shortly after a start this may not be known of all of them: their jobs are then only in "All repos", and below the list is how many these are. The rest of "Now" does not change with these choices.
+
 The table of repositories begins with the one that cost most in the fleet, or without prices in the order of the configuration. A click on the title of a column sorts by it, a second one turns
 the order round. The choice is in the address (`/?sort=failed`), so it stays when the page is new and can be a bookmark.
 

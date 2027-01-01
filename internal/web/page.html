@@ -85,7 +85,7 @@
     <ul id="reasons">{{range .}}<li>{{.}}</li>{{end}}</ul></details>
   {{else}}<p class="quiet why">No job waits.</p>{{end}}
   {{if or .Ended .Current .Outer .Jobless}}
-  {{with .LastJobs}}<div class="scroll" id="jobs" tabindex="0" role="region" aria-label="Jobs">{{template "jobs" .}}{{if .EndedAsked}}{{template "asked"}}{{end}}</div>
+  {{with .LastJobs}}<div class="scroll" id="jobs" tabindex="0" role="region" aria-label="Jobs">{{if or .Rows (not .Period.Repos)}}{{template "jobs" .}}{{else}}<p class="quiet">No job of a {{.Period.Repos}} repository.</p>{{end}}{{if .EndedAsked}}{{template "asked"}}{{end}}</div>
   <p class="quiet">{{with .More}}Not in the list: {{.}}. {{end}}<a href="jobs{{.Period.Query}}">All jobs</a></p>{{end}}
   {{else if .EndedAsked}}{{template "asked"}}{{else}}<p class="quiet">None yet.</p>{{end}}
 </section>
@@ -365,7 +365,8 @@
 {{define "facts"}}<dl>{{range .}}<div title="{{.Help}}"><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Before}} <small>changed, {{.}} in the configuration</small>{{end}}</dd></div>{{end}}</dl>{{end}}
 {{/* The head of a column of a table that can be sorted. */}}
 {{define "column"}}<th class="{{.Class}}"{{with .Help}} title="{{.}}"{{end}}{{if .Sort.Now}} aria-sort="{{if .Down}}descending{{else}}ascending{{end}}"{{end}}><a id="sort-{{with .Table}}{{.}}-{{end}}{{.Name}}" href="{{.Sort.Link}}">{{.Title}}{{if .Sort.Now}} <span>{{if .Down}}↓{{else}}↑{{end}}</span>{{end}}</a></th>{{end}}
-{{define "scope"}}<nav aria-label="Which jobs"><a href="{{or (.Of true).Query "./"}}"{{if .Everywhere}} aria-current="true"{{end}}>All</a><a href="{{(.Of false).Query}}"{{if not .Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
+{{define "scope"}}<nav aria-label="Which jobs"><a href="{{or (.Of true).Query "./"}}"{{if .Everywhere}} aria-current="true"{{end}}>All</a><a href="{{(.Of false).Query}}"{{if not .Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>
+    <nav aria-label="Which repositories"><a href="{{or (.Only "").Query "./"}}"{{if not .Repos}} aria-current="true"{{end}}>All repos</a><a href="{{(.Only "private").Query}}"{{if eq .Repos "private"}} aria-current="true"{{end}}>Private</a><a href="{{(.Only "public").Query}}"{{if eq .Repos "public"}} aria-current="true"{{end}}>Public</a></nav>{{end}}
 {{define "periods"}}<nav aria-label="Time of the charts">{{$now := .Name}}{{range .All}}<a href="{{.Here}}"{{if eq .Name $now}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
 {{define "chart"}}

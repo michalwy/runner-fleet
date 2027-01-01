@@ -93,7 +93,9 @@ func (p allJobs) Filters() []filter {
 	states := []string{jobWaits, jobRuns, "succeeded", "failed", "canceled", history.Lost}
 	repositories, clouds, places, purposes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, q := range p.Queues {
-		repositories[q.Repository] = true
+		if p.fits(q.Repository) {
+			repositories[q.Repository] = true
+		}
 	}
 	for _, j := range p.List.Rows {
 		if one := state(j); one != "" && !slices.Contains(states, one) {
@@ -135,12 +137,22 @@ func (p allJobs) Filters() []filter {
 }
 
 // Scope is a link to the same page with or without the jobs outside the fleet. In the fleet there is none of a place outside it.
-func (p allJobs) Scope(everywhere bool) string {
+func (p allJobs) Scope(everywhere bool) string { return p.link(p.Period.Of(everywhere)) }
+
+// Repos is a link to the same page with the jobs of only some repositories, or of all.
+func (p allJobs) Repos(only string) string { return p.link(p.Period.Only(only)) }
+
+// link leaves out what fits no job of the other page.
+func (p allJobs) link(to period) string {
 	w := p.Wanted
-	if !everywhere && p.Elsewhere != nil && (slices.Contains(p.Elsewhere.Places, w.Where) || slices.ContainsFunc(p.List.Rows, func(j status.Job) bool { return j.Place != "" && j.Place == w.Where })) {
+	p.Period = to
+	if w.Repository != "" && !p.fits(w.Repository) {
+		w.Repository = ""
+	}
+	if !to.Everywhere && p.Elsewhere != nil && (slices.Contains(p.Elsewhere.Places, w.Where) || slices.ContainsFunc(p.List.Rows, func(j status.Job) bool { return j.Place != "" && j.Place == w.Where })) {
 		w.Where = ""
 	}
-	q := p.Period.Of(everywhere).Choices()
+	q := to.Choices()
 	maps.Copy(q, w.values())
 	if len(q) == 0 {
 		return "jobs"

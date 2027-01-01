@@ -112,7 +112,7 @@ func (p statistics) Going() (all []status.Job) {
 		return nil
 	}
 	o := p.overview
-	o.Period.Everywhere = true
+	o.Period.Everywhere, o.Period.Repos = true, ""
 	for _, j := range o.jobs(0, math.MaxInt, math.MaxInt).Rows {
 		if j.Result != noJobs && j.Repository == id.Repository && history.JobOf(j.Name) == id.Name && o.Workflows.of(j.Repository, j.Workflow, j.Name, j.URL) == id.Workflow {
 			for _, v := range o.VMs {

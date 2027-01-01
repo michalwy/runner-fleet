@@ -86,9 +86,12 @@ type period struct {
 // kept are the other choices of whoever looks at the page.
 type kept struct {
 	Everywhere      bool   // the lists have the jobs outside the fleet too
+	Repos           string // only the jobs of these repositories are in the lists: onlyPrivate, onlyPublic, or empty for all
 	Sort, Dir       string // of the table of repositories, see there; empty as long as nobody has chosen
 	Costs, CostsDir string // the same of the table of the costs
 }
+
+const onlyPrivate, onlyPublic = "private", "public"
 
 // periods are those to choose from. The first one is the default.
 var periods = []period{
@@ -97,10 +100,13 @@ var periods = []period{
 	{"1h", "hour", time.Hour, time.Minute, 10 * time.Minute, kept{}},
 }
 
-// periodOf returns what the address asks for with ?last=6h, ?jobs=fleet, ?sort=failed&dir=up and ?costs=hours&costs_dir=up. So the choice stays when the page is loaded again.
+// periodOf returns what the address asks for with ?last=6h, ?jobs=fleet, ?repos=private, ?sort=failed&dir=up and ?costs=hours&costs_dir=up. So the choice stays when the page is loaded again.
 func periodOf(r *http.Request) period {
 	name := r.FormValue("last")
 	p := periods[max(0, slices.IndexFunc(periods, func(p period) bool { return p.Name == name }))].Of(r.FormValue("jobs") != "fleet")
+	if only := r.FormValue("repos"); only == onlyPrivate || only == onlyPublic {
+		p.Repos = only
+	}
 	if by := r.FormValue("sort"); orders[by] != nil {
 		p.Sort, p.Dir = by, direction(r.FormValue("dir"))
 	}
@@ -119,6 +125,9 @@ func direction(asked string) string {
 
 // Of is the same period with or without the jobs outside the fleet.
 func (p period) Of(everywhere bool) period { p.Everywhere = everywhere; return p }
+
+// Only is the same period with the jobs of only some repositories, or of all.
+func (p period) Only(repos string) period { p.Repos = repos; return p }
 
 // Query is what a link needs to keep the choice.
 func (p period) Query() string {
@@ -146,7 +155,7 @@ func (p period) values() url.Values {
 	if !p.Everywhere {
 		q.Set("jobs", "fleet")
 	}
-	for name, value := range map[string]string{"sort": p.Sort, "dir": p.Dir, "costs": p.Costs, "costs_dir": p.CostsDir} {
+	for name, value := range map[string]string{"repos": p.Repos, "sort": p.Sort, "dir": p.Dir, "costs": p.Costs, "costs_dir": p.CostsDir} {
 		if value != "" {
 			q.Set(name, value)
 		}
