@@ -20,7 +20,8 @@
 <p class="notice lost" id="lost" role="alert" hidden><b class="bad">▲ No connection to the controller.</b> What you see is from <span aria-live="off"></span>. The page goes on by itself
   when the controller answers. <a href="">Try now</a></p>
 <div class="filters">
-  {{if .Elsewhere}}<nav aria-label="Which jobs"><a href="{{.Scope true}}"{{if .Period.Everywhere}} aria-current="true"{{end}}>All</a><a href="{{.Scope false}}"{{if not .Period.Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>{{end}}
+  {{if .Elsewhere}}<nav aria-label="Which jobs"><a href="{{.Scope true}}"{{if .Period.Everywhere}} aria-current="true"{{end}}>All</a><a href="{{.Scope false}}"{{if not .Period.Everywhere}} aria-current="true"{{end}}>Fleet</a></nav>
+  {{$repos := .Period.Repos}}<nav aria-label="Which repositories"><a href="{{.Repos ""}}"{{if not $repos}} aria-current="true"{{end}}>All repos</a><a href="{{.Repos "private"}}"{{if eq $repos "private"}} aria-current="true"{{end}}>Private</a><a href="{{.Repos "public"}}"{{if eq $repos "public"}} aria-current="true"{{end}}>Public</a></nav>{{end}}
   <form action="jobs" class="live">
     {{range $name, $values := .Period.Choices}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">{{end}}{{end}}
     {{range .Filters}}{{template "filter" .}}
@@ -32,10 +33,10 @@
 {{$found := .Found}}
 <section>
   <p class="quiet">{{if .Filtered}}<b>{{len $found.Rows}} of {{len .List.Rows}} jobs fit.</b> They wait or run now, or ended in the last 24 hours, the newest first.
-    {{- else}}Those that wait or run now, and the {{.AllEnded}} that ended in the last 24 hours, the newest first{{if .Outer}}, also outside the fleet{{end}}.{{end}}
+    {{- else}}Those that wait or run now, and the {{.AllEnded}} that ended in the last 24 hours, the newest first{{if .Outer}}, also outside the fleet{{end}}{{with .Period.Repos}}, of {{.}} repositories{{end}}.{{end}}
     {{- with .EndedGap}} <span class="bad">▲ {{.}}</span>{{end}}</p>
   {{with .List.More}}<p class="quiet">Not in the list: {{.}}.</p>{{end}}
-  {{if or $found.Rows (not .Filtered)}}{{template "jobs" $found}}{{end}}
+  {{if or $found.Rows (not (or .Filtered .Period.Repos))}}{{template "jobs" $found}}{{else if not .Filtered}}<p class="quiet">No job of a {{.Period.Repos}} repository.</p>{{end}}
 </section>
 </main>
 </body>

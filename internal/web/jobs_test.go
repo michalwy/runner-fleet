@@ -99,6 +99,83 @@ func TestFilterJobs(t *testing.T) {
 	}
 }
 
+// TestJobsOfRepos chooses between the private and the public repositories.
+func TestJobsOfRepos(t *testing.T) {
+	ago := func(minutes int) time.Time { return now.Add(-time.Duration(minutes) * time.Minute) }
+	f := status.Fleet{
+		Name: "example", Now: now, Active: true, Profiles: []status.Profile{{Name: "fleet", Variants: make([]status.Variant, 1)}},
+		Queues:  []status.Queue{{Repository: "example/app", Profile: "fleet", Waiting: 2}, {Repository: "example/opened", Profile: "fleet", Paused: true}},
+		Current: []status.Current{{Name: "lint", Repository: "example/app", Queued: ago(1)}},
+		Ended:   []status.Job{{Name: "build", Repository: "example/app", Result: "succeeded", Ended: ago(5)}, {Name: "early", Repository: "example/opened", Result: "succeeded", Ended: ago(6)}},
+		Elsewhere: &status.Elsewhere{
+			Places: []string{"GitHub"}, Public: map[string]bool{"example/docs": true, "example/site": false},
+			Current: []status.Current{{Name: "docs tests", Repository: "example/docs", Queued: ago(2), Started: ago(1), Place: "GitHub"}},
+			Ended:   []status.Job{{Name: "deploy", Repository: "example/site", Result: "succeeded", Ended: ago(7), Place: "GitHub"}, {Name: "new", Repository: "example/new", Result: "succeeded", Ended: ago(8), Place: "GitHub"}},
+			Jobless: []status.Run{{Workflow: "pages", Repository: "example/docs", URL: "https://github.com/example/docs/actions/runs/9", Since: ago(3)}},
+		},
+	}
+	h := newServer(func() status.Fleet { return f })
+	const unsure = "1 of repositories of which it is not known yet whether they are public"
+	for query, want := range map[string][]string{
+		"":                          {"pages", "lint", "docs tests", "build", "early", "deploy", "new"},
+		"?repos=other":              {"pages", "lint", "docs tests", "build", "early", "deploy", "new"},
+		"?repos=private":            {"lint", "build", "deploy"},
+		"?repos=public":             {"pages", "docs tests", "early"},
+		"?repos=private&jobs=fleet": {"lint", "build"},
+		"?repos=public&jobs=fleet":  {"pages", "early"},
+	} {
+		for _, path := range []string{"/", "/jobs"} {
+			_, page := get(t, h, path+query)
+			var got []string
+			for _, m := range regexp.MustCompile(`<td class="name" title="example/[a-z]+ / ([^"]*)"`).FindAllStringSubmatch(page, -1) {
+				got = append(got, m[1])
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s%s: %q, want %q", path, query, got, want)
+			}
+			if only := strings.Contains(query, "repos=p") && !strings.Contains(query, "fleet"); strings.Contains(page, unsure) != only {
+				t.Errorf("%s%s: the jobs that may be missing are wrong", path, query)
+			}
+			if strings.Contains(page, "1 that wait and whose names") == strings.Contains(query, "public") {
+				t.Errorf("%s%s: the jobs without a name are wrong", path, query)
+			}
+		}
+	}
+	for path, want := range map[string][]string{
+		"/?last=6h&repos=private": {`<a href="?jobs=fleet&amp;last=6h&amp;repos=private">Fleet</a>`, `<a href="?last=6h">All repos</a><a href="?last=6h&amp;repos=private" aria-current="true">Private</a><a href="?last=6h&amp;repos=public">Public</a>`, `<a href="jobs?last=6h&amp;repos=private">All jobs</a>`},
+		"/jobs?repos=private&repository=example%2Fapp&state=failed": {
+			`<a href="jobs?repository=example%2Fapp&amp;state=failed">All repos</a>`, `<a href="jobs?repos=public&amp;state=failed">Public</a>`, // the chosen repository is private
+			`<input type="hidden" name="repos" value="private">`, `<a href="jobs?repos=private">Clear</a>`, `<option value="">All</option><option value="example/app" selected>app</option><option value="example/site">site</option></select>`},
+		"/jobs?repos=private": {"and the 2 that ended in the last 24 hours, the newest first, also outside the fleet, of private repositories."},
+	} {
+		_, page := get(t, h, path)
+		for _, one := range want {
+			if !strings.Contains(page, one) {
+				t.Errorf("%s lacks %s", path, one)
+			}
+		}
+	}
+	f.Ended, f.Queues, f.Elsewhere.Current, f.Elsewhere.Jobless = nil, f.Queues[:1], nil, nil
+	for _, path := range []string{"/?repos=public", "/jobs?repos=public"} {
+		if _, page := get(t, h, path); !strings.Contains(page, "No job of a public repository.") || strings.Contains(page, `<table class="jobs">`) {
+			t.Errorf("%s does not say that there is no job", path)
+		}
+	}
+	if dir := os.Getenv("RUNNER_FLEET_TEST_CHARTS"); dir != "" { // to look at it
+		big, _ := full()
+		big = elsewhere(big)
+		big.Elsewhere.Public = map[string]bool{"example/shop-frontend": true}
+		for name, path := range map[string]string{"repos": "/?repos=private", "repos-jobs": "/jobs?repos=private"} {
+			_, page := get(t, newServer(func() status.Fleet { return big }), path)
+			_ = os.WriteFile(dir+"/"+name+".html", []byte(page), 0o600)
+		}
+	}
+	f.Elsewhere = nil
+	if _, page := get(t, h, "/"); strings.Contains(page, "All repos") {
+		t.Error("there is a choice although only the fleet is known, which has private repositories only")
+	}
+}
+
 // TestJobsOfProfiles has the widest list of jobs: with the profile of each, and with some that GitHub has only counted.
 func TestJobsOfProfiles(t *testing.T) {
 	f, _ := full()

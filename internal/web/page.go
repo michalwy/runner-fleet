@@ -485,11 +485,42 @@ func (o overview) Jobless() []status.Run {
 }
 
 // AllEnded is how many jobs that ended can be in a list.
-func (o overview) AllEnded() int {
+func (o overview) AllEnded() (n int) {
+	ended := o.Ended
 	if e := o.Outer(); e != nil {
-		return len(o.Ended) + len(e.Ended)
+		ended = slices.Concat(ended, e.Ended)
 	}
-	return len(o.Ended)
+	for _, j := range ended {
+		if o.fits(j.Repository) {
+			n++
+		}
+	}
+	return n
+}
+
+// public tells whether everybody can see a repository. The fleet serves only private ones and says so if that has changed. Of others it is known
+// once their workflow runs were read.
+func (o overview) public(repository string) (is, known bool) {
+	if o.Elsewhere != nil {
+		if is, known = o.Elsewhere.Public[repository]; known {
+			return is, true
+		}
+	}
+	for _, q := range o.Queues {
+		if q.Repository == repository {
+			return q.Paused, true
+		}
+	}
+	return false, false
+}
+
+// fits tells whether the jobs of a repository are wanted in the lists. One of which nobody knows if it is public is only among all.
+func (o overview) fits(repository string) bool {
+	if o.Period.Repos == "" {
+		return true
+	}
+	public, known := o.public(repository)
+	return known && public == (o.Period.Repos == onlyPublic)
 }
 
 // outside is what a repository did outside the fleet in 24 hours.
@@ -576,7 +607,12 @@ func (o overview) LastJobs() jobRows { return o.jobs(listed, waiting, running) }
 
 func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 	rows := jobRows{overview: o, flows: o.flows()}
-	n, unknown := map[string]int{}, o.Waiting()
+	n, unknown := map[string]int{}, 0
+	for _, q := range o.Queues {
+		if o.fits(q.Repository) {
+			unknown += q.AllWaiting()
+		}
+	}
 	current, ended := o.Current, o.Ended
 	e := o.Outer()
 	if e != nil {
@@ -589,7 +625,18 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 		})
 		slices.SortStableFunc(ended, func(a, b status.Job) int { return b.Ended.Compare(a.Ended) })
 	}
-	late := o.Jobless()
+	late, unsure := o.Jobless(), 0
+	if o.Period.Repos != "" {
+		unwanted := func(repository string) bool {
+			if _, known := o.public(repository); !known {
+				unsure++
+			}
+			return !o.fits(repository)
+		}
+		current = slices.DeleteFunc(slices.Clone(current), func(j status.Current) bool { return unwanted(j.Repository) })
+		ended = slices.DeleteFunc(slices.Clone(ended), func(j status.Job) bool { return unwanted(j.Repository) })
+		late = slices.DeleteFunc(late, func(r status.Run) bool { return unwanted(r.Repository) })
+	}
 	for _, r := range late[:min(len(late), mostWaiting)] {
 		rows.Rows = append(rows.Rows, status.Job{Name: r.Workflow, Workflow: r.Workflow, Repository: r.Repository, URL: r.URL, Trigger: r.Trigger, Result: noJobs, Ended: r.Since})
 	}
@@ -623,7 +670,7 @@ func (o overview) jobs(most, mostWaiting, mostRunning int) jobRows {
 		text string
 	}{
 		{len(late) - mostWaiting, "%d workflow runs without jobs"}, {n[jobWaits] - mostWaiting, "%d that wait"}, {unknown, "%d that wait and whose names GitHub has not said yet"},
-		{n[jobRuns] - mostRunning, "%d that run"},
+		{n[jobRuns] - mostRunning, "%d that run"}, {unsure, "%d of repositories of which it is not known yet whether they are public"},
 	} {
 		if m.n > 0 {
 			more = append(more, fmt.Sprintf(m.text, m.n))

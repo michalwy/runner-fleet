@@ -110,7 +110,7 @@ much as the first one grows with `answer="changed"`. If it falls by those with `
 
 ## Where they are
 
-- **[Now](watching.md):** the list of jobs has all jobs at first, and the choice "Fleet" for those of the fleet only. Those elsewhere have the sign of GitHub or the first letter of their place where the
+- **[Now](watching.md):** the list of jobs has all jobs at first, and the choice "Fleet" for those of the fleet only. Beside it is the [choice of private or public repositories](watching.md). Those elsewhere have the sign of GitHub or the first letter of their place where the
   others have the icon of the cloud. The table of repositories has a part for them, and one line for all repositories together that cannot use the fleet. With `prices`, the
   [table of the costs](watching.md#what-it-costs) has a line for each place. Everything else on this page is about the fleet only.
 - **Workflow runs without jobs:** if GitHub has not made the jobs of a run after 2 minutes, the run itself is [in that list](watching.md). It takes no other calls. The MCP server has it in `runs_without_jobs`.
