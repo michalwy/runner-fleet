@@ -36,14 +36,14 @@ func TestBudget(t *testing.T) {
 			}
 		}
 	}
-	check("used", 11, "Free minutes in January <small>left of our limits, new ones on 1 Feb</small>", `<li class="out"`, "<b>6</b> <small>min left</small></p><small>1,594 of 1,600 used<br>used up</small>",
-		"<b>588</b> <small>min left</small></p><small>412 of 1,000 used<br>used up about 25 Jan</small>")
+	check("used", 11, "Free minutes in January <small>left of our limits, new ones on 1 Feb</small>", `<li class="out"`, "<span title=\"Used part of the limit\">99%</span>", "<b>6</b> <small>min left</small></p><small>1,594 of 1,600 used<br>used up</small>",
+		">41%</span>", "<b>588</b> <small>min left</small></p><small>412 of 1,000 used<br>used up about 25 Jan</small>")
 	check("slow", 21, "412 of 1,000 used<br>lasts the month")
 	check("early", 3, "412 of 1,000 used<br>pace not known yet")
 	github.Minutes, github.MaxMinutes, other.Minutes = 2578, 1, 0
-	check("above", 11, "<b>0</b>", "2,578 used, limit 1<br>used up", "<b>1,000</b>", "0 of 1,000 used<br>lasts the month")
+	check("above", 11, ">257,800%</span>", "<b>0</b>", "2,578 used, limit 1<br>used up", "<b>1,000</b>", "0 of 1,000 used<br>lasts the month")
 	github.Minutes, github.MaxMinutes, github.Unknown = 700, 1600, "nobody knows"
-	check("unknown", 11, "Not known, because nobody knows.", "<b>–</b>", "limit 1,600<br>use not known")
+	check("unknown", 11, "Not known, because nobody knows.", ">–</span>", "<b>–</b>", "limit 1,600<br>use not known")
 	f.Route.Starting = true
 	check("starting", 11, `limit 1,600<br><i class="works"></i> counting`)
 	github.MaxMinutes, other.MaxMinutes = 0, 0
