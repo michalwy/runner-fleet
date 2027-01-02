@@ -98,17 +98,20 @@ html { scroll-padding-top: 56px; }
 .routes > section { min-width: 0; margin: 0; }
 @media (min-width: 1700px) { .routes:has(> .budget) { grid-template-columns: minmax(0, 1fr) 560px; } }
 .budget h2 small { margin-left: 10px; font-weight: normal; }
-.budget ul { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 14px; margin: 0; padding: 0; list-style: none; }
+.budget ul { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; column-gap: 14px; margin: 0; padding: 0; list-style: none; }
 .budget li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); white-space: nowrap; }
 .budget li:first-child { padding-top: 0; border: 0; }
 .budget li:last-child { padding-bottom: 0; }
+.budget li > span { font-variant-numeric: tabular-nums; text-align: right; }
 .budget p { margin: 0; text-align: right; }
 .budget p b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .budget li > small { font-variant-numeric: tabular-nums; line-height: 1.35; text-align: right; }
 .budget .out p b { color: var(--leaves); }
 .budget .out meter::-webkit-meter-optimum-value { background: var(--leaves); }
 .budget .out meter::-moz-meter-bar { background: var(--leaves); }
-@media (max-width: 480px) { .budget h2 small { display: block; margin: 0; } .budget li > small { font-size: 12px; } .budget ul { column-gap: 8px; } }
+@media (max-width: 480px) { /* two lines for a place: the bar above, the minutes below */
+  .budget h2 small { display: block; margin: 0; } .budget li > small { grid-column: 2 / -1; font-size: 12px; }
+  .budget ul { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; } .budget p { text-align: left; } }
 /* Where new jobs go: a way for each kind of job, from the first places to the last. */
 .route h2 { margin: 0 0 10px; }
 .flows { display: flex; flex-wrap: wrap; gap: 12px; }

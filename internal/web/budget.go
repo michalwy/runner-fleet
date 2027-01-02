@@ -24,6 +24,7 @@ type budget struct {
 // budgetPlace is a place with a limit of minutes.
 type budgetPlace struct {
 	status.RoutePlace
+	Part     string // of the limit that is used, in percent
 	Left     string
 	Used     string
 	Pace     string // how long they last
@@ -44,13 +45,15 @@ func (o overview) Budget() *budget {
 		one := budgetPlace{RoutePlace: p}
 		limit := thousands(int(p.MaxMinutes))
 		if p.Unknown != "" {
-			one.Left, one.Used, one.Pace, one.Counting = "–", "limit "+limit, "use not known", o.Route.Starting
+			one.Part, one.Left, one.Used, one.Pace, one.Counting = "–", "–", "limit "+limit, "use not known", o.Route.Starting
 			if one.Counting {
 				one.Pace = "counting"
 			}
 			b.Places = append(b.Places, one)
 			continue
 		}
+		// Rounded down: 100% only when the whole limit is used.
+		one.Part = thousands(int(100*p.Minutes/p.MaxMinutes)) + "%"
 		left := max(0, p.MaxMinutes-p.Minutes)
 		one.Left, one.Out = thousands(int(left)), left < tooFew
 		one.Used = thousands(int(p.Minutes)) + " of " + limit + " used"
